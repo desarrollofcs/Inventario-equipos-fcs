@@ -1,8 +1,8 @@
 # Dockerfile para despliegue en Google Cloud Run
-# Utiliza Node.js 20 en Alpine para mantener la imagen ligera y segura
+# Utiliza Node.js 22 en Alpine para soporte de firebase-admin v14+
 
 # --- Etapa 1: Construcción (Builder) ---
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Instalar todas las dependencias necesarias para la compilación
-RUN npm ci
+RUN npm install
 
 # Copiar el resto del código fuente
 COPY . .
@@ -19,7 +19,7 @@ COPY . .
 RUN npm run build
 
 # --- Etapa 2: Ejecución en Producción (Runner) ---
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 
@@ -29,7 +29,7 @@ ENV PORT=8080
 
 # Copiar manifiestos e instalar solo dependencias de producción
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm install --omit=dev
 
 # Copiar los archivos compilados en la etapa de builder
 COPY --from=builder /app/dist ./dist
