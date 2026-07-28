@@ -1,0 +1,8 @@
+{
+  "name": "Remix: Inventario Fundación Carlos Slim 1.2",
+  "description": "Sistema moderno de administración y control de inventario de equipos de TI con seguimiento de garantías, pólizas y alertas inteligentes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

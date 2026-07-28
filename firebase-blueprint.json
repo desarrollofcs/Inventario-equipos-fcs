@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "Equipo": {
+      "title": "Equipment",
+      "description": "Represents an IT equipment in the inventory.",
+      "type": "object",
+      "properties": {
+        "serviceTag": { "type": "string" },
+        "numeroSerie": { "type": "string" },
+        "marca": { "type": "string" },
+        "modelo": { "type": "string" },
+        "procesador": { "type": "string" },
+        "ram": { "type": "string" },
+        "tipoAlmacenamiento": { "type": "string" },
+        "capacidadAlmacenamiento": { "type": "string" },
+        "tamanoPantalla": { "type": "string" },
+        "estado": { "type": "string", "enum": ["En uso", "Disponible", "En reparación", "Dado de baja"] },
+        "usuarioAsignadoId": { "type": "string" },
+        "usuarioAsignadoNombre": { "type": "string" },
+        "area": { "type": "string" },
+        "ubicacion": { "type": "string" },
+        "fechaCompra": { "type": "string", "format": "date-time" },
+        "fechaVencimientoGarantia": { "type": "string", "format": "date-time" },
+        "tipoGarantia": { "type": "string" },
+        "fechaVencimientoPoliza": { "type": "string", "format": "date-time" },
+        "numeroFactura": { "type": "string" },
+        "proveedor": { "type": "string" },
+        "costo": { "type": "number" },
+        "observaciones": { "type": "string" },
+        "creadoPor": { "type": "string" },
+        "creadoEn": { "type": "string", "format": "date-time" },
+        "actualizadoEn": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serviceTag", "marca", "modelo", "estado"]
+    },
+    "Usuario": {
+      "title": "User",
+      "description": "Represents a system user or assigned personnel.",
+      "type": "object",
+      "properties": {
+        "nombreCompleto": { "type": "string" },
+        "correo": { "type": "string" },
+        "telefono": { "type": "string" },
+        "area": { "type": "string" },
+        "puesto": { "type": "string" },
+        "rol": { "type": "string", "enum": ["Administrador", "Soporte TI", "Consulta"] },
+        "estado": { "type": "string", "enum": ["activo", "inactivo"] },
+        "equipoAsignadoId": { "type": "string" },
+        "fechaCreacion": { "type": "string", "format": "date-time" },
+        "ultimoAcceso": { "type": "string", "format": "date-time" },
+        "fotoPerfil": { "type": "string" }
+      },
+      "required": ["nombreCompleto", "correo", "rol"]
+    },
+    "Historial": {
+      "title": "History",
+      "description": "Log of changes for equipment.",
+      "type": "object",
+      "properties": {
+        "equipoId": { "type": "string" },
+        "accion": { "type": "string" },
+        "descripcion": { "type": "string" },
+        "usuarioResponsable": { "type": "string" },
+        "fecha": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Alerta": {
+      "title": "Alert",
+      "description": "System generated alerts for warranties and policies.",
+      "type": "object",
+      "properties": {
+        "equipoId": { "type": "string" },
+        "tipoAlerta": { "type": "string" },
+        "nivelAlerta": { "type": "string", "enum": ["Alta", "Media", "Baja"] },
+        "mensaje": { "type": "string" },
+        "fechaVencimiento": { "type": "string", "format": "date-time" },
+        "diasRestantes": { "type": "number" },
+        "estado": { "type": "string" },
+        "creadaEn": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Support, maintenance, or repair ticket for equipment.",
+      "type": "object",
+      "properties": {
+        "equipoId": { "type": "string" },
+        "folio": { "type": "string" },
+        "tipo": { "type": "string" },
+        "descripcion": { "type": "string" },
+        "personalSoporte": { "type": "string" },
+        "fechaTicket": { "type": "string" },
+        "evidenciaUrl": { "type": "string" },
+        "evidenciaNombre": { "type": "string" },
+        "informeUrl": { "type": "string" },
+        "informeNombre": { "type": "string" },
+        "estado": { "type": "string" },
+        "usuarioAsignadoNombre": { "type": "string" },
+        "usuarioAsignadoId": { "type": "string" },
+        "usuarioAsignadoNoEmpleado": { "type": "string" },
+        "usuarioAsignadoPuesto": { "type": "string" },
+        "creadoPorNombre": { "type": "string" },
+        "creadoEn": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Configuracion": {
+      "title": "Configuration",
+      "description": "App preferences and customized general branding.",
+      "type": "object",
+      "properties": {
+        "logoApp": { "type": "string" },
+        "actualizadoPor": { "type": "string" },
+        "actualizadoEn": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/equipos/{equipoId}": {
+      "schema": "Equipo",
+      "description": "Inventory of IT equipment."
+    },
+    "/usuarios/{usuarioId}": {
+      "schema": "Usuario",
+      "description": "Staff and system users."
+    },
+    "/historial/{historialId}": {
+      "schema": "Historial",
+      "description": "Change logs."
+    },
+    "/alertas/{alertaId}": {
+      "schema": "Alerta",
+      "description": "Active alerts."
+    },
+    "/tickets/{ticketId}": {
+      "schema": "Ticket",
+      "description": "Maintenance and repair tickets."
+    },
+    "/configuracion/{configId}": {
+      "schema": "Configuracion",
+      "description": "Application settings."
+    }
+  }
+}

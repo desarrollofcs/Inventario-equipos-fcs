@@ -1,0 +1,1046 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import officeImg from '../assets/images/office_workspace_clean_1781111226901.png';
+import { 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider, 
+  signInWithPopup 
+} from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { useAuth } from '../context/AuthContext';
+import { 
+  Laptop, 
+  CheckCircle2, 
+  ChevronRight, 
+  Loader2, 
+  Eye, 
+  EyeOff, 
+  Monitor, 
+  Shield, 
+  Box, 
+  TrendingUp, 
+  X, 
+  ArrowRight,
+  Info,
+  User,
+  Wrench,
+  BarChart2,
+  ShieldCheck,
+  Key,
+  Mail,
+  RotateCw,
+  Check,
+  Copy,
+  AlertTriangle
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+
+export default function Home() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  
+  // Register state
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [nombreCompleto, setNombreCompleto] = useState('');
+  
+  // Modal states
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
+
+  // 2FA Verification states
+  const [is2FAStep, setIs2FAStep] = useState(false);
+  const [twoFactorEmail, setTwoFactorEmail] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState(['', '', '', '', '', '']);
+  const [twoFactorError, setTwoFactorError] = useState('');
+  const [twoFactorLoading, setTwoFactorLoading] = useState(false);
+  const [devPreviewCode, setDevPreviewCode] = useState<string | null>(null);
+  const [smtpMode, setSmtpMode] = useState<'real' | 'simulado' | null>(null);
+  const [showDebugAssist, setShowDebugAssist] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [pendingAuthAction, setPendingAuthAction] = useState<(() => Promise<void> | void) | null>(null);
+
+  const navigate = useNavigate();
+  const { loginLocally, verify2FA, user, is2FAVerified } = useAuth();
+
+  // Auto-launch 2FA if user is authenticated in Firebase/local state but has not completed 2FA verification
+  React.useEffect(() => {
+    if (user && !is2FAVerified && user.email && !is2FAStep && !loading) {
+      setIsLoginModalOpen(true);
+      initiate2FA(user.email, async () => {
+        verify2FA();
+        navigate('/dashboard');
+      });
+    }
+  }, [user, is2FAVerified]);
+
+  // Cooldown timer for 2FA resend
+  React.useEffect(() => {
+    if (resendCooldown > 0) {
+      const timer = setTimeout(() => setResendCooldown(prev => prev - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [resendCooldown]);
+
+  const initiate2FA = async (userEmail: string, onVerified: () => Promise<void> | void) => {
+    setTwoFactorEmail(userEmail);
+    setTwoFactorCode(['', '', '', '', '', '']);
+    setTwoFactorError('');
+    setDevPreviewCode(null);
+    setShowDebugAssist(false);
+    setPendingAuthAction(() => onVerified);
+    
+    setTwoFactorLoading(true);
+    try {
+      const res = await fetch('/api/auth/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: userEmail })
+      });
+      const data = await res.json();
+      setSmtpMode(data.mode || 'simulado');
+      if (data.devCode) {
+        setDevPreviewCode(data.devCode);
+      }
+      setIs2FAStep(true);
+      setResendCooldown(30);
+    } catch (err: any) {
+      console.error("Error sending 2FA code:", err);
+      setError("ERROR AL ENVIAR CÓDIGO DE VERIFICACIÓN AL CORREO.");
+    } finally {
+      setTwoFactorLoading(false);
+      setLoading(false);
+    }
+  };
+
+  const handleVerify2FACode = async (codeToVerify?: string) => {
+    const fullCode = codeToVerify || twoFactorCode.join('');
+    if (fullCode.length !== 6) {
+      setTwoFactorError('Ingresa el código completo de 6 dígitos.');
+      return;
+    }
+
+    setTwoFactorLoading(true);
+    setTwoFactorError('');
+
+    try {
+      const res = await fetch('/api/auth/verify-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: twoFactorEmail, code: fullCode })
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        setTwoFactorError(data.error || 'Código incorrecto. Revisa e intenta de nuevo.');
+        setTwoFactorLoading(false);
+        return;
+      }
+
+      // 2FA Verified! Mark verified in context & session
+      verify2FA();
+      if (pendingAuthAction) {
+        await pendingAuthAction();
+      } else {
+        navigate('/dashboard');
+      }
+
+      setIs2FAStep(false);
+      setIsLoginModalOpen(false);
+    } catch (err: any) {
+      console.error("Error verifying 2FA code:", err);
+      setTwoFactorError('Error de conexión al validar el código.');
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleDigitChange = (index: number, value: string) => {
+    const digitsOnly = value.replace(/\D/g, '');
+    if (!digitsOnly && value !== '') return;
+
+    const newCode = [...twoFactorCode];
+
+    // If pasted multi-digit code (e.g. 6 digits)
+    if (digitsOnly.length > 1) {
+      const pastedDigits = digitsOnly.slice(0, 6).split('');
+      for (let i = 0; i < 6; i++) {
+        newCode[i] = pastedDigits[i] || '';
+      }
+      setTwoFactorCode(newCode);
+      const nextElem = document.getElementById(`2fa-digit-${Math.min(pastedDigits.length, 5)}`);
+      nextElem?.focus();
+
+      if (pastedDigits.length === 6) {
+        handleVerify2FACode(pastedDigits.join(''));
+      }
+      return;
+    }
+
+    newCode[index] = digitsOnly;
+    setTwoFactorCode(newCode);
+
+    if (digitsOnly && index < 5) {
+      const nextElem = document.getElementById(`2fa-digit-${index + 1}`);
+      nextElem?.focus();
+    }
+
+    if (newCode.every(d => d !== '')) {
+      handleVerify2FACode(newCode.join(''));
+    }
+  };
+
+  const handleDigitKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !twoFactorCode[index] && index > 0) {
+      const prevElem = document.getElementById(`2fa-digit-${index - 1}`);
+      prevElem?.focus();
+    }
+  };
+
+  const handleQuickFillDevCode = (codeStr: string) => {
+    const digits = codeStr.split('');
+    setTwoFactorCode(digits);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+    handleVerify2FACode(codeStr);
+  };
+
+  const handleResend2FACode = async () => {
+    if (resendCooldown > 0 || twoFactorLoading) return;
+    setTwoFactorLoading(true);
+    setTwoFactorError('');
+    try {
+      const res = await fetch('/api/auth/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: twoFactorEmail })
+      });
+      const data = await res.json();
+      if (data.devCode) {
+        setDevPreviewCode(data.devCode);
+      }
+      setResendCooldown(30);
+    } catch (err) {
+      setTwoFactorError('Error al reenviar el código.');
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    setResetSent(false);
+    
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPassword = password.trim();
+
+    const bypassEmail1 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_1 || 'ejmora@fundacioncarlosslim.org';
+    const bypassEmail2 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_2 || 'desarrollo@desarrollofcs.mx';
+    const bypassPassword = import.meta.env.VITE_ADMIN_BYPASS_PASSWORD || 'C4rs0.2026';
+
+    // Direct administrative bypass to allow seamless access when Firebase Auth providers (like Email/Password) are disabled/unconfigured.
+    if (
+      (cleanEmail === bypassEmail1.toLowerCase().trim() && cleanPassword === bypassPassword) ||
+      (cleanEmail === bypassEmail2.toLowerCase().trim() && cleanPassword === bypassPassword)
+    ) {
+      let uid = cleanEmail === bypassEmail1.toLowerCase().trim() ? 'admin-ejmora-uid' : 'admin-desarrollo-uid';
+      
+      // Try to sign in or create Firebase Auth user to ensure security rules pass
+      try {
+        let authResult;
+        try {
+          authResult = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+        } catch (err: any) {
+          if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+            authResult = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+          } else {
+            throw err;
+          }
+        }
+        if (authResult?.user) {
+          uid = authResult.user.uid;
+        }
+      } catch (authErr) {
+        console.warn("Firebase Auth integration during bypass failed, using fallback:", authErr);
+      }
+
+      // Use loginLocally to update React state instantly!
+      loginLocally(
+        cleanEmail,
+        cleanEmail === bypassEmail1.toLowerCase().trim() ? 'Enrique Juárez Mora' : 'Soporte de Desarrollo',
+        'Administrador',
+        'Administrador de Sistema',
+        'Tecnología de la Información',
+        uid
+      );
+      
+      // Ensure the Firestore user record and default collections are seeded/created
+      try {
+        const { doc, setDoc } = await import('firebase/firestore');
+        const { db } = await import('../lib/firebase');
+        
+        await setDoc(doc(db, 'usuarios', uid), {
+          nombreCompleto: cleanEmail === bypassEmail1.toLowerCase().trim() ? 'Enrique Juárez Mora' : 'Soporte de Desarrollo',
+          correo: cleanEmail,
+          rol: 'Administrador',
+          estado: 'activo',
+          puesto: 'Administrador de Sistema',
+          area: 'Tecnología de la Información',
+          telefono: '',
+          fotoPerfil: ''
+        }, { merge: true });
+        
+        const { seedDatabase } = await import('../lib/seed');
+        await seedDatabase();
+      } catch (dbErr) {
+        console.warn("Firestore record setup bypassed or succeeded: ", dbErr);
+      }
+      
+      const onVerifiedBypass = async () => {
+        verify2FA();
+        navigate('/dashboard');
+      };
+
+      await initiate2FA(cleanEmail, onVerifiedBypass);
+      return;
+    }
+
+    try {
+      // Try conventional sign-in first (no prior Firestore queries so it won't fail with permissions issues!)
+      try {
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+      } catch (err: any) {
+        if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+          // If the user doesn't have an Auth account yet, attempt to create it.
+          // On successful creation, AuthContext.tsx's onAuthStateChanged listener will fire
+          // and seamlessly check if they are invited or an admin, and permit or deny entry.
+          try {
+            await createUserWithEmailAndPassword(auth, email.trim(), password);
+          } catch (createErr: any) {
+            if (createErr.code === 'auth/email-already-in-use') {
+              if (cleanEmail === bypassEmail1.toLowerCase().trim()) {
+                throw new Error('LA CONTRASEÑA ES INCORRECTA O EL USUARIO YA ESTÁ REGISTRADO. SI YA REGISTRASTE ESTE CORREO CON OTRA CONTRASEÑA, USA "RECUPERAR ACCESO AL SISTEMA" PARA REESTABLECER TU CONTRASEÑA A LA ESTABLECIDA EN EL ENTORNO.');
+              }
+              throw new Error('LA CONTRASEÑA ES INCORRECTA O EL USUARIO YA ESTÁ REGISTRADO.');
+            }
+            throw createErr;
+          }
+        } else {
+          throw err;
+        }
+      }
+
+      await initiate2FA(cleanEmail, () => {
+        verify2FA();
+        navigate('/dashboard');
+      });
+    } catch (err: any) {
+      console.error("Login final error:", err);
+      let errorMessage = 'Error en el proceso.';
+      
+      if (err.code === 'auth/wrong-password') {
+        errorMessage = 'Contraseña incorrecta.';
+      } else if (err.code === 'auth/user-not-found') {
+        errorMessage = 'Usuario no encontrado.';
+      } else if (err.code === 'auth/network-request-failed') {
+        errorMessage = 'Error de conexión. Verifica tu internet.';
+      } else if (err.code === 'auth/too-many-requests') {
+        errorMessage = 'Demasiados intentos fallidos. Reintenta más tarde.';
+      } else if (err.code === 'auth/weak-password') {
+        errorMessage = 'La contraseña debe tener al menos 6 caracteres.';
+      } else if (err.code === 'auth/email-already-in-use') {
+        errorMessage = 'Este correo electrónico ya está registrado en la plataforma.';
+      } else if (err.code === 'auth/operation-not-allowed' || err.message?.includes('operation-not-allowed')) {
+        errorMessage = `Servicio de Autenticación deshabilitado en Firebase. Por favor, inicia sesión con el usuario Enrique Juárez Mora (${bypassEmail1}) y la contraseña provista.`;
+      } else if (err.message) {
+        errorMessage = err.message;
+      }
+
+      setError(errorMessage.toUpperCase());
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!email) {
+      setError('INGRESA TU CORREO PARA ENVIAR EL ENLACE DE RECUPERACIÓN.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const { sendPasswordResetEmail } = await import('firebase/auth');
+      await sendPasswordResetEmail(auth, email.trim());
+      setResetSent(true);
+      setError('ENLACE DE RECUPERACIÓN ENVIADO. REVISA TU BANDEJA DE ENTRADA.');
+    } catch (err: any) {
+      setError('ERROR AL ENVIAR ENLACE: ' + err.message.toUpperCase());
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setError('');
+    setLoading(true);
+    const provider = new GoogleAuthProvider();
+    try {
+      const result = await signInWithPopup(auth, provider);
+      const user = result.user;
+      const cleanEmail = user.email?.toLowerCase().trim() || '';
+      const bypassEmail1Val = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_1 || 'ejmora@fundacioncarlosslim.org';
+      const bypassEmail2Val = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_2 || 'desarrollo@desarrollofcs.mx';
+      const isAdminEmail = [bypassEmail1Val.toLowerCase().trim(), bypassEmail2Val.toLowerCase().trim()].includes(cleanEmail);
+
+      const { query, collection, where, limit, getDocs } = await import('firebase/firestore');
+      const { db } = await import('../lib/firebase');
+      
+      const q = query(collection(db, 'usuarios'), where('correo', '==', cleanEmail), limit(1));
+      const querySnapshot = await getDocs(q);
+      const isInvited = !querySnapshot.empty;
+
+      if (!isInvited && !isAdminEmail) {
+        await auth.signOut();
+        throw new Error('ACCESO DENEGADO. ESTE CORREO ELECTRÓNICO NO TIENE UNA INVITACIÓN ACTIVA.');
+      }
+
+      if (isInvited && !isAdminEmail) {
+        const userDataDoc = querySnapshot.docs[0].data();
+        if (userDataDoc.estado === 'inactivo') {
+          await auth.signOut();
+          throw new Error('ACCESO DENEGADO. TU CUENTA SE ENCUENTRA INACTIVA EN EL SISTEMA.');
+        }
+      }
+
+      await initiate2FA(cleanEmail, () => {
+        verify2FA();
+        navigate('/dashboard');
+      });
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message?.toUpperCase() || 'ERROR AL INICIAR SESIÓN CON GOOGLE.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-white font-sans flex flex-col justify-between selection:bg-blue-100 selection:text-blue-900 transition-colors duration-300">
+      
+      {/* 1. Header / Top Navigation Bar */}
+      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-100 px-6 md:px-12 py-4 flex items-center justify-between">
+        <div className="flex items-center">
+          <img 
+            src="https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11" 
+            alt="Fundación Carlos Slim" 
+            className="h-10 md:h-12 w-auto object-contain"
+            referrerPolicy="no-referrer"
+          />
+          <div className="hidden sm:block border-l border-slate-200 h-8 mx-4" />
+          <div className="hidden sm:flex flex-col text-left">
+            <span className="text-sm font-bold text-slate-800 tracking-tight">Sistema Integral TI</span>
+            <span className="text-[11px] text-slate-400 font-medium">Gestión de Activos Tecnológicos</span>
+          </div>
+        </div>
+        
+        {/* Navigation center-right links */}
+        <nav className="hidden md:flex items-center gap-8">
+          <button 
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="text-sm font-semibold text-blue-600 hover:text-blue-700 transition-colors cursor-pointer relative py-1"
+          >
+            Inicio
+            <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-600 rounded-full" />
+          </button>
+          <button 
+            onClick={() => setIsLoginModalOpen(true)}
+            className="text-sm font-semibold text-slate-600 hover:text-blue-600 transition-colors cursor-pointer"
+          >
+            Equipos
+          </button>
+          <button 
+            onClick={() => {
+              const el = document.getElementById('funciones');
+              if (el) {
+                el.scrollIntoView({ behavior: 'smooth' });
+              } else {
+                setIsAboutModalOpen(true);
+              }
+            }}
+            className="text-sm font-semibold text-slate-600 hover:text-blue-600 transition-colors cursor-pointer"
+          >
+            Funciones
+          </button>
+          <button 
+            onClick={() => setIsAboutModalOpen(true)}
+            className="text-sm font-semibold text-slate-600 hover:text-blue-600 transition-colors cursor-pointer"
+          >
+            Acerca de
+          </button>
+        </nav>
+
+        {/* Action button far right */}
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={() => setIsLoginModalOpen(true)}
+            className="rounded-full border border-slate-200 px-5 py-2 text-xs md:text-sm font-bold text-slate-700 hover:bg-slate-50 hover:border-blue-600 hover:text-blue-600 flex items-center gap-2 transition-all cursor-pointer"
+          >
+            <User size={15} className="text-slate-500" />
+            <span>Iniciar sesión</span>
+          </button>
+        </div>
+      </header>
+
+      {/* 2. Hero Content Section */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-6 md:px-12 py-10 md:py-16 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+        
+        {/* Left Info Column */}
+        <div className="lg:col-span-7 space-y-6 md:space-y-8 text-left">
+          
+          {/* Active Tag */}
+          <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-4 py-1.5 text-xs font-semibold text-blue-700 border border-blue-100/30">
+            <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse"></span>
+            <span>Sistema de Gestión de TI</span>
+          </div>
+
+          {/* Majestic Title */}
+          <h1 className="text-4xl md:text-5xl lg:text-[54px] font-extrabold tracking-tight text-slate-900 leading-[1.15]">
+            Gestiona tus equipos <br />
+            <span className="text-blue-600">de forma simple y eficiente</span>
+          </h1>
+
+          {/* Subtitle Description */}
+          <p className="text-sm md:text-base text-slate-500 leading-relaxed max-w-xl">
+            Administra, monitorea y controla todos los equipos de cómputo de la Fundación Carlos Slim desde un solo lugar.
+          </p>
+
+          {/* Mini Features grid in row */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-2 border-t border-slate-100">
+            
+            <div className="flex flex-col gap-2">
+              <div className="h-9 w-9 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center shrink-0">
+                <Laptop size={18} />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-slate-800 font-sans leading-none">Control centralizado</h4>
+                <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">Toda la información de tus equipos en un solo sistema.</p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="h-9 w-9 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center shrink-0">
+                <Shield size={18} />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-slate-800 font-sans leading-none">Seguridad y confianza</h4>
+                <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">Protección de datos y acceso seguro institucional.</p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="h-9 w-9 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center shrink-0">
+                <TrendingUp size={18} />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-slate-800 font-sans leading-none">Información al instante</h4>
+                <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">Reportes y consultas en tiempo real.</p>
+              </div>
+            </div>
+
+          </div>
+
+          {/* Core Call to action button */}
+          <div className="pt-4">
+            <button
+              onClick={() => setIsLoginModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#0a1b3a] hover:bg-[#122e5a] text-white px-8 py-3.5 font-bold text-sm tracking-wide transition-all duration-200 shadow-lg shadow-blue-950/15 cursor-pointer active:scale-[0.98]"
+            >
+              <span>Acceder al sistema</span>
+              <ArrowRight size={16} />
+            </button>
+          </div>
+
+        </div>
+
+        {/* Right Styled Workspace Image Column */}
+        <div className="lg:col-span-5 relative flex items-center justify-center pt-8 lg:pt-0">
+          
+          {/* Main Photo Card Container */}
+          <div className="relative w-full aspect-[4/3] rounded-[2rem] bg-slate-100 shadow-2xl border border-slate-100 overflow-visible">
+            <img 
+              src={officeImg} 
+              alt="Workspace de oficina con laptop de negocios en escritorio" 
+              className="w-full h-full object-cover rounded-[1.9rem]"
+              referrerPolicy="no-referrer"
+            />
+            
+            {/* Floating Badge (Bottom Right Overlapping) */}
+            <div className="absolute -bottom-6 right-6 bg-white rounded-2xl px-5 py-4 shadow-xl shadow-slate-900/8 border border-slate-100 flex items-center gap-4 z-10 hover:translate-y-1 transition-transform duration-300 select-none">
+              <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                <Shield size={20} />
+              </div>
+              <div className="text-left">
+                <span className="text-[11px] font-bold text-slate-800 block leading-none">
+                  Garantías activas
+                </span>
+                <span className="text-xs font-bold text-blue-600 block mt-1.5 leading-none font-sans">
+                  Siempre al día
+                </span>
+              </div>
+            </div>
+
+          </div>
+
+          {/* Ambient visual glow background */}
+          <div className="absolute -right-10 bottom-10 h-64 w-64 rounded-full bg-blue-400/10 opacity-70 blur-[100px] -z-10 pointer-events-none" />
+        </div>
+
+      </main>
+
+      {/* 3. Bottom Features Block (Todo lo que necesitas en un solo lugar) */}
+      <section id="funciones" className="max-w-7xl w-full mx-auto px-6 md:px-12 py-8 scroll-mt-24">
+        <div className="bg-gradient-to-r from-slate-50 to-blue-50/20 border border-slate-100/80 rounded-3xl p-8 md:p-10 text-left">
+          
+          <h2 className="text-lg md:text-xl font-bold text-slate-900 tracking-tight">
+            Todo lo que necesitas en un solo lugar
+          </h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6 mt-8">
+            
+            {/* Card 1: Inventario */}
+            <div className="flex flex-col gap-3">
+              <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                <Laptop size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800 leading-none">Inventario</h3>
+                <p className="text-xs text-slate-400 mt-2 leading-relaxed">Registro completo de todos tus equipos.</p>
+              </div>
+            </div>
+
+            {/* Card 2: Asignaciones */}
+            <div className="flex flex-col gap-3">
+              <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                <User size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800 leading-none">Asignaciones</h3>
+                <p className="text-xs text-slate-400 mt-2 leading-relaxed">Controla usuarios y ubicaciones de equipos.</p>
+              </div>
+            </div>
+
+            {/* Card 3: Mantenimiento */}
+            <div className="flex flex-col gap-3">
+              <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                <Wrench size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800 leading-none">Mantenimiento</h3>
+                <p className="text-xs text-slate-400 mt-2 leading-relaxed">Historial y seguimiento de servicios preventivos.</p>
+              </div>
+            </div>
+
+            {/* Card 4: Garantías */}
+            <div className="flex flex-col gap-3">
+              <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                <Shield size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800 leading-none">Garantías</h3>
+                <p className="text-xs text-slate-400 mt-2 leading-relaxed">Vigencias y coberturas siempre actualizadas.</p>
+              </div>
+            </div>
+
+            {/* Card 5: Reportes */}
+            <div className="flex flex-col gap-3">
+              <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                <BarChart2 size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800 leading-none">Reportes</h3>
+                <p className="text-xs text-slate-400 mt-2 leading-relaxed">Información clara para tomar mejores decisiones.</p>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      </section>
+
+      {/* 4. Humble footer */}
+      <footer className="border-t border-slate-100 bg-white py-6 px-6 md:px-12 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400 font-medium">
+        <p className="tracking-wide">© 2026 Fundación Carlos Slim. Todos los derechos reservados.</p>
+        <div className="flex items-center gap-6">
+          <button onClick={() => setIsAboutModalOpen(true)} className="hover:text-slate-600 transition-colors cursor-pointer">Seguridad</button>
+          <div className="h-3 w-px bg-slate-200" />
+          <button onClick={() => setIsAboutModalOpen(true)} className="hover:text-slate-600 transition-colors cursor-pointer">Soporte Tecnológico</button>
+        </div>
+      </footer>
+
+      {/* ======================================= */}
+      {/* 4. MODALS & OVERLAYS                   */}
+      {/* ======================================= */}
+
+      {/* A. AUTHENTICATION & LOGIN FORM MODAL */}
+      <AnimatePresence>
+        {isLoginModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            {/* Backdrop blur overlay */}
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              onClick={() => { if (!loading) setIsLoginModalOpen(false); }}
+            />
+            
+            {/* Slide up dialog container */}
+            <motion.div 
+              initial={{ scale: 0.95, y: 15, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.95, y: 15, opacity: 0 }}
+              className="relative w-full max-w-md bg-white rounded-[2rem] shadow-2xl border border-slate-100 overflow-hidden flex flex-col z-10"
+            >
+              {/* Header inside modal */}
+              <div className="px-8 pt-8 pb-4">
+                <div className="flex items-center justify-between">
+                  <img 
+                    src="https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11" 
+                    alt="Fundación Carlos Slim" 
+                    className="h-9 w-auto object-contain mb-2"
+                    referrerPolicy="no-referrer"
+                  />
+                  <button 
+                    onClick={() => { if (!loading) setIsLoginModalOpen(false); }}
+                    disabled={loading}
+                    className="rounded-full p-2 hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-all cursor-pointer disabled:opacity-40"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="text-left mt-3">
+                  <h3 className="text-xl font-bold text-slate-900 tracking-tight">
+                    {is2FAStep ? 'Verificación de Seguridad (2FA)' : 'Acceder al Sistema'}
+                  </h3>
+                  <p className="text-xs text-slate-400 font-semibold mt-0.5">
+                    {is2FAStep ? 'Ingresa el código de 6 dígitos enviado a tu correo' : 'Soporte e Inventario Tecnológico'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Login or 2FA Form Body */}
+              {is2FAStep ? (
+                <div className="p-8 pt-2 space-y-4 text-left">
+                  <div className="flex items-center justify-between bg-blue-50/70 border border-blue-100 rounded-2xl p-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="p-2 bg-blue-600 text-white rounded-xl shrink-0">
+                        <Mail size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Código enviado a:</p>
+                        <p className="text-xs font-black text-slate-800 truncate">{twoFactorEmail}</p>
+                      </div>
+                    </div>
+                    <button 
+                      type="button"
+                      onClick={() => { setIs2FAStep(false); setTwoFactorError(''); }}
+                      className="text-[10px] font-bold text-slate-400 hover:text-blue-600 underline shrink-0 ml-2 cursor-pointer"
+                    >
+                      Cambiar
+                    </button>
+                  </div>
+
+                  {/* SMTP Status Notice */}
+                  {smtpMode === 'real' && (
+                    <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-3 flex items-center gap-2 text-xs text-emerald-800">
+                      <Check size={16} className="text-emerald-600 shrink-0" />
+                      <p className="text-[11px] font-semibold leading-tight">
+                        Código enviado exitosamente a tu correo. Revisa tu bandeja de entrada o spam.
+                      </p>
+                    </div>
+                  )}
+
+                  {smtpMode === 'simulado' && (
+                    <div className="bg-amber-50/90 border border-amber-200/80 rounded-2xl p-3.5 space-y-2 text-amber-950">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0 text-left">
+                          <p className="font-bold text-[11px] text-amber-900 uppercase tracking-wide">Servidor SMTP de correo no configurado</p>
+                          <p className="text-[10.5px] font-medium leading-relaxed text-amber-800 mt-0.5">
+                            El servidor no tiene configuradas las credenciales SMTP para enviar correos físicos a buzones externos.
+                            Se requiere configurar <code className="bg-amber-100/80 px-1 rounded font-mono text-[10px]">SMTP_HOST</code>, <code className="bg-amber-100/80 px-1 rounded font-mono text-[10px]">SMTP_USER</code> y <code className="bg-amber-100/80 px-1 rounded font-mono text-[10px]">SMTP_PASS</code> en las variables de entorno.
+                          </p>
+                        </div>
+                      </div>
+
+                      {devPreviewCode && (
+                        <div className="pt-1 border-t border-amber-200/50 flex items-center justify-between text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setShowDebugAssist(!showDebugAssist)}
+                            className="font-bold text-amber-900 hover:text-amber-950 underline cursor-pointer text-[10px] uppercase tracking-wider"
+                          >
+                            {showDebugAssist ? 'Ocultar auxilio local' : '¿Usar código de prueba local?'}
+                          </button>
+
+                          {showDebugAssist && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickFillDevCode(devPreviewCode)}
+                              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[10px] uppercase rounded-xl transition-all shadow-xs flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedCode ? <Check size={12} /> : <Copy size={12} />}
+                              <span>{copiedCode ? 'Aplicado' : 'Auto-rellenar'}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 6 Digit PIN Inputs */}
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2 text-center">
+                      Ingresa el código de 6 dígitos
+                    </label>
+                    <div className="flex items-center justify-between gap-1.5 my-2">
+                      {twoFactorCode.map((digit, idx) => (
+                        <input
+                          key={idx}
+                          id={`2fa-digit-${idx}`}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={1}
+                          value={digit}
+                          onChange={(e) => handleDigitChange(idx, e.target.value)}
+                          onKeyDown={(e) => handleDigitKeyDown(idx, e)}
+                          className="w-10 h-12 md:w-12 md:h-14 text-center font-mono font-black text-lg md:text-xl rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none transition-all shadow-sm"
+                          autoFocus={idx === 0}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {twoFactorError && (
+                    <motion.div 
+                      initial={{ opacity: 0, y: -5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="rounded-xl p-3 text-[11px] font-extrabold bg-red-50 text-red-600 border border-red-100 uppercase tracking-wider text-center leading-relaxed"
+                    >
+                      {twoFactorError}
+                    </motion.div>
+                  )}
+
+                  {/* Verify submit button */}
+                  <button
+                    type="button"
+                    onClick={() => handleVerify2FACode()}
+                    disabled={twoFactorLoading || twoFactorCode.some(d => !d)}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 hover:bg-blue-700 py-3.5 font-bold text-sm tracking-wide text-white shadow-lg shadow-blue-500/15 focus:outline-none disabled:opacity-50 transition-all cursor-pointer active:scale-[0.98] mt-2"
+                  >
+                    {twoFactorLoading ? (
+                      <>
+                        <Loader2 className="animate-spin" size={16} />
+                        <span>Verificando Código...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck size={18} />
+                        <span>Validar e Ingresar</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Resend code option */}
+                  <div className="text-center pt-1">
+                    <button
+                      type="button"
+                      disabled={resendCooldown > 0 || twoFactorLoading}
+                      onClick={handleResend2FACode}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 disabled:text-slate-400 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <RotateCw size={12} className={twoFactorLoading ? 'animate-spin' : ''} />
+                      <span>
+                        {resendCooldown > 0 ? `Reenviar código en ${resendCooldown}s` : '¿No recibiste el código? Reenviar'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-8 pt-2">
+                  <form onSubmit={handleLogin} className="space-y-4">
+                    
+                    {/* Email address */}
+                    <div className="text-left">
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        Correo Electrónico
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="usuario@fundacioncarlosslim.org"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all placeholder:text-slate-300"
+                      />
+                    </div>
+
+                    {/* Password field */}
+                    <div className="text-left">
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        Contraseña
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all pr-12 placeholder:text-slate-300"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600 transition-colors"
+                        >
+                          {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Errors alerts */}
+                    {error && (
+                      <motion.div 
+                        initial={{ opacity: 0, y: -5 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className={`rounded-xl p-3.5 text-[11px] font-extrabold border uppercase tracking-wider text-left leading-relaxed ${
+                          resetSent ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-red-50 text-red-600 border-red-100'
+                        }`}
+                      >
+                        {error}
+                      </motion.div>
+                    )}
+
+                    {/* Summit action */}
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 hover:bg-blue-700 py-3.5 font-bold text-sm tracking-wide text-white shadow-lg shadow-blue-500/15 focus:outline-none disabled:opacity-50 transition-all cursor-pointer active:scale-[0.98] mt-2"
+                    >
+                      {loading ? (
+                        <>
+                          <Loader2 className="animate-spin" size={16} />
+                          <span>Validando Credenciales...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Ingresar Ahora</span>
+                          <ChevronRight size={16} />
+                        </>
+                      )}
+                    </button>
+
+                    <div className="text-center pt-2.5">
+                      <button
+                        type="button"
+                        onClick={handleForgotPassword}
+                        className="text-[10px] font-bold text-blue-600 hover:underline hover:text-blue-700 uppercase tracking-widest"
+                      >
+                        Recuperar acceso al sistema
+                      </button>
+                    </div>
+
+
+                  </form>
+                </div>
+              )}
+
+              {/* Legal restriction notice footer */}
+              <div className="bg-slate-50/50 p-6 border-t border-slate-100 text-[10px] font-semibold text-slate-400 text-center uppercase tracking-wider block">
+                Exclusivo para Colaboradores Autorizados
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* B. ABOUT INFORMATION DIALOG MODAL */}
+      <AnimatePresence>
+        {isAboutModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              onClick={() => setIsAboutModalOpen(false)}
+            />
+            
+            <motion.div 
+              initial={{ scale: 0.95, y: 15, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.95, y: 15, opacity: 0 }}
+              className="relative w-full max-w-lg bg-white rounded-[2rem] shadow-2xl border border-slate-100 overflow-hidden flex flex-col z-10"
+            >
+              <div className="flex items-center justify-between px-8 py-6 border-b border-slate-100 bg-slate-50">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                    <Info size={18} />
+                  </div>
+                  <div className="text-left">
+                    <h3 className="text-lg font-black text-slate-900">Sobre el Ecosistema TI</h3>
+                    <p className="text-xs text-slate-400 font-semibold">Fundación Carlos Slim</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setIsAboutModalOpen(false)}
+                  className="rounded-full p-2 hover:bg-slate-150 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="p-8 space-y-5 text-left text-xs md:text-sm text-slate-500 leading-relaxed font-semibold">
+                <p>
+                  Este sistema integral de gestión de activos tecnológicos permite administrar el ciclo de vida completo de cada dispositivo de cómputo provisto a colaboradores de la institución.
+                </p>
+                
+                <div className="rounded-2xl border border-blue-50 bg-blue-50/20 p-4 space-y-2 text-blue-900 text-xs">
+                  <span className="font-bold uppercase tracking-wider text-[10px] text-blue-600 block mb-1">Módulos principales:</span>
+                  <ul className="list-disc list-inside space-y-1.5 pl-1 font-semibold text-slate-600">
+                    <li>Inventario permanente con estatus detallado e historial de cambios.</li>
+                    <li>Notificación automática de mantenimiento preventivo y alertas predictivas.</li>
+                    <li>Control minucioso de términos de garantía y pólizas de seguro vigentes.</li>
+                    <li>Generación de reportes institucionales listos para exportaciones administrativas.</li>
+                  </ul>
+                </div>
+
+                <p className="text-[11px] text-slate-400 font-medium">
+                  Cualquier problema de acceso o requerimiento de soporte sobre dispositivos asignados debe ser reportado directamente con la Mesa de Control de Operaciones TI Centralizada.
+                </p>
+              </div>
+
+              <div className="px-8 py-5 border-t border-slate-100 bg-slate-50 flex justify-end">
+                <button
+                  onClick={() => setIsAboutModalOpen(false)}
+                  className="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition-colors cursor-pointer"
+                >
+                  Entendido
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+    </div>
+  );
+}

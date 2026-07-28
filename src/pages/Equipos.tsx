@@ -1,0 +1,5251 @@
+import React, { useState, useEffect, useRef } from 'react';
+import * as XLSX from 'xlsx';
+import { 
+  collection, 
+  onSnapshot, 
+  addDoc, 
+  updateDoc, 
+  deleteDoc, 
+  doc, 
+  serverTimestamp,
+  query,
+  orderBy,
+  where,
+  getDocs
+} from 'firebase/firestore';
+import { db, storage } from '../lib/firebase';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { useAuth } from '../context/AuthContext';
+import { 
+  Plus, 
+  Check,
+  Edit2, 
+  Trash2, 
+  Search, 
+  Cpu, 
+  X, 
+  Sparkles,
+  Loader2,
+  Info,
+  RefreshCw,
+  Layout,
+  Package,
+  User,
+  FileText,
+  ShieldCheck,
+  ShieldAlert,
+  Ticket,
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
+  HardDrive,
+  Monitor,
+  Calendar,
+  CreditCard,
+  ExternalLink,
+  Paperclip,
+  Upload,
+  Eye,
+  FileSpreadsheet,
+  Wrench,
+  Tag,
+  MoreVertical
+} from 'lucide-react';
+import { Equipo, EquipmentStatus, HistorialPoliza } from '../types';
+import { cn, formatDate, getStatusColor, getDaysRemaining } from '../lib/utils';
+import { getHardwareInfo } from '../services/geminiService';
+import { motion, AnimatePresence } from 'motion/react';
+import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
+import Markdown from 'react-markdown';
+
+const FIELD_LABELS: Record<string, string> = {
+  nombreEquipo: 'Nombre de Equipo (Hostname)',
+  serviceTag: 'Service Tag / Serie',
+  numeroSerie: 'Número de Serie Secundario',
+  marca: 'Marca',
+  modelo: 'Modelo',
+  procesador: 'Procesador',
+  ram: 'Memoria RAM',
+  tipoAlmacenamiento: 'Tipo Almacenamiento',
+  capacidadAlmacenamiento: 'Capacidad Almacenamiento',
+  tamanoPantalla: 'Tamaño de Pantalla',
+  sistemaOperativo: 'Sistema Operativo',
+  estado: 'Estado del Equipo',
+  operatividad: 'Operatividad',
+  usuarioAsignadoNombre: 'Usuario Asignado',
+  area: 'Área',
+  ubicacion: 'Ubicación',
+  fechaCompra: 'Fecha de Compra',
+  fechaInicioGarantia: 'Inicio de Garantía',
+  fechaVencimientoGarantia: 'Vencimiento de Garantía',
+  tipoGarantia: 'Tipo de Garantía',
+  proveedorGarantia: 'Proveedor de Garantía',
+  numeroFactura: 'Número de Factura',
+  fechaFactura: 'Fecha de Factura',
+  proveedor: 'Proveedor',
+  costo: 'Costo de Adquisición',
+  moneda: 'Moneda',
+  numeroPoliza: 'Número de Póliza',
+  aseguradora: 'Aseguradora',
+  tieneAntivirus: 'Tiene Antivirus',
+  antivirusMarca: 'Marca de Antivirus',
+  antivirusAplicativo: 'Aplicativo Antivirus',
+  antivirusVigencia: 'Vigencia de Antivirus',
+  observaciones: 'Observaciones'
+};
+
+const computeFieldDiffs = (oldData: any, newData: any) => {
+  const diffs: { campo: string; etiqueta: string; valorAnterior: string; valorNuevo: string }[] = [];
+  if (!oldData || !newData) return diffs;
+
+  Object.entries(FIELD_LABELS).forEach(([key, etiqueta]) => {
+    const oldVal = oldData[key] !== undefined && oldData[key] !== null ? String(oldData[key]).trim() : '';
+    const newVal = newData[key] !== undefined && newData[key] !== null ? String(newData[key]).trim() : '';
+
+    if (oldVal !== newVal) {
+      diffs.push({
+        campo: key,
+        etiqueta,
+        valorAnterior: oldVal || '(Sin registrar)',
+        valorNuevo: newVal || '(Vacío)'
+      });
+    }
+  });
+
+  return diffs;
+};
+
+export default function Equipos() {
+  const { isAdmin, user } = useAuth();
+  const isSupport = isAdmin; // Restrict all mutating capabilities and action layouts to administrators only
+  const [equipos, setEquipos] = useState<Equipo[]>([]);
+  const [usuarios, setUsuarios] = useState<any[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingEquipo, setEditingEquipo] = useState<Equipo | null>(null);
+  const [viewingEquipo, setViewingEquipo] = useState<Equipo | null>(null);
+  const [detailsHistory, setDetailsHistory] = useState<any[]>([]);
+  const [detailsTickets, setDetailsTickets] = useState<any[]>([]);
+  const [activeTab, setActiveTab] = useState('Técnico');
+  const [loading, setLoading] = useState(true);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+
+  // Estados para auditoría y búsqueda de logs
+  const [auditSearchQuery, setAuditSearchQuery] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState('Todos');
+
+  const filteredAuditLogs = React.useMemo(() => {
+    return detailsHistory.filter((h) => {
+      if (auditActionFilter !== 'Todos') {
+        if (auditActionFilter === 'Edición' && !(h.accion?.includes('Edición') || h.accion?.includes('Auditoría'))) return false;
+        if (auditActionFilter === 'Asignación' && !h.accion?.includes('Asignación')) return false;
+        if (auditActionFilter === 'Estado' && !h.accion?.includes('Estado')) return false;
+        if (auditActionFilter === 'Documento' && !(h.accion?.includes('Carta') || h.accion?.includes('Factura') || h.accion?.includes('Póliza') || h.accion?.includes('Documento'))) return false;
+      }
+
+      if (auditSearchQuery.trim()) {
+        const q = auditSearchQuery.toLowerCase();
+        const matchDesc = h.descripcion?.toLowerCase().includes(q);
+        const matchUser = h.usuarioResponsable?.toLowerCase().includes(q) || h.usuarioEmail?.toLowerCase().includes(q);
+        const matchAction = h.accion?.toLowerCase().includes(q);
+        const matchCambios = h.cambios?.some((c: any) => 
+          c.etiqueta?.toLowerCase().includes(q) ||
+          c.campo?.toLowerCase().includes(q) ||
+          c.valorAnterior?.toLowerCase().includes(q) ||
+          c.valorNuevo?.toLowerCase().includes(q)
+        );
+        return matchDesc || matchUser || matchAction || matchCambios;
+      }
+
+      return true;
+    });
+  }, [detailsHistory, auditSearchQuery, auditActionFilter]);
+  const [filterEstado, setFilterEstado] = useState('Todos');
+  const [filterMarca, setFilterMarca] = useState('Todos');
+  const [filterArea, setFilterArea] = useState('Todos');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(5);
+
+  // Estados para interpretación de IA
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [aiReportInterpretation, setAiReportInterpretation] = useState('');
+  const [aiReportLoading, setAiReportLoading] = useState(false);
+  const [pdfDownloading, setPdfDownloading] = useState(false);
+
+  // Estados para importación masiva de Excel
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importPreviewData, setImportPreviewData] = useState<any[]>([]);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importResult, setImportResult] = useState<{ successCount: number; failedCount: number; errors: string[] } | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
+
+  const resetImportState = () => {
+    setImportPreviewData([]);
+    setImportResult(null);
+    setIsImporting(false);
+    if (importFileRef.current) importFileRef.current.value = '';
+  };
+
+  const handleDescargarPlantilla = () => {
+    const headers = [
+      {
+        'Service Tag *': 'ST-DEMO123',
+        'Número de Serie': 'SN-VAL456789',
+        'Marca *': 'Dell',
+        'Modelo *': 'Latitude 5430',
+        'Procesador': 'Intel Core i7-1265U',
+        'Procesador Marca': 'Intel',
+        'Procesador Familia': 'Core i7',
+        'Procesador Velocidad': '1.80 GHz',
+        'Memoria RAM': '16 GB',
+        'Tipo RAM': 'DDR4',
+        'Tipo Almacenamiento': 'SSD',
+        'Capacidad Almacenamiento': '512 GB',
+        'Tamaño Pantalla': '14 pulgadas',
+        'Sistema Operativo': 'Windows 11 Pro',
+        'Estado (Disponible, En uso, En reparación, Dado de baja) *': 'Disponible',
+        'Operatividad (Operativo, No Operativo)': 'Operativo',
+        'Fecha Compra (AAAA-MM-DD)': '2025-06-15',
+        'Fecha Inicio Garantía (AAAA-MM-DD)': '2025-06-15',
+        'Fecha Vencimiento Garantía (AAAA-MM-DD)': '2028-06-15',
+        'Tipo Garantía': 'Soporte en Sitio',
+        'Proveedor Garantía': 'Dell Premier Support',
+        'Número Factura': 'FAC-A-9018',
+        'Proveedor': 'Distribuidora de Cómputo S.A.',
+        'Costo (Número)': '16800',
+        'Moneda': 'MXN',
+        'Número Póliza': 'POL-9102-12',
+        'Aseguradora': 'Axa Seguros',
+        'Vigencia Póliza Fin (AAAA-MM-DD)': '2026-06-15',
+        'Usuario Asignado (Nombre completo)': '',
+        'Área': '',
+        'Ubicación': '',
+        'Observaciones': 'Ingreso de lote por reabastecimiento TI.'
+      }
+    ];
+
+    const worksheet = XLSX.utils.json_to_sheet(headers);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Plantilla_Importar_Equipos");
+    XLSX.writeFile(workbook, "plantilla_importacion_equipos.xlsx");
+  };
+
+  const handleSelectImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const data = new Uint8Array(event.target?.result as ArrayBuffer);
+        const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+        const json: any[] = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+        
+        // Filtrar filas completamente vacías
+        const filteredJson = json.filter((row: any) => {
+          return Object.values(row).some(
+            val => val !== undefined && val !== null && String(val).trim() !== ''
+          );
+        });
+
+        if (filteredJson.length === 0) {
+          alert("El archivo Excel está vacío o no tiene registros válidos.");
+          return;
+        }
+
+        const cleanKey = (str: string) => {
+          if (!str) return '';
+          return str
+            .toLowerCase()
+            .replace(/\s*[(*\[\{].*?[)*\]\}]\s*/g, '') // Remove parenthesis/brackets content e.g. "Estado (Disponible...)" -> "Estado"
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "") // Remove accents and diacritics
+            .replace(/[^a-z0-9]/g, "");     // Strip all non-alphanumeric chars
+        };
+
+        const parseExcelDate = (val: any) => {
+          if (!val) return '';
+          if (val instanceof Date) {
+            if (isNaN(val.getTime())) return '';
+            const y = val.getFullYear();
+            const m = String(val.getMonth() + 1).padStart(2, '0');
+            const d = String(val.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+          }
+          const str = String(val).trim();
+          if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+            return str.substring(0, 10);
+          }
+          if (!isNaN(Number(str)) && Number(str) > 30000 && Number(str) < 60000) {
+            const date = new Date((Number(str) - 25569) * 86400 * 1000);
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+          }
+          const dMy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+          if (dMy) {
+            const d = dMy[1].padStart(2, '0');
+            const m = dMy[2].padStart(2, '0');
+            const y = dMy[3];
+            return `${y}-${m}-${d}`;
+          }
+          return str;
+        };
+
+        const normalized = filteredJson.map((row: any) => {
+          const findVal = (keys: string[], defaultVal = '') => {
+            // 1. Direct exact match
+            for (const key of keys) {
+              if (row[key] !== undefined && row[key] !== null) {
+                const sVal = String(row[key]).trim();
+                if (sVal.toLowerCase() === 'undefined' || sVal.toLowerCase() === 'null') {
+                  return defaultVal;
+                }
+                return row[key];
+              }
+            }
+
+            // 2. Case-insensitive match
+            const lowerKeys = keys.map(k => k.toLowerCase());
+            for (const rowKey of Object.keys(row)) {
+              if (lowerKeys.includes(rowKey.toLowerCase())) {
+                const val = row[rowKey];
+                if (val !== undefined && val !== null) {
+                  const sVal = String(val).trim();
+                  if (sVal.toLowerCase() === 'undefined' || sVal.toLowerCase() === 'null') {
+                    return defaultVal;
+                  }
+                  return val;
+                }
+              }
+            }
+
+            // 3. Cleaned keys match
+            const cleanedCandidates = keys.map(k => cleanKey(k));
+            for (const rowKey of Object.keys(row)) {
+              const cleanedRowKey = cleanKey(rowKey);
+              if (cleanedCandidates.includes(cleanedRowKey)) {
+                const val = row[rowKey];
+                if (val !== undefined && val !== null) {
+                  const sVal = String(val).trim();
+                  if (sVal.toLowerCase() === 'undefined' || sVal.toLowerCase() === 'null') {
+                    return defaultVal;
+                  }
+                  return val;
+                }
+              }
+            }
+
+            // 4. Substring / fuzzy match
+            for (const rowKey of Object.keys(row)) {
+              const cleanedRowKey = cleanKey(rowKey);
+              for (const candidate of cleanedCandidates) {
+                if (candidate && cleanedRowKey && (cleanedRowKey.includes(candidate) || candidate.includes(cleanedRowKey))) {
+                  const val = row[rowKey];
+                  if (val !== undefined && val !== null) {
+                    const sVal = String(val).trim();
+                    if (sVal.toLowerCase() === 'undefined' || sVal.toLowerCase() === 'null') {
+                      return defaultVal;
+                    }
+                    return val;
+                  }
+                }
+              }
+            }
+
+            return defaultVal;
+          };
+          
+          return {
+            nombreEquipo: String(findVal(['nombreEquipo', 'nombre_equipo', 'nombre', 'hostname', 'devicename', 'device_name', 'equipo_nombre']) || '').trim(),
+            serviceTag: String(findVal(['serviceTag', 'servicetags', 'tag', 'etiquetadeservicio', 'etiquetade-servicio', 'service_tag', 'service-tag', 'st'])).trim(),
+            numeroSerie: String(findVal(['numeroSerie', 'numerodeserie', 'serie', 'serialnumber', 'serial_number', 'serial', 'n_serie', 'n-serie'])).trim(),
+            marca: String(findVal(['marca', 'brand', 'fabricante', 'col_marca'])).trim(),
+            modelo: String(findVal(['modelo', 'model', 'nombremodelo', 'col_modelo'])).trim(),
+            procesador: findVal(['procesador', 'cpu', 'processor']),
+            procesadorMarca: findVal(['procesadorMarca', 'marcaprocesador', 'cpu_brand', 'intel/amd']),
+            procesadorFamilia: findVal(['procesadorFamilia', 'familiaprocesador', 'cpu_family']),
+            procesadorVelocidad: findVal(['procesadorVelocidad', 'velocidadprocesador', 'cpu_speed']),
+            ram: findVal(['ram', 'memoria', 'memory', 'ram_gb']),
+            ramTipo: findVal(['ramTipo', 'tiporam', 'ram_type']),
+            tipoAlmacenamiento: findVal(['tipoAlmacenamiento', 'tipoalmacen', 'storage_type'], 'SSD'),
+            capacidadAlmacenamiento: findVal(['capacidadAlmacenamiento', 'capacidadalmacen', 'storage_capacity', 'disco']),
+            tamanoPantalla: findVal(['tamanoPantalla', 'pantalla', 'screen_size', 'pulgadas']),
+            sistemaOperativo: findVal(['sistemaOperativo', 'so', 'os', 'operatingsystem']),
+            estado: findVal(['estado', 'status', 'estadoinventario'], 'Disponible'),
+            operatividad: findVal(['operatividad', 'operabilidad', 'operativo', 'health'], 'Operativo'),
+            fechaCompra: parseExcelDate(findVal(['fechaCompra', 'fechadecompra', 'purchase_date', 'compra'])),
+            fechaInicioGarantia: parseExcelDate(findVal(['fechaInicioGarantia', 'fechainiciogarantia'])),
+            fechaVencimientoGarantia: parseExcelDate(findVal(['fechaVencimientoGarantia', 'fechavencimientogarantia', 'vencimientogarantia', 'garantia_vence'])),
+            tipoGarantia: findVal(['tipoGarantia', 'tipodegarantia', 'warranty_type']),
+            proveedorGarantia: findVal(['proveedorGarantia', 'proveedordegarantia', 'warranty_provider']),
+            numeroFactura: findVal(['numeroFactura', 'factura', 'invoice_number']),
+            fechaFactura: parseExcelDate(findVal(['fechaFactura', 'fechafactura', 'invoice_date'])),
+            proveedor: findVal(['proveedor', 'vendor', 'seller']),
+            costo: Number(findVal(['costo', 'cost', 'precio', 'price', 'valor'], '0')) || 0,
+            moneda: findVal(['moneda', 'currency'], 'MXN'),
+            numeroPoliza: findVal(['numeroPoliza', 'polizadeseguro', 'poliza', 'insurance_policy']),
+            tieneAntivirus: String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'si' || String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'sí' || String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'true',
+            antivirusMarca: findVal(['antivirusMarca', 'marca_antivirus', 'marcaantivirus', 'antivirus_brand', 'antivirus_vendor']),
+            antivirusAplicativo: findVal(['antivirusAplicativo', 'aplicativo_antivirus', 'antivirus_software', 'antivirus_name', 'antivirus_app']),
+            antivirusVigencia: parseExcelDate(findVal(['antivirusVigencia', 'vigencia_antivirus', 'vencimiento_antivirus', 'antivirus_expiration', 'antivirus_date', 'vigenciaantivirus'])),
+            aseguradora: findVal(['aseguradora', 'companiaaseguradora', 'insurance_company']),
+            vigenciaPolizaInicio: parseExcelDate(findVal(['vigenciaPolizaInicio', 'iniciopoliza', 'vigenciaseguroinicio'])),
+            vigenciaPolizaFin: parseExcelDate(findVal(['vigenciaPolizaFin', 'finpoliza', 'vigenciasegurofin', 'fechavencimientopoliza'])),
+            usuarioAsignadoNombre: findVal(['usuarioAsignadoNombre', 'usuario', 'asignadoa', 'nombreusuario', 'nombre_usuario', 'usuarioasignado']),
+            area: findVal(['area', 'departamento', 'department']),
+            ubicacion: findVal(['ubicacion', 'location', 'oficina']),
+            observaciones: findVal(['observaciones', 'notas', 'notes', 'comments', 'comentarios'])
+          };
+        });
+        
+        setImportPreviewData(normalized);
+      } catch (err: any) {
+        alert("Error al parsear el archivo Excel: " + err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  const handleImportarExcel = async () => {
+    if (importPreviewData.length === 0) return;
+    setIsImporting(true);
+    setImportResult(null);
+
+    let success = 0;
+    let failed = 0;
+    const errors: string[] = [];
+
+    for (let i = 0; i < importPreviewData.length; i++) {
+      const row = importPreviewData[i];
+      
+      // Validaciones básicas
+      if (!row.serviceTag && !row.numeroSerie) {
+        failed++;
+        errors.push(`Fila ${i + 1}: Sin Service Tag ni Número de Serie (ambos vacíos).`);
+        continue;
+      }
+      if (!row.marca || row.marca === '' || row.marca === 'undefined' || row.marca === 'null') {
+        failed++;
+        errors.push(`Fila ${i + 1} (${row.serviceTag || row.numeroSerie}): Falta rellenar la Marca del equipo.`);
+        continue;
+      }
+      if (!row.modelo || row.modelo === '' || row.modelo === 'undefined' || row.modelo === 'null') {
+        failed++;
+        errors.push(`Fila ${i + 1} (${row.serviceTag || row.numeroSerie}): Falta rellenar el Modelo del equipo.`);
+        continue;
+      }
+
+      const sTag = (row.serviceTag || row.numeroSerie || '').trim();
+
+      // Validación contra duplicados en base de datos local
+      const duplicated = equipos.some(eq => eq.serviceTag?.toLowerCase() === sTag.toLowerCase() || eq.numeroSerie?.toLowerCase() === sTag.toLowerCase());
+      if (duplicated) {
+        failed++;
+        errors.push(`Fila ${i + 1} (${sTag}): Ya existe un equipo con este Service Tag o Número de Serie en el inventario.`);
+        continue;
+      }
+
+      try {
+        const estadoValido = ['En uso', 'Disponible', 'En reparación', 'Dado de baja'].includes(row.estado) 
+          ? row.estado 
+          : 'Disponible';
+        
+        const operatividadValida = ['Operativo', 'No Operativo'].includes(row.operatividad)
+          ? row.operatividad
+          : 'Operativo';
+
+        const finalRowData = {
+          serviceTag: sTag,
+          numeroSerie: (row.numeroSerie || sTag).trim(),
+          marca: row.marca.trim(),
+          modelo: row.modelo.trim(),
+          procesador: row.procesador ? String(row.procesador).trim() : '',
+          procesadorMarca: row.procesadorMarca ? String(row.procesadorMarca).trim() : '',
+          procesadorFamilia: row.procesadorFamilia ? String(row.procesadorFamilia).trim() : '',
+          procesadorVelocidad: row.procesadorVelocidad ? String(row.procesadorVelocidad).trim() : '',
+          ram: row.ram ? String(row.ram).trim() : '',
+          ramTipo: row.ramTipo ? String(row.ramTipo).trim() : '',
+          tipoAlmacenamiento: row.tipoAlmacenamiento ? String(row.tipoAlmacenamiento).trim() : 'SSD',
+          capacidadAlmacenamiento: row.capacidadAlmacenamiento ? String(row.capacidadAlmacenamiento).trim() : '',
+          tamanoPantalla: row.tamanoPantalla ? String(row.tamanoPantalla).trim() : '',
+          sistemaOperativo: row.sistemaOperativo ? String(row.sistemaOperativo).trim() : '',
+          estado: estadoValido,
+          operatividad: operatividadValida,
+          fechaCompra: row.fechaCompra || '',
+          fechaInicioGarantia: row.fechaInicioGarantia || '',
+          fechaVencimientoGarantia: row.fechaVencimientoGarantia || '',
+          tipoGarantia: row.tipoGarantia || '',
+          proveedorGarantia: row.proveedorGarantia || '',
+          numeroFactura: row.numeroFactura || '',
+          fechaFactura: row.fechaFactura || '',
+          proveedor: row.proveedor || '',
+          costo: Number(row.costo) || 0,
+          moneda: row.moneda || 'MXN',
+          numeroPoliza: row.numeroPoliza || '',
+          aseguradora: row.aseguradora || '',
+          vigenciaPolizaInicio: row.vigenciaPolizaInicio || '',
+          vigenciaPolizaFin: row.vigenciaPolizaFin || '',
+          usuarioAsignadoNombre: row.usuarioAsignadoNombre || '',
+          area: row.area || '',
+          ubicacion: row.ubicacion || '',
+          observaciones: row.observaciones || '',
+          creadoPor: user?.uid || 'ExcelImport',
+          creadoEn: serverTimestamp(),
+          actualizadoEn: serverTimestamp()
+        };
+
+        const newDocRef = await addDoc(collection(db, 'equipos'), finalRowData);
+
+        // Bitácora de historial
+        await addDoc(collection(db, 'historial'), {
+          equipoId: newDocRef.id,
+          accion: 'Creación',
+          usuarioAsignado: finalRowData.usuarioAsignadoNombre || 'Disponible',
+          descripcion: `Equipo ${finalRowData.serviceTag} registrado de forma masiva mediante importador de archivos Excel.`,
+          usuarioResponsable: user?.displayName || user?.email || 'Sistema de Importación',
+          fecha: serverTimestamp()
+        });
+
+        if (finalRowData.usuarioAsignadoNombre) {
+          await addDoc(collection(db, 'historial'), {
+            equipoId: newDocRef.id,
+            accion: 'Asignación',
+            usuarioAsignado: finalRowData.usuarioAsignadoNombre,
+            descripcion: `Equipo asignado automáticamente a ${finalRowData.usuarioAsignadoNombre} durante la importación inicial de Excel.`,
+            usuarioResponsable: user?.displayName || user?.email || 'Sistema de Importación',
+            fecha: serverTimestamp(),
+            fechaInicioAsignacion: '',
+            fechaFinAsignacion: '',
+            usuarioAsignadoPuesto: finalRowData.area || '',
+            usuarioAsignadoDireccion: finalRowData.ubicacion || '',
+            usuarioAsignadoTipo: 'Interno',
+            usuarioAsignadoNoEmpleado: ''
+          });
+        }
+
+        success++;
+      } catch (err: any) {
+        failed++;
+        errors.push(`Fila ${i + 1} (${row.serviceTag || 'S/T'}): Error al insertar en Firebase - ${err.message}`);
+      }
+    }
+
+    setImportResult({
+      successCount: success,
+      failedCount: failed,
+      errors
+    });
+    setIsImporting(false);
+  };
+
+  const generateAiInterpretation = async () => {
+    if (!viewingEquipo) return;
+    setAiReportLoading(true);
+    setAiReportInterpretation('');
+    setIsAiModalOpen(true);
+    try {
+      const response = await fetch("/api/equipo/ai-interpret", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          equipo: viewingEquipo,
+          tickets: detailsTickets,
+          historial: detailsHistory
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.message || "Error al obtener el reporte de la IA");
+      }
+
+      const data = await response.json();
+      setAiReportInterpretation(data.interpretation);
+    } catch (error: any) {
+      console.error(error);
+      setAiReportInterpretation(`### Hubo un error al generar la interpretación con IA.\n\n${error.message || 'Por favor intente nuevamente en unos momentos.'}`);
+    } finally {
+      setAiReportLoading(false);
+    }
+  };
+
+  const downloadReportPDF = async () => {
+    if (!isAdmin) {
+      alert("Acceso denegado: Solo los administradores pueden descargar informes PDF.");
+      return;
+    }
+    const element = document.getElementById('ai-report-pdf-capture');
+    if (!element) {
+      alert("No hay contenido de reporte para exportar.");
+      return;
+    }
+    
+    setPdfDownloading(true);
+    try {
+      // Guardar el estilo original
+      const originalStyle = element.style.cssText;
+      
+      // Ajustar temporalmente para captura perfecta sin alterar la UI visible del usuario
+      element.style.position = 'relative';
+      element.style.left = '0';
+      element.style.top = '0';
+      element.style.width = '750px';
+      element.style.visibility = 'visible';
+
+      const canvas = await html2canvas(element, {
+        scale: 2, // Calidad de impresión excelente (2x)
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff',
+        windowWidth: 750
+      });
+
+      // Restaurar estilos originales inmediatamente
+      element.style.cssText = originalStyle;
+
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+      
+      const imgWidth = 210; // Ancho A4
+      const pageHeight = 295; // Alto útil A4
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      let heightLeft = imgHeight;
+      let position = 0;
+
+      // Primera página
+      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
+      heightLeft -= pageHeight;
+
+      // Páginas adicionales si el reporte es largo
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
+        heightLeft -= pageHeight;
+      }
+
+      const dateStr = new Date().toISOString().split('T')[0];
+      const nameCleaned = (viewingEquipo.modelo || 'Equipo').replace(/[^a-zA-Z0-9]/g, '_');
+      pdf.save(`Reporte_IA_Equipo_${nameCleaned}_${dateStr}.pdf`);
+    } catch (error: any) {
+      console.error("Error generating PDF:", error);
+      alert("Error al generar el PDF: " + (error.message || error));
+    } finally {
+      setPdfDownloading(false);
+    }
+  };
+
+  // Helper calculating the age (antigüedad) of the equipment in years or months
+  const getAgeString = (equipo: any) => {
+    let dateStr = equipo.fechaCompra;
+    if (!dateStr) return null;
+    
+    try {
+      const purchaseDate = new Date(dateStr + 'T12:00:00'); // Use noon to avoid timezone shift issues
+      if (isNaN(purchaseDate.getTime())) return null;
+      const diffMs = Date.now() - purchaseDate.getTime();
+      if (diffMs < 0) return 'Futura compra';
+      
+      const diffDays = diffMs / (1000 * 60 * 60 * 24);
+      const years = diffDays / 365.25;
+      
+      if (years < 1) {
+        const months = Math.round(diffDays / 30.43);
+        if (months === 0) return 'Menos de un mes de uso';
+        return `${months} ${months === 1 ? 'mes' : 'meses'}`;
+      } else {
+        const formattedYears = parseFloat(years.toFixed(1));
+        return `${formattedYears} ${formattedYears === 1 ? 'año' : 'años'}`;
+      }
+    } catch (e) {
+      return null;
+    }
+  };
+
+  // Estados para tickets expandidos
+  const [isTicketModalOpen, setIsTicketModalOpen] = useState(false);
+  const [viewingTicket, setViewingTicket] = useState<any | null>(null);
+  const [ticketUploadingFile, setTicketUploadingFile] = useState(false);
+  const [ticketUploadingReport, setTicketUploadingReport] = useState(false);
+  const [ticketFormData, setTicketFormData] = useState({
+    numeroTicket: '',
+    detalle: '',
+    tipoReparacion: 'Reparación Interna', // Reparación Interna, Reparación Externa, Garantía
+    personalSoporte: '',
+    fechaTicket: new Date().toISOString().split('T')[0],
+    evidenciaUrl: '',
+    evidenciaNombre: '',
+    informeUrl: '',
+    informeNombre: '',
+    estado: 'Resuelto',
+  });
+
+  // Refs para inputs de archivos en tickets
+  const fileInputEvidenceRef = useRef<HTMLInputElement>(null);
+  const fileInputReportRef = useRef<HTMLInputElement>(null);
+
+  // Carta responsiva uploading and editing state
+  const fileInputCartaRef = useRef<HTMLInputElement>(null);
+  const [uploadingCarta, setUploadingCarta] = useState(false);
+
+  // Factura uploading state
+  const fileInputFacturaRef = useRef<HTMLInputElement>(null);
+  const [uploadingFactura, setUploadingFactura] = useState(false);
+  const formFileInputFacturaRef = useRef<HTMLInputElement>(null);
+  const [pendingFacturaFile, setPendingFacturaFile] = useState<File | null>(null);
+
+  // History editing state
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<any | null>(null);
+  const [historyFormData, setHistoryFormData] = useState({
+    usuarioAsignado: '',
+    usuarioAsignadoPuesto: '',
+    usuarioAsignadoDireccion: '',
+    usuarioAsignadoNoEmpleado: '',
+    usuarioAsignadoTipo: 'Interno',
+    fechaInicioAsignacion: '',
+    fechaFinAsignacion: '',
+    descripcion: '',
+  });
+
+  const handleOpenHistoryEdit = (item: any) => {
+    setSelectedHistoryItem(item);
+    setHistoryFormData({
+      usuarioAsignado: item.usuarioAsignado || '',
+      usuarioAsignadoPuesto: item.usuarioAsignadoPuesto || '',
+      usuarioAsignadoDireccion: item.usuarioAsignadoDireccion || '',
+      usuarioAsignadoNoEmpleado: item.usuarioAsignadoNoEmpleado || '',
+      usuarioAsignadoTipo: item.usuarioAsignadoTipo || 'Interno',
+      fechaInicioAsignacion: item.fechaInicioAsignacion || '',
+      fechaFinAsignacion: item.fechaFinAsignacion || '',
+      descripcion: item.descripcion || '',
+    });
+    setIsHistoryModalOpen(true);
+  };
+
+  const handleSaveHistoryEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedHistoryItem || !viewingEquipo) return;
+
+    try {
+      const docRef = doc(db, 'historial', selectedHistoryItem.id);
+      await updateDoc(docRef, {
+        ...historyFormData,
+        actualizadoEn: serverTimestamp(),
+      });
+
+      // Close modal
+      setIsHistoryModalOpen(false);
+      setSelectedHistoryItem(null);
+
+      // Refresh history list
+      const qHistory = query(
+        collection(db, 'historial'), 
+        where('equipoId', '==', viewingEquipo.id),
+        orderBy('fecha', 'desc')
+      );
+      const snapHistory = await getDocs(qHistory);
+      setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+
+      alert("Registro de historial actualizado con éxito.");
+    } catch (err: any) {
+      console.error("Error updating history record:", err);
+      alert("Error al actualizar el registro: " + err.message);
+    }
+  };
+
+  const handleDeleteHistoryEntry = async (id: string) => {
+    if (!confirm("¿Estás seguro de que deseas eliminar este registro de asignación del historial?")) return;
+    try {
+      await deleteDoc(doc(db, 'historial', id));
+      
+      // Refresh history
+      if (viewingEquipo) {
+        const qHistory = query(
+          collection(db, 'historial'), 
+          where('equipoId', '==', viewingEquipo.id),
+          orderBy('fecha', 'desc')
+        );
+        const snapHistory = await getDocs(qHistory);
+        setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      }
+      alert("Registro eliminado del historial con éxito.");
+    } catch (err: any) {
+      console.error("Error deleting history entry:", err);
+      alert("Error al eliminar el registro: " + err.message);
+    }
+  };
+
+  // Estados para historial de pólizas
+  const [isPolizaModalOpen, setIsPolizaModalOpen] = useState(false);
+  const [savingPoliza, setSavingPoliza] = useState(false);
+  const [polizaFormData, setPolizaFormData] = useState({
+    numeroPoliza: '',
+    aseguradora: '',
+    vigenciaPolizaInicio: '',
+    vigenciaPolizaFin: '',
+    observaciones: '',
+    establecerComoActiva: false
+  });
+
+  const handleAddPolizaHistory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingEquipo) return;
+    if (!polizaFormData.numeroPoliza || !polizaFormData.aseguradora || !polizaFormData.vigenciaPolizaInicio || !polizaFormData.vigenciaPolizaFin) {
+      alert("Por favor, llena los campos obligatorios para registrar la póliza.");
+      return;
+    }
+
+    setSavingPoliza(true);
+    try {
+      const newPoliza: HistorialPoliza = {
+        id: `pol-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        numeroPoliza: polizaFormData.numeroPoliza,
+        aseguradora: polizaFormData.aseguradora,
+        vigenciaPolizaInicio: polizaFormData.vigenciaPolizaInicio,
+        vigenciaPolizaFin: polizaFormData.vigenciaPolizaFin,
+        observaciones: polizaFormData.observaciones || '',
+        creadoEn: new Date().toISOString()
+      };
+
+      const existingHistory = viewingEquipo.historialPolizas || [];
+      const updatedHistory = [newPoliza, ...existingHistory];
+
+      const updateFields: any = {
+        historialPolizas: updatedHistory,
+        actualizadoEn: serverTimestamp()
+      };
+
+      if (polizaFormData.establecerComoActiva) {
+        updateFields.numeroPoliza = polizaFormData.numeroPoliza;
+        updateFields.aseguradora = polizaFormData.aseguradora;
+        updateFields.vigenciaPolizaInicio = polizaFormData.vigenciaPolizaInicio;
+        updateFields.vigenciaPolizaFin = polizaFormData.vigenciaPolizaFin;
+        updateFields.fechaVencimientoPoliza = polizaFormData.vigenciaPolizaFin;
+      }
+
+      const docRef = doc(db, 'equipos', viewingEquipo.id);
+      await updateDoc(docRef, updateFields);
+
+      // Log general history
+      await addDoc(collection(db, 'historial'), {
+        equipoId: viewingEquipo.id,
+        accion: 'Póliza Registrada',
+        descripcion: `Nueva póliza de seguro registrada: ${polizaFormData.numeroPoliza} (${polizaFormData.aseguradora}) con vigencia del ${formatDate(polizaFormData.vigenciaPolizaInicio)} al ${formatDate(polizaFormData.vigenciaPolizaFin)}. ${polizaFormData.establecerComoActiva ? 'Establecida como póliza activa actual.' : ''}`,
+        usuarioResponsable: user?.displayName || user?.email || 'Sistema',
+        fecha: serverTimestamp()
+      });
+
+      // Synchronize state
+      setViewingEquipo(prev => {
+        if (!prev) return null;
+        const updated = { ...prev, historialPolizas: updatedHistory };
+        if (polizaFormData.establecerComoActiva) {
+          updated.numeroPoliza = polizaFormData.numeroPoliza;
+          updated.aseguradora = polizaFormData.aseguradora;
+          updated.vigenciaPolizaInicio = polizaFormData.vigenciaPolizaInicio;
+          updated.vigenciaPolizaFin = polizaFormData.vigenciaPolizaFin;
+          updated.fechaVencimientoPoliza = polizaFormData.vigenciaPolizaFin;
+        }
+        return updated;
+      });
+
+      // Update in the big list of equipments if needed
+      setEquipos(prev => prev.map(eq => {
+        if (eq.id === viewingEquipo.id) {
+          const updated = { ...eq, historialPolizas: updatedHistory };
+          if (polizaFormData.establecerComoActiva) {
+            updated.numeroPoliza = polizaFormData.numeroPoliza;
+            updated.aseguradora = polizaFormData.aseguradora;
+            updated.vigenciaPolizaInicio = polizaFormData.vigenciaPolizaInicio;
+            updated.vigenciaPolizaFin = polizaFormData.vigenciaPolizaFin;
+            updated.fechaVencimientoPoliza = polizaFormData.vigenciaPolizaFin;
+          }
+          return updated;
+        }
+        return eq;
+      }));
+
+      setIsPolizaModalOpen(false);
+      setPolizaFormData({
+        numeroPoliza: '',
+        aseguradora: '',
+        vigenciaPolizaInicio: '',
+        vigenciaPolizaFin: '',
+        observaciones: '',
+        establecerComoActiva: false
+      });
+
+      alert("Póliza registrada con éxito en el historial.");
+    } catch (err: any) {
+      console.error("Error saving policy context:", err);
+      alert("Error al guardar la póliza: " + err.message);
+    } finally {
+      setSavingPoliza(false);
+    }
+  };
+
+  const handleDeletePolizaHistory = async (polizaId: string) => {
+    if (!viewingEquipo) return;
+    if (!confirm("¿Estás seguro de que deseas eliminar esta póliza del historial?")) return;
+
+    try {
+      const existingHistory = viewingEquipo.historialPolizas || [];
+      const updatedHistory = existingHistory.filter(p => p.id !== polizaId);
+
+      const docRef = doc(db, 'equipos', viewingEquipo.id);
+      await updateDoc(docRef, {
+        historialPolizas: updatedHistory,
+        actualizadoEn: serverTimestamp()
+      });
+
+      // Log general history
+      await addDoc(collection(db, 'historial'), {
+        equipoId: viewingEquipo.id,
+        accion: 'Póliza Eliminada',
+        descripcion: `Se eliminó un registro del historial de pólizas.`,
+        usuarioResponsable: user?.displayName || user?.email || 'Sistema',
+        fecha: serverTimestamp()
+      });
+
+      // Sync state
+      setViewingEquipo(prev => prev ? { ...prev, historialPolizas: updatedHistory } : null);
+      setEquipos(prev => prev.map(eq => eq.id === viewingEquipo.id ? { ...eq, historialPolizas: updatedHistory } : eq));
+
+      alert("Póliza eliminada del historial con éxito.");
+    } catch (err: any) {
+      console.error("Error deleting policy from history:", err);
+      alert("Error al eliminar el registro: " + err.message);
+    }
+  };
+
+  const handleCartaUpload = async (e: React.ChangeEvent<HTMLInputElement>, source: 'view' | 'edit') => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    // Validate PDF
+    if (file.type !== 'application/pdf') {
+      alert("Por favor sube únicamente archivos en formato PDF.");
+      return;
+    }
+
+    setUploadingCarta(true);
+    try {
+      const activeEquipoId = source === 'view' ? viewingEquipo?.id : editingEquipo?.id;
+      if (!activeEquipoId) {
+        alert("No se pudo determinar el ID del equipo.");
+        return;
+      }
+
+      const path = `cartas_responsivas/${activeEquipoId}_carta_${Date.now()}_${file.name}`;
+      const storageRef = ref(storage, path);
+      await uploadBytes(storageRef, file);
+      const url = await getDownloadURL(storageRef);
+
+      // Save url inside Firestore
+      const docRef = doc(db, 'equipos', activeEquipoId);
+      await updateDoc(docRef, {
+        cartaResponsivaUrl: url,
+        cartaResponsivaNombre: file.name,
+        actualizadoEn: serverTimestamp()
+      });
+
+      // Update state
+      if (source === 'view' && viewingEquipo) {
+        setViewingEquipo(prev => prev ? { ...prev, cartaResponsivaUrl: url, cartaResponsivaNombre: file.name } : null);
+        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, cartaResponsivaUrl: url, cartaResponsivaNombre: file.name } : eq));
+      } else {
+        setFormData(prev => ({ ...prev, cartaResponsivaUrl: url, cartaResponsivaNombre: file.name }));
+      }
+
+      alert("Carta Responsiva cargada con éxito.");
+    } catch (error: any) {
+      console.error("Error uploading carta:", error);
+      alert("Error al subir la carta responsiva: " + error.message);
+    } finally {
+      setUploadingCarta(false);
+    }
+  };
+
+  const handleRemoveCarta = async (source: 'view' | 'edit') => {
+    if (!confirm("¿Estás seguro de que deseas eliminar la Carta Responsiva?")) return;
+    
+    try {
+      const activeEquipoId = source === 'view' ? viewingEquipo?.id : editingEquipo?.id;
+      if (!activeEquipoId) return;
+
+      const docRef = doc(db, 'equipos', activeEquipoId);
+      await updateDoc(docRef, {
+        cartaResponsivaUrl: '',
+        cartaResponsivaNombre: '',
+        actualizadoEn: serverTimestamp()
+      });
+
+      if (source === 'view' && viewingEquipo) {
+        setViewingEquipo(prev => prev ? { ...prev, cartaResponsivaUrl: '', cartaResponsivaNombre: '' } : null);
+        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, cartaResponsivaUrl: '', cartaResponsivaNombre: '' } : eq));
+      } else {
+        setFormData(prev => ({ ...prev, cartaResponsivaUrl: '', cartaResponsivaNombre: '' }));
+      }
+
+      alert("Carta Responsiva eliminada.");
+    } catch (error: any) {
+      console.error("Error removing carta:", error);
+      alert("Error al eliminar la carta responsiva: " + error.message);
+    }
+  };
+
+  const handleFacturaUpload = async (e: React.ChangeEvent<HTMLInputElement>, source: 'view' | 'edit') => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    // Validate PDF
+    if (file.type !== 'application/pdf') {
+      alert("Por favor sube únicamente archivos en formato PDF.");
+      return;
+    }
+
+    setUploadingFactura(true);
+    try {
+      const activeEquipoId = source === 'view' ? viewingEquipo?.id : editingEquipo?.id;
+      if (!activeEquipoId) {
+        alert("No se pudo determinar el ID del equipo.");
+        return;
+      }
+
+      const path = `facturas/${activeEquipoId}_factura_${Date.now()}_${file.name}`;
+      const storageRef = ref(storage, path);
+      await uploadBytes(storageRef, file);
+      const url = await getDownloadURL(storageRef);
+
+      // Save url inside Firestore
+      const docRef = doc(db, 'equipos', activeEquipoId);
+      await updateDoc(docRef, {
+        urlFactura: url,
+        nombreFactura: file.name,
+        actualizadoEn: serverTimestamp()
+      });
+
+      // Update state
+      if (source === 'view' && viewingEquipo) {
+        setViewingEquipo(prev => prev ? { ...prev, urlFactura: url, nombreFactura: file.name } : null);
+        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, urlFactura: url, nombreFactura: file.name } : eq));
+      } else {
+        setFormData(prev => ({ ...prev, urlFactura: url, nombreFactura: file.name }));
+      }
+
+      alert("Copia de Factura en PDF cargada con éxito.");
+    } catch (error: any) {
+      console.error("Error uploading invoice:", error);
+      alert("Error al subir la factura: " + error.message);
+    } finally {
+      setUploadingFactura(false);
+    }
+  };
+
+  const handleRemoveFactura = async (source: 'view' | 'edit') => {
+    if (!confirm("¿Estás seguro de que deseas eliminar la Copia de Factura?")) return;
+    
+    try {
+      const activeEquipoId = source === 'view' ? viewingEquipo?.id : editingEquipo?.id;
+      if (!activeEquipoId) return;
+
+      const docRef = doc(db, 'equipos', activeEquipoId);
+      await updateDoc(docRef, {
+        urlFactura: '',
+        nombreFactura: '',
+        actualizadoEn: serverTimestamp()
+      });
+
+      if (source === 'view' && viewingEquipo) {
+        setViewingEquipo(prev => prev ? { ...prev, urlFactura: '', nombreFactura: '' } : null);
+        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, urlFactura: '', nombreFactura: '' } : eq));
+      } else {
+        setFormData(prev => ({ ...prev, urlFactura: '', nombreFactura: '' }));
+      }
+
+      alert("Factura eliminada.");
+    } catch (error: any) {
+      console.error("Error removing invoice:", error);
+      alert("Error al eliminar la factura: " + error.message);
+    }
+  };
+
+  // Form state expanded
+  const [formData, setFormData] = useState<Partial<Equipo>>({
+    nombreEquipo: '',
+    serviceTag: '',
+    numeroSerie: '',
+    marca: '',
+    modelo: '',
+    procesador: '',
+    procesadorMarca: '',
+    procesadorFamilia: '',
+    procesadorVelocidad: '',
+    ram: '',
+    ramTipo: '',
+    tipoAlmacenamiento: 'SSD',
+    capacidadAlmacenamiento: '',
+    tamanoPantalla: '',
+    sistemaOperativo: '',
+    estado: 'Disponible',
+    operatividad: 'Operativo',
+    fechaCompra: '',
+    fechaInicioGarantia: '',
+    fechaVencimientoGarantia: '',
+    tipoGarantia: '',
+    proveedorGarantia: '',
+    numeroFactura: '',
+    fechaFactura: '',
+    proveedor: '',
+    costo: 0,
+    moneda: 'MXN',
+    numeroPoliza: '',
+    aseguradora: '',
+    vigenciaPolizaInicio: '',
+    vigenciaPolizaFin: '',
+    tieneAntivirus: false,
+    antivirusMarca: '',
+    antivirusAplicativo: '',
+    antivirusVigencia: '',
+    usuarioAsignadoId: '',
+    usuarioAsignadoNombre: '',
+    area: '',
+    ubicacion: '',
+    observaciones: '',
+    urlFactura: '',
+    nombreFactura: '',
+  });
+
+  useEffect(() => {
+    const q = query(collection(db, 'equipos'), orderBy('creadoEn', 'desc'));
+    const unsubscribeEquipos = onSnapshot(q, (snap) => {
+      setEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
+      setLoading(false);
+    });
+
+    const unsubscribeUsuarios = onSnapshot(collection(db, 'usuarios'), (snap) => {
+      setUsuarios(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
+    return () => {
+      unsubscribeEquipos();
+      unsubscribeUsuarios();
+    };
+  }, []);
+
+  const handleOpenModal = (equipo: Equipo | null = null) => {
+    if (equipo) {
+      setEditingEquipo(equipo);
+      setFormData({
+        ...equipo,
+        usuarioAsignadoNombre: equipo.usuarioAsignadoNombre || '',
+        usuarioAsignadoId: equipo.usuarioAsignadoId || '',
+        area: equipo.area || '',
+        ubicacion: equipo.ubicacion || '',
+        usuarioAsignadoDireccion: (equipo as any).usuarioAsignadoDireccion || '',
+        usuarioAsignadoPuesto: (equipo as any).usuarioAsignadoPuesto || '',
+        usuarioAsignadoTipo: (equipo as any).usuarioAsignadoTipo || 'Interno',
+        usuarioAsignadoNoEmpleado: (equipo as any).usuarioAsignadoNoEmpleado || '',
+        fechaInicioAsignacion: (equipo as any).fechaInicioAsignacion || '',
+        fechaFinAsignacion: (equipo as any).fechaFinAsignacion || '',
+        cartaResponsivaUrl: (equipo as any).cartaResponsivaUrl || '',
+        cartaResponsivaNombre: (equipo as any).cartaResponsivaNombre || '',
+        urlFactura: (equipo as any).urlFactura || '',
+        nombreFactura: (equipo as any).nombreFactura || '',
+      });
+    } else {
+      setEditingEquipo(null);
+      setFormData({
+        nombreEquipo: '',
+        serviceTag: '',
+        numeroSerie: '',
+        marca: '',
+        modelo: '',
+        procesador: '',
+        procesadorMarca: '',
+        procesadorFamilia: '',
+        procesadorVelocidad: '',
+        ram: '',
+        ramTipo: '',
+        tipoAlmacenamiento: 'SSD',
+        capacidadAlmacenamiento: '',
+        tamanoPantalla: '',
+        sistemaOperativo: '',
+        estado: 'Disponible',
+        operatividad: 'Operativo',
+        fechaCompra: '',
+        fechaInicioGarantia: '',
+        fechaVencimientoGarantia: '',
+        tipoGarantia: '',
+        proveedorGarantia: '',
+        numeroFactura: '',
+        fechaFactura: '',
+        proveedor: '',
+        costo: 0,
+        moneda: 'MXN',
+        numeroPoliza: '',
+        aseguradora: '',
+        vigenciaPolizaInicio: '',
+        vigenciaPolizaFin: '',
+        tieneAntivirus: false,
+        antivirusMarca: '',
+        antivirusAplicativo: '',
+        antivirusVigencia: '',
+        usuarioAsignadoId: '',
+        usuarioAsignadoNombre: '',
+        area: '',
+        ubicacion: '',
+        usuarioAsignadoDireccion: '',
+        usuarioAsignadoPuesto: '',
+        usuarioAsignadoTipo: 'Interno',
+        usuarioAsignadoNoEmpleado: '',
+        fechaInicioAsignacion: '',
+        fechaFinAsignacion: '',
+        observaciones: '',
+        cartaResponsivaUrl: '',
+        cartaResponsivaNombre: '',
+        urlFactura: '',
+        nombreFactura: '',
+      });
+    }
+    setPendingFacturaFile(null);
+    setIsModalOpen(true);
+  };
+
+  const refreshTickets = async (equipoId: string) => {
+    try {
+      const qTickets = query(
+        collection(db, 'tickets'), 
+        where('equipoId', '==', equipoId)
+      );
+      const snapTickets = await getDocs(qTickets);
+      const fetchedTickets = snapTickets.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      fetchedTickets.sort((a: any, b: any) => {
+        const dateA = a.fechaTicket || '';
+        const dateB = b.fechaTicket || '';
+        if (dateA !== dateB) {
+          return dateB.localeCompare(dateA); // Más recientes primero
+        }
+        return (b.creadoEn?.seconds || 0) - (a.creadoEn?.seconds || 0);
+      });
+      setDetailsTickets(fetchedTickets);
+    } catch (e) {
+      console.error("Error refreshing tickets:", e);
+    }
+  };
+
+  const handleTicketFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, field: 'evidencia' | 'informe') => {
+    const file = e.target.files?.[0];
+    if (!file || !viewingEquipo) return;
+
+    if (field === 'evidencia') {
+      setTicketUploadingFile(true);
+    } else {
+      setTicketUploadingReport(true);
+    }
+
+    try {
+      const path = `tickets/${viewingEquipo.id}/${field}_${Date.now()}_${file.name}`;
+      const storageRef = ref(storage, path);
+      await uploadBytes(storageRef, file);
+      const url = await getDownloadURL(storageRef);
+
+      if (field === 'evidencia') {
+        setTicketFormData(prev => ({
+          ...prev,
+          evidenciaUrl: url,
+          evidenciaNombre: file.name
+        }));
+      } else {
+        setTicketFormData(prev => ({
+          ...prev,
+          informeUrl: url,
+          informeNombre: file.name
+        }));
+      }
+    } catch (error: any) {
+      console.error("Error uploading file:", error);
+      alert("Error al subir el archivo: " + (error.message || 'Intente de nuevo.'));
+    } finally {
+      if (field === 'evidencia') {
+        setTicketUploadingFile(false);
+      } else {
+        setTicketUploadingReport(false);
+      }
+    }
+  };
+
+  const handleTicketSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingEquipo) return;
+    if (!ticketFormData.detalle || !ticketFormData.personalSoporte) {
+      alert("Por favor llena los campos obligatorios (Detalle y Personal de soporte).");
+      return;
+    }
+
+    try {
+      await addDoc(collection(db, 'tickets'), {
+        equipoId: viewingEquipo.id,
+        folio: ticketFormData.numeroTicket || `TK-${Math.floor(1000 + Math.random() * 9000)}`,
+        tipo: ticketFormData.tipoReparacion,
+        descripcion: ticketFormData.detalle,
+        personalSoporte: ticketFormData.personalSoporte,
+        fechaTicket: ticketFormData.fechaTicket,
+        evidenciaUrl: ticketFormData.evidenciaUrl,
+        evidenciaNombre: ticketFormData.evidenciaNombre,
+        informeUrl: ticketFormData.tipoReparacion === 'Reparación Externa' ? ticketFormData.informeUrl : '',
+        informeNombre: ticketFormData.tipoReparacion === 'Reparación Externa' ? ticketFormData.informeNombre : '',
+        estado: ticketFormData.estado || 'Resuelto',
+        usuarioAsignadoNombre: viewingEquipo.usuarioAsignadoNombre || 'Disponible / Sin asignar',
+        usuarioAsignadoId: viewingEquipo.usuarioAsignadoId || '',
+        usuarioAsignadoNoEmpleado: (viewingEquipo as any).usuarioAsignadoNoEmpleado || '',
+        usuarioAsignadoPuesto: (viewingEquipo as any).usuarioAsignadoPuesto || viewingEquipo.area || '',
+        creadoPorNombre: user?.displayName || user?.email || 'Soporte TI',
+        creadoEn: serverTimestamp()
+      });
+
+      // Crear registro de historial general del equipo
+      await addDoc(collection(db, 'historial'), {
+        equipoId: viewingEquipo.id,
+        accion: 'Ticket',
+        descripcion: `Ticket de ${ticketFormData.tipoReparacion} registrado (#${ticketFormData.numeroTicket || 'S/N'}). Detalles: ${ticketFormData.detalle}. Realizado por: ${ticketFormData.personalSoporte} [Estado: ${ticketFormData.estado || 'Resuelto'}]`,
+        usuarioResponsable: user?.displayName || user?.email || 'Sistema',
+        fecha: serverTimestamp()
+      });
+
+      setIsTicketModalOpen(false);
+      // Limpiar datos
+      setTicketFormData({
+        numeroTicket: '',
+        detalle: '',
+        tipoReparacion: 'Reparación Interna',
+        personalSoporte: user?.displayName || user?.email || '',
+        fechaTicket: new Date().toISOString().split('T')[0],
+        evidenciaUrl: '',
+        evidenciaNombre: '',
+        informeUrl: '',
+        informeNombre: '',
+        estado: 'Resuelto',
+      });
+
+      await refreshTickets(viewingEquipo.id);
+
+      // Recargar historial del equipo
+      const qHistory = query(
+        collection(db, 'historial'), 
+        where('equipoId', '==', viewingEquipo.id),
+        orderBy('fecha', 'desc')
+      );
+      const snapHistory = await getDocs(qHistory);
+      setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    } catch (error: any) {
+      console.error("Error creating ticket:", error);
+      alert("Error al registrar el ticket: " + error.message);
+    }
+  };
+
+  const handleViewDetails = async (equipo: Equipo) => {
+    setViewingEquipo(equipo);
+    setDetailsHistory([]);
+    setDetailsTickets([]);
+    setActiveTab('Técnico');
+
+    // Fetch history
+    try {
+      const qHistory = query(
+        collection(db, 'historial'), 
+        where('equipoId', '==', equipo.id),
+        orderBy('fecha', 'desc')
+      );
+      const snapHistory = await getDocs(qHistory);
+      setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    } catch (e) {
+      console.log("Error loading history:", e);
+    }
+
+    // Fetch tickets
+    await refreshTickets(equipo.id);
+  };
+
+  const handleAiIdentify = async () => {
+    const tag = formData.serviceTag || formData.numeroSerie;
+    if (!tag) {
+      alert("Ingresa un Service Tag o Número de Serie primero.");
+      return;
+    }
+
+    setAiLoading(true);
+    try {
+      const info = await getHardwareInfo(tag);
+      if (info) {
+        setFormData(prev => ({ ...prev, ...info }));
+      }
+    } catch (error: any) {
+      console.error(error);
+      alert(error.message || "No se pudo identificar el equipo con IA. Por favor, llena los datos manualmente.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSupport) return;
+
+    try {
+      let finalFormData = { ...formData };
+
+      if (editingEquipo && pendingFacturaFile) {
+        const path = `facturas/${editingEquipo.id}_factura_${Date.now()}_${pendingFacturaFile.name}`;
+        const storageRef = ref(storage, path);
+        await uploadBytes(storageRef, pendingFacturaFile);
+        const url = await getDownloadURL(storageRef);
+        finalFormData.urlFactura = url;
+        finalFormData.nombreFactura = pendingFacturaFile.name;
+      }
+
+      if (editingEquipo) {
+        const docRef = doc(db, 'equipos', editingEquipo.id);
+        await updateDoc(docRef, {
+          ...finalFormData,
+          actualizadoEn: serverTimestamp()
+        });
+        
+        // Log to history with field-level audit trail
+        const fieldDiffs = computeFieldDiffs(editingEquipo, finalFormData);
+        const changesSummaryText = fieldDiffs.length > 0
+          ? `Auditoría: Se modificaron ${fieldDiffs.length} campo(s): ` + fieldDiffs.map(d => `${d.etiqueta} [${d.valorAnterior} ➔ ${d.valorNuevo}]`).join('; ')
+          : `Actualización de expediente de hardware (${finalFormData.serviceTag || ''}).`;
+
+        if (editingEquipo.usuarioAsignadoId !== finalFormData.usuarioAsignadoId || editingEquipo.usuarioAsignadoNombre !== finalFormData.usuarioAsignadoNombre) {
+          await addDoc(collection(db, 'historial'), {
+            equipoId: editingEquipo.id,
+            accion: 'Asignación',
+            usuarioAsignado: finalFormData.usuarioAsignadoNombre || 'Disponible',
+            descripcion: finalFormData.usuarioAsignadoNombre
+              ? `Equipo asignado a ${finalFormData.usuarioAsignadoNombre}.`
+              : `Equipo desasignado (Disponible).`,
+            usuarioResponsable: user?.displayName || user?.email,
+            usuarioEmail: user?.email || '',
+            fecha: serverTimestamp(),
+            fechaInicioAsignacion: finalFormData.fechaInicioAsignacion || '',
+            fechaFinAsignacion: finalFormData.fechaFinAsignacion || '',
+            usuarioAsignadoPuesto: finalFormData.usuarioAsignadoPuesto || finalFormData.area || '',
+            usuarioAsignadoDireccion: finalFormData.usuarioAsignadoDireccion || finalFormData.ubicacion || '',
+            usuarioAsignadoTipo: finalFormData.usuarioAsignadoTipo || 'Interno',
+            usuarioAsignadoNoEmpleado: finalFormData.usuarioAsignadoNoEmpleado || '',
+          });
+        }
+
+        await addDoc(collection(db, 'historial'), {
+          equipoId: editingEquipo.id,
+          accion: 'Auditoría / Edición',
+          descripcion: changesSummaryText,
+          usuarioResponsable: user?.displayName || user?.email || 'Usuario de Sistema',
+          usuarioEmail: user?.email || '',
+          cambios: fieldDiffs,
+          fecha: serverTimestamp()
+        });
+      } else {
+        // Create
+        const docRef = await addDoc(collection(db, 'equipos'), {
+          ...finalFormData,
+          creadoPor: user?.uid,
+          creadoEn: serverTimestamp(),
+          actualizadoEn: serverTimestamp()
+        });
+
+        if (pendingFacturaFile) {
+          const path = `facturas/${docRef.id}_factura_${Date.now()}_${pendingFacturaFile.name}`;
+          const storageRef = ref(storage, path);
+          await uploadBytes(storageRef, pendingFacturaFile);
+          const url = await getDownloadURL(storageRef);
+          await updateDoc(docRef, {
+            urlFactura: url,
+            nombreFactura: pendingFacturaFile.name,
+            actualizadoEn: serverTimestamp()
+          });
+        }
+
+        if (finalFormData.usuarioAsignadoNombre) {
+          await addDoc(collection(db, 'historial'), {
+            equipoId: docRef.id,
+            accion: 'Asignación',
+            usuarioAsignado: finalFormData.usuarioAsignadoNombre || 'Disponible',
+            descripcion: `Equipo registrado y asignado a ${finalFormData.usuarioAsignadoNombre}.`,
+            usuarioResponsable: user?.displayName || user?.email,
+            fecha: serverTimestamp(),
+            fechaInicioAsignacion: finalFormData.fechaInicioAsignacion || '',
+            fechaFinAsignacion: finalFormData.fechaFinAsignacion || '',
+            usuarioAsignadoPuesto: finalFormData.usuarioAsignadoPuesto || finalFormData.area || '',
+            usuarioAsignadoDireccion: finalFormData.usuarioAsignadoDireccion || finalFormData.ubicacion || '',
+            usuarioAsignadoTipo: finalFormData.usuarioAsignadoTipo || 'Interno',
+            usuarioAsignadoNoEmpleado: finalFormData.usuarioAsignadoNoEmpleado || '',
+          });
+        }
+
+        await addDoc(collection(db, 'historial'), {
+          equipoId: docRef.id,
+          accion: 'Creación',
+          usuarioAsignado: finalFormData.usuarioAsignadoNombre || 'Disponible',
+          descripcion: finalFormData.usuarioAsignadoNombre 
+            ? `Equipo registrado y asignado a ${finalFormData.usuarioAsignadoNombre}.` 
+            : `Equipo ${finalFormData.serviceTag} registrado.`,
+          usuarioResponsable: user?.displayName || user?.email,
+          fecha: serverTimestamp()
+        });
+      }
+      setIsModalOpen(false);
+    } catch (error) {
+      console.error("Error saving equipment:", error);
+      alert("Error al guardar. Verifica los permisos.");
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'equipos', id));
+      setDeleteConfirmId(null);
+    } catch (error: any) {
+      console.error("Error deleting equipment:", error);
+      alert(`No se pudo eliminar el equipo: ${error.message || 'Error de permisos. Contacta al administrador.'}`);
+    }
+  };
+
+  const handleStatusChange = async (equipo: Equipo) => {
+    if (!isSupport) return;
+    
+    // Simple cycle: Disponible -> En uso -> En reparación -> Disponible
+    const statusCycle: Record<EquipmentStatus, EquipmentStatus> = {
+      'Disponible': 'En uso',
+      'En uso': 'En reparación',
+      'En reparación': 'Disponible',
+      'Dado de baja': 'Disponible'
+    };
+
+    const newStatus = statusCycle[equipo.estado];
+    
+    try {
+      const docRef = doc(db, 'equipos', equipo.id);
+      await updateDoc(docRef, {
+        estado: newStatus,
+        actualizadoEn: serverTimestamp()
+      });
+
+      // Log to history
+      await addDoc(collection(db, 'historial'), {
+        equipoId: equipo.id,
+        accion: 'Cambio Estado Rápido',
+        descripcion: `Estado de ${equipo.marca} ${equipo.modelo} (${equipo.serviceTag || equipo.numeroSerie}) cambiado de ${equipo.estado} a ${newStatus}.`,
+        usuarioResponsable: user?.displayName || user?.email,
+        fecha: serverTimestamp()
+      });
+    } catch (error) {
+      console.error("Error updating status:", error);
+      alert("Error al actualizar el estado rápidamente.");
+    }
+  };
+
+  // Obtener valores únicos de marcas y áreas para los selectores de filtro
+  const uniqueMarcas = Array.from(new Set(equipos.map(e => e.marca).filter(Boolean))).sort();
+  const uniqueAreas = Array.from(new Set(equipos.map(e => e.area).filter(Boolean))).sort();
+
+  const filteredEquipos = equipos.filter(e => {
+    // Filtro por término de búsqueda (search term)
+    const matchesSearch = !searchTerm ? true : (
+      e.nombreEquipo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      e.serviceTag?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      e.numeroSerie?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      e.marca?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      e.modelo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      e.usuarioAsignadoNombre?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      e.area?.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+
+    // Filtro por Estado
+    const matchesEstado = filterEstado === 'Todos' ? true : (
+      filterEstado === 'Dado de baja' ? e.estado === 'Dado de baja' : e.estado === filterEstado
+    );
+
+    // Filtro por Marca
+    const matchesMarca = filterMarca === 'Todos' ? true : e.marca === filterMarca;
+
+    // Filtro por Área
+    const matchesArea = filterArea === 'Todos' ? true : e.area === filterArea;
+
+    return matchesSearch && matchesEstado && matchesMarca && matchesArea;
+  });
+
+  // Paginación
+  const totalPages = Math.ceil(filteredEquipos.length / itemsPerPage);
+  const safeCurrentPage = Math.min(currentPage, Math.max(1, totalPages));
+  const indexOfLastItem = safeCurrentPage * itemsPerPage;
+  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+  const currentItems = filteredEquipos.slice(indexOfFirstItem, indexOfLastItem);
+
+  // Métricas para tarjetas de resumen
+  const metricTotal = equipos.length;
+  const metricEnUso = equipos.filter(e => e.estado === 'En uso').length;
+  const metricEnReparacion = equipos.filter(e => e.estado === 'En reparación').length;
+  const metricDisponible = equipos.filter(e => e.estado === 'Disponible').length;
+  const metricBaja = equipos.filter(e => e.estado === 'Dado de baja').length;
+
+  const percentEnUso = metricTotal > 0 ? Math.round((metricEnUso / metricTotal) * 100) : 0;
+  const percentEnReparacion = metricTotal > 0 ? Math.round((metricEnReparacion / metricTotal) * 100) : 0;
+  const percentDisponible = metricTotal > 0 ? Math.round((metricDisponible / metricTotal) * 100) : 0;
+  const percentBaja = metricTotal > 0 ? Math.round((metricBaja / metricTotal) * 100) : 0;
+
+  // Estilos de avatar basados en la inicial del usuario
+  const getAvatarStyles = (name: string) => {
+    const letter = name.trim().charAt(0).toUpperCase();
+    const colors: Record<string, string> = {
+      A: 'bg-indigo-50 text-indigo-700 border-indigo-150',
+      B: 'bg-blue-50 text-blue-700 border-blue-150',
+      C: 'bg-cyan-50 text-cyan-700 border-cyan-150',
+      D: 'bg-emerald-50 text-emerald-700 border-emerald-150',
+      E: 'bg-teal-50 text-teal-700 border-teal-150',
+      F: 'bg-orange-50 text-orange-700 border-orange-150',
+      G: 'bg-pink-50 text-pink-700 border-pink-150',
+      H: 'bg-rose-50 text-rose-700 border-rose-150',
+      I: 'bg-violet-50 text-violet-700 border-violet-150',
+      J: 'bg-blue-50 text-blue-700 border-blue-150',
+      K: 'bg-indigo-50 text-indigo-700 border-indigo-150',
+      L: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-150',
+      M: 'bg-pink-50 text-pink-700 border-pink-150',
+      N: 'bg-purple-50 text-purple-700 border-purple-150',
+      O: 'bg-sky-50 text-sky-700 border-sky-150',
+      P: 'bg-amber-50 text-amber-700 border-amber-150',
+      Q: 'bg-yellow-50 text-yellow-700 border-yellow-150',
+      R: 'bg-rose-50 text-rose-700 border-rose-150',
+      S: 'bg-emerald-50 text-emerald-700 border-emerald-150',
+      T: 'bg-teal-50 text-teal-700 border-teal-150',
+      U: 'bg-violet-50 text-violet-700 border-violet-150',
+      V: 'bg-cyan-50 text-cyan-700 border-cyan-150',
+      W: 'bg-blue-50 text-blue-700 border-blue-150',
+      X: 'bg-indigo-50 text-indigo-700 border-indigo-150',
+      Y: 'bg-purple-50 text-purple-700 border-purple-150',
+      Z: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-150',
+    };
+    return colors[letter] || 'bg-slate-50 text-slate-700 border-slate-150';
+  };
+
+  // Thumbnail para marcas de computadoras
+  const getBrandThumbnail = (brand: string) => {
+    const b = brand?.toLowerCase() || '';
+    if (b.includes('lenovo')) {
+      return 'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=120&auto=format&fit=crop&q=80';
+    } else if (b.includes('apple') || b.includes('macbook') || b.includes('mac')) {
+      return 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=120&auto=format&fit=crop&q=80';
+    } else if (b.includes('dell')) {
+      return 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=120&auto=format&fit=crop&q=80';
+    } else {
+      return 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=120&auto=format&fit=crop&q=80'; // generic laptop
+    }
+  };
+
+  // Cálculo de estado e indicación de vigencia de garantía
+  const getWarrantyBadge = (expiryDate: string) => {
+    if (!expiryDate) return <span className="text-slate-300 italic font-medium">N/A</span>;
+    try {
+      const expDate = new Date(expiryDate);
+      if (isNaN(expDate.getTime())) {
+        return (
+          <div className="flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1 text-[10px] bg-red-50 text-red-600 border border-red-100 px-2 py-0.5 rounded-full font-bold w-fit">
+              <Calendar size={10} />
+              Invalid Date
+            </span>
+          </div>
+        );
+      }
+      const today = new Date();
+      const diffTime = expDate.getTime() - today.getTime();
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      
+      if (diffDays < 0) {
+        return (
+          <div className="flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1 text-[10px] bg-rose-50 text-rose-700 border border-rose-100 px-2 py-0.5 rounded-full font-bold w-fit">
+              <Calendar size={10} />
+              Vencida
+            </span>
+            <span className="text-[10px] text-slate-400 font-medium">
+              Venció: {formatDate(expiryDate)}
+            </span>
+          </div>
+        );
+      } else {
+        return (
+          <div className="flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-100 px-2 py-0.5 rounded-full font-bold w-fit">
+              <Calendar size={10} />
+              Vigente
+            </span>
+            <span className="text-[10px] text-slate-400 font-medium">
+              Vence: {formatDate(expiryDate)}
+            </span>
+          </div>
+        );
+      }
+    } catch {
+      return <span className="text-slate-300 italic font-medium">N/A</span>;
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Title & Actions Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Gestión de Equipos</h2>
+          <p className="mt-1 text-slate-500 text-sm">Administra el inventario completo de hardware TI.</p>
+        </div>
+        
+        {isSupport && (
+          <div className="flex flex-wrap gap-2">
+            <button 
+              onClick={() => setIsImportModalOpen(true)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition-all cursor-pointer"
+            >
+              <FileSpreadsheet size={15} />
+              Importar Excel
+            </button>
+            <button 
+              onClick={() => handleOpenModal()}
+              className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-all cursor-pointer"
+            >
+              <Plus size={15} />
+              Nuevo Equipo
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Summary Metrics Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        {/* Total Equipos */}
+        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <Monitor size={22} />
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricTotal}</div>
+            <div className="text-xs font-bold text-slate-500 mt-1">Total de equipos</div>
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5">100% del inventario</div>
+          </div>
+        </div>
+
+        {/* En Uso */}
+        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <ShieldCheck size={22} />
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricEnUso}</div>
+            <div className="text-xs font-bold text-slate-500 mt-1">En uso</div>
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentEnUso}% asignados</div>
+          </div>
+        </div>
+
+        {/* En Reparación */}
+        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <Wrench size={22} />
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricEnReparacion}</div>
+            <div className="text-xs font-bold text-slate-500 mt-1">En reparación</div>
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentEnReparacion}% inactivos</div>
+          </div>
+        </div>
+
+        {/* Disponibles */}
+        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+            <Package size={22} />
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricDisponible}</div>
+            <div className="text-xs font-bold text-slate-500 mt-1">Disponibles</div>
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentDisponible}% en stock</div>
+          </div>
+        </div>
+
+        {/* Bajas */}
+        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+            <Trash2 size={22} />
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricBaja}</div>
+            <div className="text-xs font-bold text-slate-500 mt-1">Bajas</div>
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentBaja}% desincorporados</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Advanced Filters Controls */}
+      <div className="flex flex-col xl:flex-row gap-4 items-end bg-white p-5 rounded-2xl shadow-sm border border-slate-100 w-full">
+        {/* Search */}
+        <div className="relative flex-1 w-full min-w-[250px]">
+          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Buscar</label>
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <input 
+              type="text" 
+              placeholder="Buscar por serie, modelo, marca o usuario..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all text-slate-850 placeholder-slate-400 outline-none"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+        </div>
+        
+        {/* Filters Controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full xl:w-auto shrink-0 items-end">
+          {/* Estado */}
+          <div className="flex flex-col min-w-[130px]">
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Estado</label>
+            <select
+              value={filterEstado}
+              onChange={(e) => {
+                setFilterEstado(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+            >
+              <option value="Todos">Todos</option>
+              <option value="En uso">En uso</option>
+              <option value="Disponible">Disponible</option>
+              <option value="En reparación">En reparación</option>
+              <option value="Dado de baja">Bajas</option>
+            </select>
+          </div>
+
+          {/* Marca */}
+          <div className="flex flex-col min-w-[130px]">
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Marca</label>
+            <select
+              value={filterMarca}
+              onChange={(e) => {
+                setFilterMarca(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+            >
+              <option value="Todos">Todas las marcas</option>
+              {uniqueMarcas.map(marca => (
+                <option key={marca} value={marca}>{marca}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Área */}
+          <div className="flex flex-col min-w-[130px]">
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Área</label>
+            <select
+              value={filterArea}
+              onChange={(e) => {
+                setFilterArea(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full rounded-xl border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+            >
+              <option value="Todos">Todas las áreas</option>
+              {uniqueAreas.map(area => (
+                <option key={area} value={area}>{area}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Clear Filters Button */}
+        {(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos') && (
+          <button
+            onClick={() => {
+              setSearchTerm('');
+              setFilterEstado('Todos');
+              setFilterMarca('Todos');
+              setFilterArea('Todos');
+              setCurrentPage(1);
+            }}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 transition-all shadow-sm w-full xl:w-auto shrink-0 h-[38px] cursor-pointer"
+          >
+            <X size={14} className="text-slate-400" />
+            <span>Limpiar</span>
+          </button>
+        )}
+      </div>
+
+      {/* List / Table View */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="py-24 text-center font-bold text-slate-300 italic flex flex-col items-center justify-center gap-3">
+            <Loader2 className="animate-spin text-blue-500" size={32} />
+            <span className="text-slate-500 font-sans">Cargando inventario de equipos...</span>
+          </div>
+        ) : filteredEquipos.length === 0 ? (
+          <div className="py-24 text-center text-slate-400 font-medium font-sans">
+            No se encontraron equipos que coincidan con la búsqueda o filtros aplicados.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[1100px]">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <th className="pl-6 pr-4 py-3.5">Usuario / Área</th>
+                  <th className="px-4 py-3.5">Equipo</th>
+                  <th className="px-4 py-3.5">TAG / S.N.</th>
+                  <th className="px-4 py-3.5">Garantía</th>
+                  <th className="px-4 py-3.5">Estado / Operatividad</th>
+                  {isSupport && <th className="pr-6 pl-4 py-3.5 text-right">Acciones</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {currentItems.map((equipo) => (
+                  <motion.tr 
+                    layout
+                    key={equipo.id}
+                    className="hover:bg-slate-50/40 transition-colors group"
+                  >
+                    {/* 1. Usuario Asignado */}
+                    <td className="pl-6 pr-4 py-4 cursor-pointer" onClick={() => handleViewDetails(equipo)}>
+                      {equipo.usuarioAsignadoNombre ? (
+                        <div className="flex items-center gap-3">
+                          <div className={cn(
+                            "h-9 w-9 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border shadow-sm",
+                            getAvatarStyles(equipo.usuarioAsignadoNombre)
+                          )}>
+                            {equipo.usuarioAsignadoNombre.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="flex flex-col">
+                            <span className="font-bold text-slate-800 text-xs tracking-tight leading-snug">
+                              {equipo.usuarioAsignadoNombre}
+                            </span>
+                            {equipo.area ? (
+                              <span className="text-[10px] text-slate-400 font-medium mt-0.5">
+                                {equipo.area}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-450 font-medium mt-0.5 italic">
+                                Sin área asignada
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-200 px-3 py-1.5 text-xs text-slate-400 font-bold bg-slate-50/40">
+                          <User size={13} className="text-slate-300" />
+                          Disponible en Stock
+                        </span>
+                      )}
+                    </td>
+
+                    {/* 2. Dispositivo (Equipo) */}
+                    <td className="px-4 py-4 cursor-pointer" onClick={() => handleViewDetails(equipo)}>
+                      <div className="flex items-center gap-3.5">
+                        <div className="h-11 w-11 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+                          <img 
+                            src={getBrandThumbnail(equipo.marca)} 
+                            alt={equipo.marca} 
+                            className="h-10 w-10 object-contain hover:scale-105 transition-transform" 
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div className="flex flex-col">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-slate-800 text-xs leading-none">
+                              {equipo.marca} {equipo.modelo}
+                            </span>
+                            {equipo.nombreEquipo && (
+                              <span className="text-[9px] font-black uppercase text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded leading-none shrink-0">
+                                {equipo.nombreEquipo}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-medium mt-1">
+                            {equipo.procesador && (
+                              <span className="flex items-center gap-0.5 shrink-0">
+                                <Cpu size={10} className="text-slate-300" />
+                                {equipo.procesador}
+                              </span>
+                            )}
+                            {equipo.procesador && equipo.ram && <span>•</span>}
+                            {equipo.ram && <span className="shrink-0">{equipo.ram} RAM</span>}
+                            {equipo.ram && equipo.capacidadAlmacenamiento && <span>•</span>}
+                            {equipo.capacidadAlmacenamiento && (
+                              <span className="flex items-center gap-0.5 shrink-0">
+                                <HardDrive size={10} className="text-slate-300" />
+                                {equipo.capacidadAlmacenamiento} {equipo.tipoAlmacenamiento || ''}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* 3. Tag / SN */}
+                    <td className="px-4 py-4">
+                      <div className="flex flex-col">
+                        <span className="font-mono text-xs font-bold text-slate-700 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200/40 block w-fit">
+                          {equipo.serviceTag || 'S/N'}
+                        </span>
+                        {equipo.numeroSerie && equipo.serviceTag && (
+                          <span className="text-[10px] text-slate-400 font-mono block mt-1">
+                            S/N: {equipo.numeroSerie}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* 4. Garantía */}
+                    <td className="px-4 py-4">
+                      {getWarrantyBadge(equipo.fechaVencimientoGarantia)}
+                    </td>
+
+                    {/* 5. Estado / Operatividad */}
+                    <td className="px-4 py-4">
+                      <div className="flex flex-col gap-1 items-start">
+                        <span className={cn(
+                          "inline-flex items-center rounded-lg px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider border",
+                          equipo.estado === 'Disponible' ? 'bg-blue-50 text-blue-700 border-blue-100' :
+                          equipo.estado === 'En uso' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' :
+                          equipo.estado === 'En reparación' ? 'bg-amber-50 text-amber-700 border-amber-100' : 
+                          'bg-slate-50 text-slate-600 border-slate-200'
+                        )}>
+                          {equipo.estado}
+                        </span>
+                        
+                        <div className="flex items-center gap-1 mt-0.5">
+                          <span className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            equipo.operatividad === 'No Operativo' ? 'bg-rose-500' : 'bg-emerald-500'
+                          )} />
+                          <span className={cn(
+                            "text-[10px] font-medium",
+                            equipo.operatividad === 'No Operativo' ? 'text-rose-500 font-bold' : 'text-slate-400'
+                          )}>
+                            {equipo.operatividad || 'Operativo'}
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Acciones */}
+                    {isSupport && (
+                      <td className="pr-6 pl-4 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1 opacity-65 group-hover:opacity-100 transition-opacity">
+                          <button 
+                            onClick={() => handleViewDetails(equipo)}
+                            title="Ver detalles"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 hover:text-slate-700 transition-colors cursor-pointer"
+                          >
+                            <Eye size={15} />
+                          </button>
+                          <button 
+                            onClick={() => handleStatusChange(equipo)}
+                            title="Cambio de estado rápido"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer"
+                          >
+                            <RefreshCw size={14} />
+                          </button>
+                          <button 
+                            onClick={() => handleOpenModal(equipo)}
+                            title="Editar equipo"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          {isAdmin && (
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteConfirmId(equipo.id);
+                              }}
+                              title="Eliminar equipo"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </motion.tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination Row */}
+        {filteredEquipos.length > 0 && (
+          <div className="border-t border-slate-100 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50">
+            <div className="text-xs font-semibold text-slate-500">
+              Mostrando <span className="font-bold text-slate-700">{indexOfFirstItem + 1}</span> a{' '}
+              <span className="font-bold text-slate-700">
+                {Math.min(indexOfLastItem, filteredEquipos.length)}
+              </span>{' '}
+              de <span className="font-bold text-slate-700">{filteredEquipos.length}</span> equipos
+            </div>
+
+            <div className="flex items-center gap-4">
+              {/* Items per page selector */}
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Por página</span>
+                <select
+                  value={itemsPerPage}
+                  onChange={(e) => {
+                    setItemsPerPage(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 cursor-pointer outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+
+              {/* Navigation controls */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={safeCurrentPage === 1}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500 transition-colors cursor-pointer"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
+                  // Only show current, first, last, and pages adjacent to current page
+                  if (
+                    pageNum === 1 || 
+                    pageNum === totalPages || 
+                    Math.abs(pageNum - safeCurrentPage) <= 1
+                  ) {
+                    return (
+                      <button
+                        key={pageNum}
+                        onClick={() => setCurrentPage(pageNum)}
+                        className={cn(
+                          "h-8 w-8 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                          safeCurrentPage === pageNum
+                            ? "bg-blue-600 text-white shadow-sm shadow-blue-500/10"
+                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-800"
+                        )}
+                      >
+                        {pageNum}
+                      </button>
+                    );
+                  } else if (
+                    pageNum === 2 || 
+                    pageNum === totalPages - 1
+                  ) {
+                    return <span key={pageNum} className="text-slate-400 text-xs px-0.5">...</span>;
+                  }
+                  return null;
+                })}
+
+                <button
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500 transition-colors cursor-pointer"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Help Banner Section */}
+      <div className="bg-blue-50/50 border border-blue-100 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="h-10 w-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+            <Info size={20} />
+          </div>
+          <div>
+            <h4 className="font-bold text-slate-800 text-sm">¿Necesitas ayuda con la gestión de equipos?</h4>
+            <p className="text-xs text-slate-500 mt-0.5">Consulta la documentación integrada de TI o contacta al soporte técnico para resolver cualquier incidencia.</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5 w-full md:w-auto shrink-0">
+          <button 
+            onClick={() => {
+              alert("Documentación de TI: Esta sección contiene directrices de asignación, políticas de hardware y flujos de soporte.");
+            }}
+            className="flex-1 md:flex-none justify-center flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 shadow-sm transition-colors cursor-pointer"
+          >
+            Ver documentación
+          </button>
+          <a
+            href="mailto:soporte@ti-empresa.com"
+            className="flex-1 md:flex-none justify-center flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors cursor-pointer text-center"
+          >
+            Contactar soporte
+          </a>
+        </div>
+      </div>
+
+      {/* Detailed View Modal */}
+      <AnimatePresence>
+        {viewingEquipo && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
+              onClick={() => setViewingEquipo(null)}
+            />
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 20 }}
+              className="relative w-full max-w-5xl max-h-[90vh] bg-slate-50 rounded-[32px] shadow-2xl overflow-hidden flex flex-col"
+            >
+              {/* Header */}
+              <div className="bg-white px-8 py-6 border-b border-slate-100 flex items-start justify-between">
+                <div className="flex gap-6 items-center">
+                  <button 
+                    onClick={() => setViewingEquipo(null)}
+                    className="flex items-center gap-2 text-slate-500 hover:text-slate-900 transition-colors font-bold text-sm"
+                  >
+                    <ChevronLeft size={20} />
+                    Volver
+                  </button>
+                  <div className="flex-1 min-w-0">
+                    {viewingEquipo.nombreEquipo && (
+                      <div className="text-xs font-black uppercase tracking-wider text-blue-600 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-lg w-fit mb-1 font-sans">
+                        Nombre de Equipo: {viewingEquipo.nombreEquipo}
+                      </div>
+                    )}
+                    {/* Primer renglón: Nombre de equipo y un lado número de serie / service tag un poco más grande */}
+                    <div className="flex items-center gap-3 mb-2 flex-wrap">
+                      <h2 className="text-3xl font-bold text-slate-900">{viewingEquipo.marca} {viewingEquipo.modelo}</h2>
+                      <span className="bg-slate-100 text-slate-800 border border-slate-200 px-3.5 py-1.5 rounded-xl text-sm font-bold font-mono tracking-wide shrink-0">
+                        S/N: {viewingEquipo.numeroSerie || viewingEquipo.serviceTag}
+                      </span>
+                    </div>
+
+                    {/* Segundo renglón: Situación del equipo, su uso e incluyendo opcionalmente la antigüedad */}
+                    <div className="flex items-center gap-2 mb-2 flex-wrap">
+                      <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider shrink-0">
+                        Situación: {viewingEquipo.operatividad || 'Operativo'}
+                      </span>
+                      <span className="bg-emerald-50 text-emerald-600 border border-emerald-100 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider shrink-0">
+                        Uso: {viewingEquipo.estado || 'Disponible'}
+                      </span>
+                      {getAgeString(viewingEquipo) && (
+                        <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0">
+                          <Calendar size={12} className="text-amber-600 shrink-0" />
+                          Antigüedad: {getAgeString(viewingEquipo)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Tercer renglón: A quién está asignado el equipo actual */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="bg-blue-50 text-blue-700 border border-blue-100 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                        Asignado a: <strong className="text-slate-900 font-extrabold">{viewingEquipo.usuarioAsignadoNombre || 'No asignado (Disponible en Stock)'}</strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex gap-2 items-center">
+                  <button 
+                    onClick={generateAiInterpretation}
+                    className="flex items-center gap-2 rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-2.5 text-indigo-600 hover:bg-indigo-100/80 active:bg-indigo-100 transition-all font-sans text-xs font-bold shadow-sm cursor-pointer"
+                  >
+                    <Sparkles size={16} className="text-indigo-500 animate-pulse" />
+                    <span>Interpretación IA</span>
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setViewingEquipo(null);
+                      handleOpenModal(viewingEquipo);
+                    }}
+                    className="rounded-xl bg-slate-100 p-3 text-slate-500 hover:bg-slate-200 hover:text-slate-900 transition-colors"
+                  >
+                    <Edit2 size={20} />
+                  </button>
+                  {isAdmin && (
+                    <button 
+                      onClick={() => {
+                        if (viewingEquipo) {
+                          setDeleteConfirmId(viewingEquipo.id);
+                          setViewingEquipo(null);
+                        }
+                      }}
+                      className="rounded-xl bg-red-50 p-3 text-red-500 hover:bg-red-100 hover:text-red-600 transition-colors"
+                    >
+                      <Trash2 size={20} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Tab Bar */}
+              <div className="bg-white px-8 pb-0">
+                <div className="flex gap-1 p-1 bg-slate-100/50 rounded-2xl w-fit">
+                  {['Técnico', 'Garantía', 'Asignación', 'Adquisición', 'Póliza', 'Antivirus', 'Tickets', 'Auditoría'].map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setActiveTab(tab)}
+                      className={cn(
+                        "px-6 py-2.5 rounded-xl text-sm font-bold transition-all",
+                        activeTab === tab 
+                          ? "bg-white text-blue-600 shadow-sm" 
+                          : "text-slate-500 hover:bg-white/50 hover:text-slate-800"
+                      )}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Content */}
+              <div className="flex-1 overflow-y-auto p-8 bg-slate-50">
+                {activeTab === 'Técnico' && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Tarjeta Información General */}
+                    <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm space-y-6">
+                      <div className="flex items-center gap-3 text-slate-800 pb-4 border-b border-slate-50">
+                        <Monitor size={20} className="text-blue-500" />
+                        <h4 className="font-bold text-base tracking-tight">Información General</h4>
+                      </div>
+                      <div className="space-y-4">
+                        {viewingEquipo.nombreEquipo && (
+                          <div className="flex justify-between items-center text-sm pb-1 border-b border-dashed border-slate-100">
+                            <span className="text-slate-400 font-medium tracking-tight">Nombre del Equipo</span>
+                            <span className="text-slate-900 font-extrabold text-blue-600 bg-blue-50 px-2 py-0.5 rounded text-xs">{viewingEquipo.nombreEquipo}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-slate-400 font-medium tracking-tight">Marca</span>
+                          <span className="text-slate-900 font-bold">{viewingEquipo.marca}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-slate-400 font-medium tracking-tight">Modelo</span>
+                          <span className="text-slate-900 font-bold">{viewingEquipo.modelo || 'Sin especificar'}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-slate-400 font-medium tracking-tight">Número de Serie</span>
+                          <span className="text-slate-900 font-bold font-mono tracking-wider italic">{viewingEquipo.numeroSerie || viewingEquipo.serviceTag}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-slate-400 font-medium tracking-tight">Tamaño de Pantalla</span>
+                          <span className="text-slate-900 font-bold">{viewingEquipo.tamanoPantalla || 'N/A'}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-slate-400 font-medium tracking-tight">Sistema Operativo</span>
+                          <span className="text-slate-900 font-bold">{viewingEquipo.sistemaOperativo || 'No registrado'}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Tarjeta Especificaciones Técnicas */}
+                    <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm space-y-6 md:col-span-2">
+                      <div className="flex items-center gap-3 text-slate-800 pb-4 border-b border-slate-50">
+                        <Cpu size={20} className="text-blue-500" />
+                        <h4 className="font-bold text-base tracking-tight">Especificaciones Técnicas</h4>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Procesador</span>
+                          <span className="text-sm font-bold text-slate-900 leading-relaxed">{viewingEquipo.procesador || 'No registrado'}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Memoria RAM</span>
+                          <span className="text-sm font-bold text-slate-900 leading-relaxed">{viewingEquipo.ram || 'No registrado'}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Almacenamiento</span>
+                          <span className="text-sm font-bold text-slate-900 leading-relaxed">{viewingEquipo.capacidadAlmacenamiento || 'No registrado'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'Garantía' && (
+                  <div className="max-w-4xl mx-auto space-y-6">
+                    <div className="bg-white rounded-[32px] p-8 border border-slate-100 shadow-sm">
+                      <div className="flex items-center gap-3 mb-8">
+                        <ShieldCheck size={24} className="text-slate-800" />
+                        <h4 className="text-lg font-bold text-slate-900">Garantía Técnica</h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+                        {/* Left: Warranty Info */}
+                        <div className="space-y-6">
+                          <h5 className="text-sm font-bold text-slate-800 uppercase tracking-widest">Cobertura de Soporte</h5>
+                          <div className="space-y-4">
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-400 font-medium">Estado de Garantía</span>
+                              <span className={cn(
+                                "px-2 py-0.5 rounded text-[10px] font-bold uppercase",
+                                getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) > 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                              )}>
+                                {getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) > 0 ? "Activa" : "Vencida"}
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-400 font-medium">Proveedor Técnico</span>
+                              <span className="text-slate-900 font-bold">{viewingEquipo.proveedorGarantia || viewingEquipo.marca}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-400 font-medium">Tipo de Cobertura</span>
+                              <span className="text-slate-900 font-bold">{viewingEquipo.tipoGarantia || 'Soporte Estándar'}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-400 font-medium">Fecha de Inicio</span>
+                              <span className="text-slate-900 font-bold">{formatDate(viewingEquipo.fechaInicioGarantia)}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-sm">
+                              <span className="text-slate-400 font-medium">Fecha de Vencimiento</span>
+                              <span className="text-slate-900 font-bold">{formatDate(viewingEquipo.fechaVencimientoGarantia)}</span>
+                            </div>
+                          </div>
+
+                          <div className="pt-6 border-t border-slate-50">
+                            <h5 className="text-sm font-bold text-slate-800 mb-4 uppercase tracking-widest">Línea de Tiempo Técnica</h5>
+                            <div className="space-y-4">
+                               <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider">
+                                  <span className="text-emerald-500">✓ {getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) > 0 ? getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) : 0} días de cobertura restante</span>
+                               </div>
+                               <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                                  <div 
+                                    className="h-full bg-emerald-500 rounded-full transition-all duration-1000" 
+                                    style={{ width: `${Math.max(0, Math.min(100, (getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) / 1095) * 100))}%` }}
+                                  />
+                               </div>
+                               <p className="text-[10px] text-slate-400 italic">Válido para fallas de hardware y soporte oficial.</p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right: State Info */}
+                        <div className="space-y-6">
+                           <h5 className="text-sm font-bold text-slate-800 uppercase tracking-widest">Resumen de Operatividad</h5>
+                           <div className="space-y-4">
+                              <div className="flex justify-between items-center text-sm">
+                                <span className="text-slate-400 font-medium">Situación del Equipo</span>
+                                <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider">
+                                  {viewingEquipo.operatividad || 'Operativo'}
+                                </span>
+                              </div>
+                              <div className="flex justify-between items-center text-sm">
+                                <span className="text-slate-400 font-medium">Estado Administrativo</span>
+                                <span className="text-slate-900 font-bold">{viewingEquipo.usuarioAsignadoId || viewingEquipo.usuarioAsignadoNombre ? 'Asignado' : 'Disponible en Stock'}</span>
+                              </div>
+                              <div className="flex justify-between items-center text-sm">
+                                <span className="text-slate-400 font-medium">Ubicación del Activo</span>
+                                <span className="text-slate-900 font-bold max-w-[200px] text-right">{viewingEquipo.ubicacion || 'No definida'}</span>
+                              </div>
+                           </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'Asignación' && (
+                  <div className="max-w-4xl mx-auto space-y-6 font-sans">
+                    {/* Tarjeta del Usuario Actual */}
+                    <div className="bg-white rounded-[32px] p-8 border border-slate-100 shadow-sm transition-all hover:shadow-md">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-100">
+                        <div className="flex items-center gap-5">
+                          <div className={cn(
+                            "h-16 w-16 rounded-2xl flex items-center justify-center text-2xl font-bold font-sans",
+                            viewingEquipo.usuarioAsignadoNombre 
+                              ? (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
+                                ? 'bg-amber-50 text-amber-600 border border-amber-100'
+                                : 'bg-indigo-50 text-indigo-600 border border-indigo-100'
+                              : 'bg-slate-100 text-slate-400'
+                          )}>
+                            {viewingEquipo.usuarioAsignadoNombre ? (
+                              viewingEquipo.usuarioAsignadoNombre.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()
+                            ) : (
+                              <User size={28} />
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block mb-1">
+                              Asignado Actualmente
+                            </span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="text-xl font-bold text-slate-900 leading-none">
+                                {viewingEquipo.usuarioAsignadoNombre || 'Disponible / Sin asignar'}
+                              </h3>
+                              {viewingEquipo.usuarioAsignadoNombre && (
+                                <span className={cn(
+                                  "px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider font-sans",
+                                  (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-100'
+                                    : 'bg-indigo-50 text-indigo-700 border border-indigo-100'
+                                )}>
+                                  👤 {(viewingEquipo as any).usuarioAsignadoTipo || 'Interno'}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-slate-500 text-xs font-medium mt-1 font-sans">
+                              {(viewingEquipo as any).usuarioAsignadoPuesto || viewingEquipo.area || 'Sin puesto registrado'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {viewingEquipo.usuarioAsignadoNombre && (viewingEquipo as any).fechaInicioAsignacion && (
+                          <div className="bg-slate-50 px-5 py-3.5 rounded-2xl border border-slate-100 text-right min-w-[200px]">
+                            <span className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider text-left md:text-right mb-1">
+                              Período de Posesión
+                            </span>
+                            <p className="text-xs font-bold text-slate-800 flex items-center justify-start md:justify-end gap-1.5 font-sans">
+                              📅 {(viewingEquipo as any).fechaInicioAsignacion ? formatDate((viewingEquipo as any).fechaInicioAsignacion) : 'No registrada'}
+                              { (viewingEquipo as any).fechaFinAsignacion ? ` al ${formatDate((viewingEquipo as any).fechaFinAsignacion)}` : ' - Activo' }
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {viewingEquipo.usuarioAsignadoNombre ? (
+                        <div className="space-y-6 pt-6">
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                                Ubicación Física / Dirección
+                              </span>
+                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                                {(viewingEquipo as any).usuarioAsignadoDireccion || viewingEquipo.ubicacion || 'Sin especificar'}
+                              </span>
+                            </div>
+
+                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                                Número de Empleado
+                              </span>
+                              <span className="text-[13px] font-bold text-slate-800 font-mono tracking-wide block">
+                                {(viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A (No tiene)'}
+                              </span>
+                            </div>
+
+                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                                Correo electrónico
+                              </span>
+                              <span className="text-[13px] font-bold text-slate-800 truncate block font-sans">
+                                {usuarios.find(u => u.id === viewingEquipo.usuarioAsignadoId)?.correo || 'No disponible'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Sección de la Carta Responsiva (Fundación Carlos Slim) */}
+                          <div className="pt-6 border-t border-slate-100/80">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                              <div className="space-y-0.5">
+                                <h5 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 font-sans">
+                                  <FileText size={16} className="text-indigo-600" />
+                                  Carta Responsiva (Fundación Carlos Slim)
+                                </h5>
+                                <p className="text-[11px] text-slate-500 font-sans">
+                                  Sube o consulta el documento PDF donde se detalla el uso y las funciones de este equipo.
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-3">
+                                {viewingEquipo.cartaResponsivaUrl ? (
+                                  <>
+                                    <a 
+                                      href={viewingEquipo.cartaResponsivaUrl} 
+                                      target="_blank" 
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-600 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
+                                    >
+                                      <FileText size={14} />
+                                      Ver Carta PDF
+                                    </a>
+                                    {isSupport && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveCarta('view')}
+                                        className="inline-flex items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 px-3 py-2.5 transition-colors cursor-pointer"
+                                        title="Eliminar Carta Responsiva"
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="text-xs text-slate-400 italic font-sans pr-2">
+                                      Sin carta responsiva cargada
+                                    </span>
+                                    {isSupport && (
+                                      <button
+                                        type="button"
+                                        onClick={() => fileInputCartaRef.current?.click()}
+                                        disabled={uploadingCarta}
+                                        className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-white transition-colors cursor-pointer disabled:opacity-50"
+                                      >
+                                        {uploadingCarta ? (
+                                          <>
+                                            <Loader2 size={14} className="animate-spin text-slate-500" />
+                                            Subiendo PDF...
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Upload size={14} className="text-slate-500" />
+                                            Subir Carta (PDF)
+                                          </>
+                                        )}
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                                <input 
+                                  type="file"
+                                  ref={fileInputCartaRef}
+                                  onChange={(e) => handleCartaUpload(e, 'view')}
+                                  accept="application/pdf"
+                                  className="hidden"
+                                />
+                              </div>
+                            </div>
+
+                            {viewingEquipo.cartaResponsivaNombre && (
+                              <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-1.5 text-xs text-slate-600 font-sans max-w-md truncate">
+                                <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
+                                <span className="truncate">{viewingEquipo.cartaResponsivaNombre}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-center py-6 text-slate-400 text-sm font-sans italic">
+                          El equipo está disponible para asignación. Configura un usuario en "Editar Hardware".
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Historial de Usuarios */}
+                    <div className="bg-white rounded-[32px] p-8 border border-slate-100 shadow-sm">
+                      <h4 className="text-lg font-bold text-slate-900 mb-6 px-1 flex items-center justify-between font-sans">
+                        <span>Historial de Usuarios / Asignaciones</span>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase bg-slate-100 px-2.5 py-1 rounded-lg">
+                          {detailsHistory.filter(h => h.accion === 'Asignación' || h.accion === 'Creación').length} Registros
+                        </span>
+                      </h4>
+                      <div className="space-y-4">
+                        {detailsHistory.filter(h => h.accion === 'Asignación' || h.accion === 'Creación').length > 0 ? (
+                          detailsHistory.filter(h => h.accion === 'Asignación' || h.accion === 'Creación').map((h, i, arr) => {
+                            const isAssigned = h.usuarioAsignado && h.usuarioAsignado !== 'Disponible';
+                            return (
+                              <div key={h.id} className="relative pl-8 pb-4 border-l border-slate-100 last:border-0 last:pb-0">
+                                {/* Punto en la línea de tiempo */}
+                                <div className={cn(
+                                  "absolute -left-1.5 top-1.5 h-3 w-3 rounded-full border-2 border-white",
+                                  isAssigned ? "bg-indigo-600 shadow-[0_0_0_3px_rgba(79,70,229,0.15)]" : "bg-slate-400 shadow-[0_0_0_3px_rgba(148,163,184,0.15)]"
+                                )} />
+
+                                <div className="bg-slate-50/50 border border-slate-100/70 hover:border-slate-200 rounded-2xl p-5 hover:bg-slate-50 transition-colors">
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
+                                    <div className="flex items-center gap-2 flex-wrap font-sans">
+                                      <p className="font-extrabold text-slate-900 text-sm font-sans">
+                                        {h.usuarioAsignado || h.usuarioResponsable || 'Sistema'}
+                                      </p>
+                                      {h.usuarioAsignadoTipo && (
+                                        <span className={cn(
+                                          "px-2 py-0.5 rounded text-[8px] font-bold tracking-wide uppercase font-sans",
+                                          h.usuarioAsignadoTipo === 'Externo' ? "bg-amber-50 text-amber-700" : "bg-indigo-50 text-indigo-700"
+                                        )}>
+                                          {h.usuarioAsignadoTipo}
+                                        </span>
+                                      )}
+                                      {h.usuarioAsignadoNoEmpleado && (
+                                        <span className="text-[10px] font-mono font-bold text-slate-500 bg-white border border-slate-100 px-1.5 py-0.5 rounded">
+                                          #{h.usuarioAsignadoNoEmpleado}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-sans bg-white px-2 py-1 rounded-lg border border-slate-50">
+                                        Registro: {formatDate(h.fecha?.toDate?.() || h.fecha)}
+                                      </span>
+                                      {isAdmin && (
+                                        <div className="flex items-center gap-1.5 ml-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenHistoryEdit(h)}
+                                            className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                                            title="Editar este registro de asignación"
+                                          >
+                                            <Edit2 size={12} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteHistoryEntry(h.id)}
+                                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                            title="Eliminar este de registro asignación"
+                                          >
+                                            <Trash2 size={12} />
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <p className="text-xs text-slate-500 leading-relaxed mb-3 font-medium">
+                                    {h.descripcion || 'Sin descripción disponible.'}
+                                  </p>
+
+                                  {/* Fechas de posesión en el historial */}
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-sans pt-3 border-t border-slate-100/50">
+                                    {h.fechaInicioAsignacion ? (
+                                      <span className="flex items-center gap-1 text-slate-600 font-medium">
+                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Ingreso:</span>
+                                        <strong>{formatDate(h.fechaInicioAsignacion)}</strong>
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-400 italic">Fecha inicio no registrada</span>
+                                    )}
+
+                                    {h.fechaInicioAsignacion && (
+                                      <span className="flex items-center gap-1 text-slate-600 font-medium border-l border-slate-200 pl-4">
+                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Devolución / Fin:</span>
+                                        <strong>{h.fechaFinAsignacion ? formatDate(h.fechaFinAsignacion) : 'Presente / Activo'}</strong>
+                                      </span>
+                                    )}
+
+                                    {h.usuarioAsignadoPuesto && (
+                                      <span className="flex items-center gap-1 text-slate-600 font-medium border-l border-slate-200 pl-4 truncate max-w-xs">
+                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Puesto:</span>
+                                        <span className="truncate">{h.usuarioAsignadoPuesto}</span>
+                                      </span>
+                                    )}
+
+                                    {h.usuarioAsignadoDireccion && (
+                                      <span className="flex items-center gap-1 text-slate-600 font-medium border-l border-slate-200 pl-4 truncate max-w-xs">
+                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Ubicación:</span>
+                                        <span className="truncate">{h.usuarioAsignadoDireccion}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="py-12 text-center text-slate-400 text-sm italic border-2 border-dashed border-slate-100 rounded-3xl font-sans">
+                            No hay historial de cambios de usuario para este equipo.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'Adquisición' && (
+                  <div className="max-w-3xl mx-auto bg-white rounded-3xl p-10 border border-slate-100 shadow-sm relative overflow-hidden">
+                    <div className="absolute top-0 right-0 p-8 text-slate-100 pointer-events-none">
+                       <CreditCard size={120} />
+                    </div>
+                    <div className="relative z-10 space-y-10">
+                      <div>
+                        <h4 className="text-slate-400 font-bold text-[10px] uppercase tracking-[0.2em] mb-4">Detalle de Compra</h4>
+                        <div className="grid grid-cols-2 gap-y-8 gap-x-12 font-sans">
+                          <div>
+                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Número de Factura</span>
+                            <span className="text-xl font-bold text-slate-900">{viewingEquipo.numeroFactura || 'Factura no registrada'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Fecha de Facturación</span>
+                            <span className="text-xl font-bold text-slate-900">{viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No disponible'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Proveedor</span>
+                            <span className="text-xl font-bold text-slate-900">{viewingEquipo.proveedor || 'Sin especificar'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Monto Total</span>
+                            <span className="text-2xl font-bold text-blue-600">${viewingEquipo.costo ? viewingEquipo.costo.toLocaleString() : '0'} <span className="text-xs font-bold text-slate-400">{viewingEquipo.moneda || 'MXN'}</span></span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Copia de Factura en PDF */}
+                      <div className="border-t border-slate-100 pt-8 mt-8 space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div>
+                            <h5 className="flex items-center gap-2 font-bold text-slate-800 text-sm font-sans mb-1">
+                              <FileText size={18} className="text-blue-600" />
+                              Copia Digital de Factura (PDF)
+                            </h5>
+                            <p className="text-xs text-slate-500 font-sans">
+                              Sube o consulta el documento PDF para auditorías fiscales y garantías.
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            {viewingEquipo.urlFactura ? (
+                              <>
+                                <a 
+                                  href={viewingEquipo.urlFactura} 
+                                  target="_blank" 
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-600 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
+                                >
+                                  <FileText size={14} />
+                                  Ver Factura PDF
+                                </a>
+                                {isSupport && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveFactura('view')}
+                                    className="inline-flex items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 px-3 py-2.5 transition-colors cursor-pointer"
+                                    title="Eliminar Factura"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-xs text-slate-400 italic font-sans pr-2">
+                                  Sin factura digital cargada
+                                </span>
+                                {isSupport && (
+                                  <button
+                                    type="button"
+                                    onClick={() => fileInputFacturaRef.current?.click()}
+                                    disabled={uploadingFactura}
+                                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-white transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {uploadingFactura ? (
+                                      <>
+                                        <Loader2 size={14} className="animate-spin text-slate-500" />
+                                        Subiendo PDF...
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Upload size={14} className="text-slate-500" />
+                                        Subir Factura (PDF)
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            <input 
+                              type="file"
+                              ref={fileInputFacturaRef}
+                              onChange={(e) => handleFacturaUpload(e, 'view')}
+                              accept="application/pdf"
+                              className="hidden"
+                            />
+                          </div>
+                        </div>
+
+                        {viewingEquipo.nombreFactura && (
+                          <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-1.5 text-xs text-slate-600 font-sans max-w-xl truncate">
+                            <span className="text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
+                            <span className="truncate">{viewingEquipo.nombreFactura}</span>
+                          </div>
+                        )}
+                      </div>
+
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'Póliza' && (
+                  <div className="max-w-4xl mx-auto space-y-6">
+                    <div className="bg-slate-900 rounded-[32px] p-8 text-white relative overflow-hidden shadow-2xl shadow-slate-900/40">
+                      <div className="relative z-10">
+                        <div className="flex justify-between items-start mb-12">
+                          <div className="flex items-center gap-4">
+                            <div className="h-12 w-12 rounded-2xl bg-blue-500/20 flex items-center justify-center border border-blue-500/30">
+                              <ShieldAlert size={24} className="text-blue-400" />
+                            </div>
+                            <div>
+                               <h1 className="text-blue-400 font-bold text-xs uppercase tracking-widest mb-1">Protección Patrimonial</h1>
+                               <h2 className="text-2xl font-bold">Póliza de Seguro del Equipo</h2>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                             <span className={cn(
+                               "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
+                               getDaysRemaining(viewingEquipo.vigenciaPolizaFin) > 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-red-500/20 text-red-400"
+                             )}>
+                               {getDaysRemaining(viewingEquipo.vigenciaPolizaFin) > 0 ? "Protegido" : "Sin Cobertura"}
+                             </span>
+                          </div>
+                        </div>
+                        <div className="space-y-6">
+                          <div>
+                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Folio del Certificado</span>
+                            <span className="text-lg font-mono font-bold tracking-widest">{viewingEquipo.numeroPoliza || '•••• •••• •••• ••••'}</span>
+                          </div>
+                          <div className="flex gap-12">
+                            <div>
+                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Desde</span>
+                              <span className="text-sm font-bold">{viewingEquipo.vigenciaPolizaInicio ? formatDate(viewingEquipo.vigenciaPolizaInicio) : 'N/A'}</span>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Hasta</span>
+                              <span className="text-sm font-bold text-blue-400">{viewingEquipo.vigenciaPolizaFin ? formatDate(viewingEquipo.vigenciaPolizaFin) : 'N/A'}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="absolute -right-20 -bottom-20 h-64 w-64 rounded-full bg-blue-600/10 blur-3xl opacity-50" />
+                    </div>
+
+                    {/* Historial de Pólizas */}
+                    <div className="bg-white rounded-[24px] border border-slate-100 p-6 space-y-6 shadow-sm">
+                      <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+                        <div>
+                          <h3 className="font-bold text-slate-800 text-base">Historial de Pólizas de Seguro</h3>
+                          <p className="text-xs text-slate-400 mt-0.5">Control de pólizas históricas del equipo (anteriores o futuras).</p>
+                        </div>
+                        {isSupport && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPolizaFormData({
+                                numeroPoliza: '',
+                                aseguradora: '',
+                                vigenciaPolizaInicio: '',
+                                vigenciaPolizaFin: '',
+                                observaciones: '',
+                                establecerComoActiva: true
+                              });
+                              setIsPolizaModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
+                          >
+                            <Plus size={14} />
+                            Registrar Póliza
+                          </button>
+                        )}
+                      </div>
+
+                      {!viewingEquipo.historialPolizas || viewingEquipo.historialPolizas.length === 0 ? (
+                        <div className="text-center py-8">
+                          <p className="text-sm text-slate-400">No hay otras pólizas registradas en el historial de este equipo.</p>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-100">
+                          {viewingEquipo.historialPolizas.map((poliza: HistorialPoliza, idx: number) => {
+                            const daysRemaining = getDaysRemaining(poliza.vigenciaPolizaFin);
+                            const isVigente = daysRemaining > 0;
+                            const isActiva = poliza.numeroPoliza === viewingEquipo.numeroPoliza;
+
+                            return (
+                              <div key={poliza.id || idx} className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row justify-between sm:items-start gap-4 group">
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono font-bold text-sm text-slate-800 tracking-wide">{poliza.numeroPoliza}</span>
+                                    {isActiva && (
+                                      <span className="bg-indigo-50 text-indigo-600 text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border border-indigo-100">
+                                        Activa Actual
+                                      </span>
+                                    )}
+                                    <span className={cn(
+                                      "text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full select-none",
+                                      isVigente 
+                                        ? "bg-emerald-50 text-emerald-600 border border-emerald-100" 
+                                        : "bg-red-50 text-red-600 border border-red-100"
+                                    )}>
+                                      {isVigente ? "Vigente" : "Vencida"}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-x-4 text-xs text-slate-500 flex-wrap">
+                                    <span><strong>Aseguradora:</strong> {poliza.aseguradora}</span>
+                                    <span className="hidden sm:inline text-slate-200">|</span>
+                                    <span><strong>Vigencia:</strong> {formatDate(poliza.vigenciaPolizaInicio)} - {formatDate(poliza.vigenciaPolizaFin)}</span>
+                                  </div>
+                                  {poliza.observaciones && (
+                                    <p className="text-xs text-slate-400 italic font-sans pl-2 border-l border-slate-200 mt-1">
+                                      “{poliza.observaciones}”
+                                    </p>
+                                  )}
+                                </div>
+                                {isSupport && (
+                                  <div className="flex items-center justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeletePolizaHistory(poliza.id)}
+                                      className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 sm:transition-opacity cursor-pointer"
+                                      title="Eliminar de historial"
+                                    >
+                                      <Trash2 size={16} />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'Antivirus' && (
+                  <div className="max-w-4xl mx-auto space-y-6">
+                    <div className="bg-gradient-to-r from-teal-950 via-teal-900 to-slate-900 rounded-[32px] p-8 text-white relative overflow-hidden shadow-2xl shadow-teal-950/40">
+                      <div className="relative z-10">
+                        <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4 mb-12">
+                          <div className="flex items-center gap-4">
+                            <div className="h-12 w-12 rounded-2xl bg-teal-500/20 flex items-center justify-center border border-teal-500/30">
+                              <ShieldCheck size={24} className="text-teal-400" />
+                            </div>
+                            <div>
+                               <h1 className="text-teal-400 font-bold text-xs uppercase tracking-widest mb-1">Protección de Seguridad</h1>
+                               <h2 className="text-2xl font-bold">Estado del Antivirus</h2>
+                            </div>
+                          </div>
+                          <div>
+                             <span className={cn(
+                               "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest inline-block",
+                               viewingEquipo.tieneAntivirus
+                                 ? (viewingEquipo.antivirusVigencia && getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 
+                                     ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" 
+                                     : "bg-amber-500/20 text-amber-400 border border-amber-500/30")
+                                 : "bg-red-500/20 text-red-500 border border-red-500/30"
+                             )}>
+                               {viewingEquipo.tieneAntivirus
+                                 ? (viewingEquipo.antivirusVigencia && getDaysRemaining(viewingEquipo.antivirusVigencia) > 0
+                                     ? "Protegido"
+                                     : "Suscripción Expirada / Pendiente")
+                                 : "Sin Protección Registrada"}
+                             </span>
+                          </div>
+                        </div>
+
+                        {viewingEquipo.tieneAntivirus ? (
+                          <div className="space-y-6">
+                            <div className="grid gap-6 sm:grid-cols-2">
+                              <div className="bg-white/5 border border-white/10 rounded-2xl p-5">
+                                <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Marca / Distribuidor</span>
+                                <span className="text-lg font-bold tracking-wide text-white">{viewingEquipo.antivirusMarca || 'No especificada'}</span>
+                              </div>
+                              <div className="bg-white/5 border border-white/10 rounded-2xl p-5">
+                                <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Aplicativo / Software</span>
+                                <span className="text-lg font-bold tracking-wide text-white">{viewingEquipo.antivirusAplicativo || 'No especificado'}</span>
+                              </div>
+                            </div>
+                            
+                            <div className="bg-white/5 border border-white/10 rounded-2xl p-5">
+                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Suscripción Válida Hasta</span>
+                              <div className="flex items-center gap-2 mt-1">
+                                <span className="text-base font-bold text-teal-300">
+                                  {viewingEquipo.antivirusVigencia ? formatDate(viewingEquipo.antivirusVigencia) : 'Sin fecha registrada'}
+                                </span>
+                                {viewingEquipo.antivirusVigencia && (
+                                  <span className={cn(
+                                    "text-xs font-semibold px-2 py-0.5 rounded-full",
+                                    getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 
+                                      ? "bg-emerald-500/10 text-emerald-300" 
+                                      : "bg-red-500/10 text-red-300"
+                                  )}>
+                                    {getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 
+                                      ? `(${getDaysRemaining(viewingEquipo.antivirusVigencia)} días restantes)` 
+                                      : '(Suscripción expirada)'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-center py-8">
+                            <p className="text-slate-300 text-sm">Este equipo no cuenta con protección de Antivirus registrada en el sistema.</p>
+                            {isSupport && (
+                              <p className="text-xs text-slate-400 mt-2">Haz clic en el botón de Editar (esquina superior derecha) para registrar los detalles del antivirus.</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="absolute -right-20 -bottom-20 h-64 w-64 rounded-full bg-teal-600/10 blur-3xl opacity-50" />
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'Tickets' && (
+                  <div className="max-w-4xl mx-auto space-y-6">
+                    <div className="flex justify-between items-center px-2">
+                       <div>
+                         <h4 className="text-lg font-bold text-slate-900 font-sans">Historial de Reportes</h4>
+                         <p className="text-xs text-slate-500 mt-0.5 font-sans">Control de reparaciones del equipo por personal interno, externo o garantía.</p>
+                       </div>
+                       <button 
+                         onClick={() => {
+                           setTicketFormData({
+                             numeroTicket: `TK-${Math.floor(1000 + Math.random() * 9000)}`,
+                             detalle: '',
+                             tipoReparacion: 'Reparación Interna',
+                             personalSoporte: user?.displayName || user?.email || '',
+                             fechaTicket: new Date().toISOString().split('T')[0],
+                             evidenciaUrl: '',
+                             evidenciaNombre: '',
+                             informeUrl: '',
+                             informeNombre: '',
+                             estado: 'Resuelto',
+                           });
+                           setIsTicketModalOpen(true);
+                         }}
+                         className="flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 transition-all font-sans cursor-pointer"
+                       >
+                          <Plus size={14} />
+                          Reportar Incidente
+                       </button>
+                    </div>
+
+                    {detailsTickets.length > 0 ? (
+                      <div className="grid gap-4">
+                        {detailsTickets.map((t) => (
+                          <div 
+                            key={t.id} 
+                            onClick={() => setViewingTicket(t)}
+                            className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm hover:border-blue-400 hover:shadow-md transition-all cursor-pointer group relative overflow-hidden"
+                          >
+                            <div className="flex justify-between items-start mb-4">
+                              <div className="flex items-center gap-3">
+                                <div className={cn(
+                                  "h-10 w-10 rounded-xl flex items-center justify-center font-bold",
+                                  t.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-600' :
+                                  t.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-600' :
+                                  'bg-emerald-50 text-emerald-600'
+                                )}>
+                                  <Ticket size={20} />
+                                </div>
+                                <div>
+                                  <h5 className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors flex items-center gap-2">
+                                    #{t.folio || String(t.id).slice(0, 6)}
+                                    <span className={cn(
+                                      "px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase font-sans",
+                                      t.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-700' :
+                                      t.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-700' :
+                                      'bg-emerald-50 text-emerald-700'
+                                    )}>
+                                      {t.tipo}
+                                    </span>
+                                  </h5>
+                                  <p className="text-xs text-slate-500 font-medium font-sans mt-0.5">
+                                    Fecha de Reparación: {t.fechaTicket || formatDate(t.creadoEn?.toDate?.() || t.creadoEn)}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest bg-emerald-100 text-emerald-800 font-sans">
+                                {t.estado || 'Resuelto'}
+                              </span>
+                            </div>
+
+                            <p className="text-sm text-slate-600 leading-relaxed mb-4 line-clamp-2">{t.descripcion}</p>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-50 text-[10px] text-slate-500 font-bold uppercase tracking-wider font-sans">
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 animate-none">
+                                <span className="flex items-center gap-1.5 text-slate-500">
+                                  <User size={12} className="text-slate-400" />
+                                  Realizado por: <span className="text-slate-800 font-extrabold">{t.personalSoporte || t.creadoPorNombre || 'Soporte'}</span>
+                                </span>
+                                {t.usuarioAsignadoNombre && (
+                                  <span className="flex items-center gap-1.5 text-blue-600 bg-blue-50/60 px-2.5 py-1 rounded-lg">
+                                    <span className="text-[9px] text-slate-400 font-bold uppercase font-sans">Asignado a:</span>
+                                    <span className="font-extrabold font-sans">{t.usuarioAsignadoNombre}</span>
+                                  </span>
+                                )}
+                              </div>
+                              
+                              <div className="flex items-center gap-3">
+                                {t.evidenciaUrl && (
+                                  <span className="flex items-center gap-1 text-blue-600 bg-blue-50 px-2 py-1 rounded-lg">
+                                    <Paperclip size={10} />
+                                    Evidencia
+                                  </span>
+                                )}
+                                {t.informeUrl && (
+                                  <span className="flex items-center gap-1 text-violet-600 bg-violet-50 px-2 py-1 rounded-lg">
+                                    <FileText size={10} />
+                                    Informe Externo (PDF)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="bg-white rounded-3xl p-12 border border-slate-100 shadow-sm text-center">
+                        <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 text-slate-300 mb-4">
+                          <Ticket size={32} />
+                        </div>
+                        <h4 className="text-lg font-bold text-slate-900 mb-1">Sin Tickets Activos</h4>
+                        <p className="text-slate-500 text-sm max-w-sm mx-auto leading-relaxed">No hay reportes de soporte vinculados a este equipo actualmente. Haz clic en 'Reportar Incidente' para agregar uno.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeTab === 'Auditoría' && (
+                  <div className="max-w-5xl mx-auto space-y-6 font-sans">
+                    {/* Header Banner de Auditoría */}
+                    <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2 mb-1">
+                          <ShieldCheck className="text-indigo-600" size={22} />
+                          <h4 className="text-lg font-extrabold text-slate-900 tracking-tight">Registro y Bitácora de Auditoría</h4>
+                        </div>
+                        <p className="text-xs text-slate-500 font-medium">Historial inmutable de modificaciones, autoría de cambios y diferencias campo por campo de este activo.</p>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <div className="bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl text-center min-w-[100px]">
+                          <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Cambios</span>
+                          <span className="text-base font-black text-slate-900">{detailsHistory.length}</span>
+                        </div>
+                        <div className="bg-indigo-50/60 border border-indigo-100 px-4 py-2 rounded-xl text-center min-w-[120px]">
+                          <span className="block text-[10px] font-bold text-indigo-500 uppercase tracking-widest">Campos Modificados</span>
+                          <span className="text-base font-black text-indigo-700">
+                            {detailsHistory.reduce((acc, curr) => acc + (curr.cambios?.length || 0), 0)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Buscador y Filtros */}
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-100 shadow-sm">
+                      <div className="relative w-full sm:w-80">
+                        <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input 
+                          type="text" 
+                          value={auditSearchQuery}
+                          onChange={(e) => setAuditSearchQuery(e.target.value)}
+                          placeholder="Buscar por campo, usuario o acción..."
+                          className="w-full bg-slate-50 border border-slate-100 rounded-xl pl-9 pr-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+                        {['Todos', 'Edición', 'Asignación', 'Estado', 'Documento'].map((filter) => (
+                          <button
+                            key={filter}
+                            type="button"
+                            onClick={() => setAuditActionFilter(filter)}
+                            className={cn(
+                              "px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all whitespace-nowrap cursor-pointer",
+                              auditActionFilter === filter
+                                ? "bg-indigo-600 text-white shadow-sm"
+                                : "bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                            )}
+                          >
+                            {filter}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Timeline de Registros de Auditoría */}
+                    {filteredAuditLogs.length > 0 ? (
+                      <div className="space-y-4">
+                        {filteredAuditLogs.map((h: any, index: number) => {
+                          const isEdit = h.accion?.includes('Edición') || h.accion?.includes('Auditoría');
+                          const isAssign = h.accion?.includes('Asignación');
+                          const isStatus = h.accion?.includes('Estado');
+                          const isDoc = h.accion?.includes('Carta') || h.accion?.includes('Factura') || h.accion?.includes('Póliza') || h.accion?.includes('Documento');
+
+                          return (
+                            <div key={h.id || index} className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover:border-slate-200 transition-all">
+                              {/* Header del registro */}
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                                <div className="flex items-center gap-3">
+                                  <div className={cn(
+                                    "h-10 w-10 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 shadow-sm",
+                                    isEdit ? "bg-indigo-50 text-indigo-600 border border-indigo-100" :
+                                    isAssign ? "bg-purple-50 text-purple-600 border border-purple-100" :
+                                    isStatus ? "bg-amber-50 text-amber-600 border border-amber-100" :
+                                    isDoc ? "bg-cyan-50 text-cyan-600 border border-cyan-100" :
+                                    "bg-slate-100 text-slate-600 border border-slate-200"
+                                  )}>
+                                    {isEdit ? <Edit2 size={18} /> :
+                                     isAssign ? <User size={18} /> :
+                                     isStatus ? <Tag size={18} /> :
+                                     isDoc ? <FileText size={18} /> :
+                                     <ShieldCheck size={18} />}
+                                  </div>
+
+                                  <div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className={cn(
+                                        "px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider font-sans",
+                                        isEdit ? "bg-indigo-50 text-indigo-700 border border-indigo-100" :
+                                        isAssign ? "bg-purple-50 text-purple-700 border border-purple-100" :
+                                        isStatus ? "bg-amber-50 text-amber-700 border border-amber-100" :
+                                        isDoc ? "bg-cyan-50 text-cyan-700 border border-cyan-100" :
+                                        "bg-slate-100 text-slate-700 border border-slate-200"
+                                      )}>
+                                        {h.accion || 'Auditoría'}
+                                      </span>
+                                      <span className="text-xs font-black text-slate-900">
+                                        {h.usuarioResponsable || h.usuarioEmail || 'Usuario de Sistema'}
+                                      </span>
+                                      {h.usuarioEmail && (
+                                        <span className="text-[11px] font-mono text-slate-400 font-medium">
+                                          ({h.usuarioEmail})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
+                                      Fecha de Modificación: {formatDate(h.fecha?.toDate?.() || h.fecha)}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="text-[10px] font-mono font-bold text-slate-400 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100 self-start sm:self-center">
+                                  ID: {h.id ? h.id.slice(0, 10) : 'AUTO'}
+                                </div>
+                              </div>
+
+                              {/* Descripción principal */}
+                              <p className="text-xs text-slate-600 leading-relaxed my-3 font-medium">
+                                {h.descripcion}
+                              </p>
+
+                              {/* Comparativa campo por campo */}
+                              {h.cambios && Array.isArray(h.cambios) && h.cambios.length > 0 && (
+                                <div className="mt-3 bg-slate-50/70 rounded-xl p-3 border border-slate-100 space-y-2">
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">
+                                    Campos Modificados ({h.cambios.length}):
+                                  </span>
+                                  <div className="grid gap-2 grid-cols-1 md:grid-cols-2">
+                                    {h.cambios.map((c: any, cIdx: number) => (
+                                      <div key={cIdx} className="bg-white rounded-lg p-2.5 border border-slate-200/60 shadow-2xs text-xs space-y-1">
+                                        <span className="font-bold text-slate-800 text-[11px] block">{c.etiqueta || c.campo}</span>
+                                        <div className="flex items-center gap-2 flex-wrap text-[11px] font-sans">
+                                          <span className="bg-rose-50 text-rose-700 border border-rose-200/60 px-2 py-0.5 rounded font-mono line-through max-w-[140px] truncate" title={c.valorAnterior}>
+                                            {c.valorAnterior}
+                                          </span>
+                                          <span className="text-slate-400 font-bold">➔</span>
+                                          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/60 px-2 py-0.5 rounded font-mono font-bold max-w-[140px] truncate" title={c.valorNuevo}>
+                                            {c.valorNuevo}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="bg-white rounded-3xl p-12 border border-slate-100 shadow-sm text-center">
+                        <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 text-slate-300 mb-4">
+                          <ShieldCheck size={32} />
+                        </div>
+                        <h4 className="text-lg font-bold text-slate-900 mb-1">Sin Registros de Auditoría</h4>
+                        <p className="text-slate-500 text-sm max-w-sm mx-auto leading-relaxed">No se encontraron modificaciones que coincidan con la búsqueda o filtro seleccionado.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirmation Modal for Delete */}
+      <AnimatePresence>
+        {deleteConfirmId && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
+              onClick={() => setDeleteConfirmId(null)}
+            />
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="relative w-full max-w-md bg-white rounded-[32px] p-8 shadow-2xl text-center"
+            >
+              <div className="mx-auto w-16 h-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-6">
+                <Trash2 size={32} />
+              </div>
+              <h3 className="text-xl font-bold text-slate-900 mb-2">¿Confirmar eliminación?</h3>
+              <p className="text-slate-500 text-sm mb-8 leading-relaxed">
+                Esta acción eliminará el equipo de forma permanente en el inventario. No se podrá deshacer.
+              </p>
+              <div className="flex gap-3">
+                <button 
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="flex-1 px-6 py-3 rounded-xl bg-slate-100 text-slate-600 font-bold hover:bg-slate-200 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  onClick={() => handleDelete(deleteConfirmId)}
+                  className="flex-1 px-6 py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 shadow-lg shadow-red-500/20 transition-all"
+                >
+                  Eliminar Equipo
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal para Importación Masiva de Excel */}
+      <AnimatePresence>
+        {isImportModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              onClick={() => { if (!isImporting) { setIsImportModalOpen(false); resetImportState(); } }}
+            />
+            
+            <motion.div 
+              initial={{ scale: 0.95, y: 15, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.95, y: 15, opacity: 0 }}
+              className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[90vh]"
+            >
+              <div className="flex items-center justify-between px-8 py-5 border-b border-slate-100 bg-slate-50">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl">
+                    <FileSpreadsheet size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-900">Importación Masiva de Equipos</h3>
+                    <p className="text-xs text-slate-500">Registra múltiples activos tecnológicos desde un archivo Excel de forma ágil.</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => { if (!isImporting) { setIsImportModalOpen(false); resetImportState(); } }}
+                  disabled={isImporting}
+                  className="rounded-xl p-2 hover:bg-slate-200 text-slate-400 hover:text-slate-600 transition-colors disabled:opacity-40 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-8 space-y-6">
+                {/* Alerta inicial */}
+                {!importResult && (
+                  <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4 flex gap-3 text-xs text-blue-800">
+                    <Info className="text-blue-500 shrink-0 mt-0.5" size={16} />
+                    <div>
+                      <span className="font-extrabold block mb-1">Pautas para una importación correcta</span>
+                      <p className="leading-relaxed">El importador asocia de forma dinámica los encabezados. Para garantizar el éxito, se sugiere que use la plantilla oficial y que rellene de manera obligatoria las columnas: <span className="font-bold underline">Service Tag</span>, <span className="font-bold underline">Marca</span> y <span className="font-bold underline">Modelo</span>. Los equipos con Service Tags duplicados serán omitidos automáticamente para resguardar la unicidad del inventario.</p>
+                      <button
+                        onClick={handleDescargarPlantilla}
+                        className="mt-2.5 inline-flex items-center gap-1.5 font-bold text-blue-600 hover:text-blue-700 cursor-pointer transition-colors underline"
+                      >
+                        Descargar Plantilla de Ejemplo (.xlsx)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Resultado de la importación */}
+                {importResult && (
+                  <div className="space-y-4">
+                    <div className="p-6 rounded-2xl border bg-emerald-50 border-emerald-100 text-emerald-900 flex flex-col md:flex-row items-center justify-between gap-4">
+                      <div>
+                        <h4 className="text-base font-bold mb-1">¡Proceso de Importación Finalizado!</h4>
+                        <p className="text-xs opacity-90 leading-relaxed">Se ha completado el análisis y registro de los equipos descritos en el archivo provisto.</p>
+                      </div>
+                      <div className="flex gap-4 shrink-0">
+                        <div className="bg-white rounded-xl px-4 py-2 border border-emerald-200 text-center shadow-sm">
+                          <span className="block text-2xl font-black text-emerald-600">{importResult.successCount}</span>
+                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Creados</span>
+                        </div>
+                        <div className="bg-white rounded-xl px-4 py-2 border border-orange-200 text-center shadow-sm">
+                          <span className="block text-2xl font-black text-orange-600">{importResult.failedCount}</span>
+                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Ignorados</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {importResult.errors.length > 0 && (
+                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50">
+                        <div className="px-5 py-3 border-b border-slate-200 bg-slate-100/60 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700">Detalles de Registros Ignorados o con Alertas ({importResult.failedCount})</span>
+                          <span className="text-[10px] bg-slate-200 text-slate-600 px-2.5 py-0.5 rounded-full font-bold">Bitácora</span>
+                        </div>
+                        <div className="p-4 max-h-[160px] overflow-y-auto font-mono text-[11px] text-slate-600 space-y-1.5 animate-pulse bg-white/50">
+                          {importResult.errors.map((err, idx) => (
+                            <div key={idx} className="flex gap-2 items-start py-1 border-b border-slate-100 last:border-0">
+                              <span className="text-orange-500 font-extrabold select-none shrink-0">⚠</span>
+                              <p className="leading-relaxed">{err}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* File picker */}
+                {!importResult && importPreviewData.length === 0 && (
+                  <div className="border-2 border-dashed border-slate-200 hover:border-emerald-400 bg-slate-50 hover:bg-emerald-50/25 rounded-2xl p-10 text-center transition-all group flex flex-col items-center justify-center relative">
+                    <input 
+                      type="file" 
+                      accept=".xlsx, .xls, .csv" 
+                      ref={importFileRef}
+                      onChange={handleSelectImportFile}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                    <div className="h-14 w-14 bg-white shadow-sm border border-slate-150 rounded-2xl flex items-center justify-center text-slate-400 group-hover:text-emerald-500 group-hover:scale-110 group-hover:shadow-lg group-hover:shadow-emerald-500/5 transition-all duration-300 mb-4">
+                      <Upload size={24} />
+                    </div>
+                    <span className="font-extrabold text-sm text-slate-800">Seleccionar o soltar archivo Excel (.xlsx, .csv)</span>
+                    <span className="text-xs text-slate-500 mt-1.5">Carga una hoja de cálculo con el listado de nuevos dispositivos de hardware.</span>
+                  </div>
+                )}
+
+                {/* Previsualización tabla de registros */}
+                {!importResult && importPreviewData.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between bg-slate-100 rounded-xl px-4 py-2.5">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600 font-bold">
+                        <span>Registros identificados en archivo:</span>
+                        <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md font-black">{importPreviewData.length}</span>
+                      </div>
+                      <button 
+                        onClick={resetImportState}
+                        className="text-xs text-slate-500 hover:text-red-650 font-bold hover:underline cursor-pointer"
+                      >
+                        Cambiar Archivo
+                      </button>
+                    </div>
+
+                    <div className="border border-slate-200 rounded-2xl overflow-hidden max-h-[300px] overflow-y-auto bg-white shadow-sm">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-extrabold border-b border-slate-100 sticky top-0 z-10">
+                          <tr>
+                            <th className="px-4 py-3">Service Tag *</th>
+                            <th className="px-4 py-3">Marca / Modelo *</th>
+                            <th className="px-4 py-3">RAM / Disco</th>
+                            <th className="px-4 py-3">Asignado a</th>
+                            <th className="px-4 py-3">Estado Inicial</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {importPreviewData.map((row, idx) => {
+                            const hasRequired = (row.serviceTag || row.numeroSerie) && row.marca && row.modelo;
+                            const isDuplicated = hasRequired && equipos.some(e => {
+                              const sTagRow = (row.serviceTag || row.numeroSerie || '').trim().toLowerCase();
+                              if (!sTagRow) return false;
+                              return e.serviceTag?.toLowerCase() === sTagRow || e.numeroSerie?.toLowerCase() === sTagRow;
+                            });
+                            
+                            return (
+                              <tr key={idx} className={cn(
+                                "hover:bg-slate-50/80 transition-colors",
+                                !hasRequired ? "bg-red-50/20" : isDuplicated ? "bg-orange-50/20" : ""
+                              )}>
+                                <td className="px-4 py-3 font-semibold font-mono text-slate-700">
+                                  {row.serviceTag || row.numeroSerie || <span className="text-red-500 italic">No especificado</span>}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="font-bold text-slate-900">{row.marca && row.marca !== 'undefined' ? row.marca : <span className="text-red-500 italic">Sin marca</span>}</div>
+                                  <div className="text-[11px] text-slate-500 mt-0.5">{row.modelo && row.modelo !== 'undefined' ? row.modelo : <span className="text-red-500 italic">Sin modelo</span>}</div>
+                                </td>
+                                <td className="px-4 py-3 text-slate-605">
+                                  <span>{row.ram || '8 GB'} RAM</span>
+                                  {row.capacidadAlmacenamiento && (
+                                    <span className="block text-[10px] text-slate-400 mt-0.5">{row.capacidadAlmacenamiento} {row.tipoAlmacenamiento}</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 text-slate-600 font-medium">
+                                  {row.usuarioAsignadoNombre ? (
+                                    <div className="flex items-center gap-1">
+                                      <User size={12} className="text-slate-400 animate-pulse" />
+                                      <span className="truncate max-w-[120px] font-semibold">{row.usuarioAsignadoNombre}</span>
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-400 italic font-mono text-[11px]">Disponible</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="flex flex-col gap-1 items-start">
+                                    {!hasRequired ? (
+                                      <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-red-100 text-red-700">Incompleto</span>
+                                    ) : isDuplicated ? (
+                                      <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-orange-100 text-orange-700">Omitir (Duplicado)</span>
+                                    ) : (
+                                      <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-emerald-100 text-emerald-700">Listo</span>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-8 py-5 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
+                <div>
+                  {!importResult && importPreviewData.length > 0 && (
+                    <span className="text-xs text-slate-500 font-bold">
+                      Se importarán los registros marcados como <span className="text-emerald-600 font-bold">Listo</span>.
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex gap-3 animate-none">
+                  <button
+                    type="button"
+                    disabled={isImporting}
+                    onClick={() => {
+                      setIsImportModalOpen(false);
+                      resetImportState();
+                    }}
+                    className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-100 transition-colors disabled:opacity-40 cursor-pointer"
+                  >
+                    {importResult ? 'Cerrar' : 'Cancelar'}
+                  </button>
+
+                  {!importResult && importPreviewData.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={isImporting || !importPreviewData.some(r => (r.serviceTag || r.numeroSerie) && r.marca && r.modelo)}
+                      onClick={handleImportarExcel}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/15 cursor-pointer"
+                    >
+                      {isImporting ? (
+                        <>
+                          <Loader2 className="animate-spin" size={14} />
+                          <span>Guardando en Firebase...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check size={14} className="text-emerald-100" />
+                          <span>Registrar Equipos</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal / Sidebar for adding/editing */}
+      <AnimatePresence>
+        {isModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-end">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm"
+              onClick={() => setIsModalOpen(false)}
+            />
+            <motion.div 
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+              className="relative h-full w-full max-w-xl bg-white shadow-2xl overflow-y-auto font-sans"
+            >
+              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-8 py-6">
+                <h3 className="text-xl font-bold text-slate-900">
+                  {editingEquipo ? 'Actualizar Hardware' : 'Registrar Nuevo Hardware'}
+                </h3>
+                <button onClick={() => setIsModalOpen(false)} className="rounded-lg p-2 hover:bg-slate-100 text-slate-400">
+                  <X size={24} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="p-8 space-y-10 pb-32">
+                {/* AI Helper Section */}
+                <div className="rounded-2xl bg-slate-900 p-6 text-white shadow-xl shadow-slate-900/10">
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600">
+                      <Sparkles size={18} />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-sm tracking-tight uppercase italic">Autocompletado IA</h4>
+                      <p className="text-[10px] text-slate-400 font-medium font-sans">Gemini 2.0 Flash</p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-300 mb-6 leading-relaxed">
+                    Ingresa el Service Tag o Serie y la IA identificará automáticamente las especificaciones técnicas del equipo.
+                  </p>
+                  <div className="flex gap-2">
+                    <input 
+                      type="text" 
+                      placeholder="Service Tag / Serie"
+                      className="flex-1 rounded-xl border-none bg-slate-800 px-4 py-2 text-sm text-white placeholder-slate-500 focus:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      value={formData.serviceTag || formData.numeroSerie || ''}
+                      onChange={(e) => setFormData(prev => ({ ...prev, serviceTag: e.target.value, numeroSerie: e.target.value }))}
+                    />
+                    <button 
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={handleAiIdentify}
+                      className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 transition-colors disabled:opacity-50"
+                    >
+                      {aiLoading ? <Loader2 size={16} className="animate-spin" /> : 'Llenar'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sección: Información Básica */}
+                <div className="space-y-6">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
+                    <Package size={16} className="text-blue-600" />
+                    Información General
+                  </h5>
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <div className="col-span-full">
+                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del equipo / Hostname</label>
+                       <input 
+                         type="text"
+                         placeholder="Ej: LAPTOP-ADMIN, DESKTOP-DIS-02"
+                         value={formData.nombreEquipo || ''}
+                         onChange={(e) => setFormData({ ...formData, nombreEquipo: e.target.value })}
+                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                       />
+                    </div>
+                    <div className="col-span-full">
+                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Service Tag / Nº de Serie *</label>
+                       <input 
+                         type="text" required
+                         placeholder="Ej: PF5GS5BNs"
+                         value={formData.serviceTag || formData.numeroSerie}
+                         onChange={(e) => setFormData({ ...formData, serviceTag: e.target.value.toUpperCase(), numeroSerie: e.target.value.toUpperCase() })}
+                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-mono"
+                       />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Marca *</label>
+                      <input 
+                        type="text" required
+                        value={formData.marca}
+                        onChange={(e) => setFormData({ ...formData, marca: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Modelo *</label>
+                      <input 
+                        type="text" required
+                        value={formData.modelo}
+                        onChange={(e) => setFormData({ ...formData, modelo: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tamaño de Pantalla</label>
+                      <input 
+                        type="text"
+                        placeholder="Ej: 14 pulgadas"
+                        value={formData.tamanoPantalla}
+                        onChange={(e) => setFormData({ ...formData, tamanoPantalla: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      />
+                    </div>
+                    <div className="col-span-full">
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Sistema Operativo</label>
+                      <input 
+                        type="text"
+                        placeholder="Ej: Windows 11 Pro"
+                        value={formData.sistemaOperativo}
+                        onChange={(e) => setFormData({ ...formData, sistemaOperativo: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Estado Inventario</label>
+                      <select 
+                        required
+                        value={formData.estado}
+                        onChange={(e) => setFormData({ ...formData, estado: e.target.value as EquipmentStatus })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      >
+                        <option value="Disponible">Disponible</option>
+                        <option value="En uso">En uso</option>
+                        <option value="En reparación">En reparación</option>
+                        <option value="Dado de baja">Dado de baja</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Operatividad</label>
+                      <select 
+                        value={formData.operatividad}
+                        onChange={(e) => setFormData({ ...formData, operatividad: e.target.value as any })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      >
+                        <option value="Operativo">Operativo</option>
+                        <option value="No Operativo">No Operativo</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sección: Hardware */}
+                <div className="space-y-6 pt-6 border-t border-slate-100">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
+                    <Cpu size={16} className="text-blue-600" />
+                    Especificaciones Técnicas
+                  </h5>
+                  <div className="grid gap-6 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Procesador</label>
+                      <input 
+                        type="text"
+                        placeholder="Ej: Intel Core i7 12va Gen"
+                        value={formData.procesador}
+                        onChange={(e) => setFormData({ ...formData, procesador: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Memoria RAM</label>
+                      <input 
+                        type="text"
+                        placeholder="Ej: 16 GB DDR5"
+                        value={formData.ram}
+                        onChange={(e) => setFormData({ ...formData, ram: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Almacenamiento</label>
+                      <input 
+                        type="text"
+                        placeholder="Ej: 512 GB SSD NVMe"
+                        value={formData.capacidadAlmacenamiento}
+                        onChange={(e) => setFormData({ ...formData, capacidadAlmacenamiento: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sección: Garantía Técnica */}
+                <div className="space-y-6 pt-6 border-t border-slate-100">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-emerald-600 pl-3">
+                    <ShieldCheck size={16} className="text-emerald-600" />
+                    Garantía (Hardware / Soporte)
+                  </h5>
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Proveedor de Soporte</label>
+                      <input 
+                        type="text" placeholder="Ej: Lenovo Premier Support"
+                        value={formData.proveedorGarantia}
+                        onChange={(e) => setFormData({ ...formData, proveedorGarantia: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Cobertura</label>
+                      <input 
+                        type="text" placeholder="Ej: En sitio 3 años / NBD"
+                        value={formData.tipoGarantia}
+                        onChange={(e) => setFormData({ ...formData, tipoGarantia: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha Inicio Garantía</label>
+                      <input 
+                        type="date"
+                        value={formData.fechaInicioGarantia || ''}
+                        onChange={(e) => setFormData({ ...formData, fechaInicioGarantia: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vencimiento Garantía</label>
+                      <input 
+                        type="date"
+                        value={formData.fechaVencimientoGarantia || ''}
+                        onChange={(e) => setFormData({ ...formData, fechaVencimientoGarantia: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sección: Póliza de Seguro */}
+                <div className="space-y-6 pt-6 border-t border-slate-100">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
+                    <ShieldAlert size={16} className="text-blue-600" />
+                    Póliza de Seguro (Robo / Siniestro)
+                  </h5>
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Aseguradora</label>
+                      <input 
+                        type="text" placeholder="Ej: AXA Seguros / GNP"
+                        value={formData.aseguradora}
+                        onChange={(e) => setFormData({ ...formData, aseguradora: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Póliza</label>
+                      <input 
+                        type="text" placeholder="Número de certificado"
+                        value={formData.numeroPoliza}
+                        onChange={(e) => setFormData({ ...formData, numeroPoliza: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Desde</label>
+                      <input 
+                        type="date"
+                        value={formData.vigenciaPolizaInicio || ''}
+                        onChange={(e) => setFormData({ ...formData, vigenciaPolizaInicio: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Hasta</label>
+                      <input 
+                        type="date"
+                        value={formData.vigenciaPolizaFin || ''}
+                        onChange={(e) => setFormData({ ...formData, vigenciaPolizaFin: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sección: Protección de Antivirus */}
+                <div className="space-y-6 pt-6 border-t border-slate-100">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-teal-600 pl-3">
+                    <ShieldCheck size={16} className="text-teal-600" />
+                    Protección de Antivirus
+                  </h5>
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-3">
+                      <input 
+                        type="checkbox"
+                        id="tieneAntivirus"
+                        checked={formData.tieneAntivirus || false}
+                        onChange={(e) => setFormData({ ...formData, tieneAntivirus: e.target.checked })}
+                        className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                      />
+                      <label htmlFor="tieneAntivirus" className="text-sm font-semibold text-slate-700 cursor-pointer select-none">
+                        ¿Este equipo cuenta con protección de Antivirus?
+                      </label>
+                    </div>
+
+                    {formData.tieneAntivirus && (
+                      <div className="grid gap-6 sm:grid-cols-3 bg-slate-50 border border-slate-100 p-5 rounded-2xl animate-fade-in">
+                        <div>
+                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Marca / Distribuidor *</label>
+                          <input 
+                            type="text" 
+                            required={formData.tieneAntivirus}
+                            placeholder="Ej: ESET, Kaspersky, Sophos"
+                            value={formData.antivirusMarca || ''}
+                            onChange={(e) => setFormData({ ...formData, antivirusMarca: e.target.value })}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Aplicativo / Software *</label>
+                          <input 
+                            type="text" 
+                            required={formData.tieneAntivirus}
+                            placeholder="Ej: Endpoint Security, Pro"
+                            value={formData.antivirusAplicativo || ''}
+                            onChange={(e) => setFormData({ ...formData, antivirusAplicativo: e.target.value })}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia (Expiración) *</label>
+                          <input 
+                            type="date"
+                            required={formData.tieneAntivirus}
+                            value={formData.antivirusVigencia || ''}
+                            onChange={(e) => setFormData({ ...formData, antivirusVigencia: e.target.value })}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sección: Adquisición */}
+                <div className="space-y-6 pt-6 border-t border-slate-100">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-amber-600 pl-3">
+                    <CreditCard size={16} className="text-amber-600" />
+                    Detalles de Adquisición
+                  </h5>
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">No. Factura</label>
+                      <input 
+                        type="text"
+                        value={formData.numeroFactura}
+                        onChange={(e) => setFormData({ ...formData, numeroFactura: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha Factura</label>
+                      <input 
+                        type="date"
+                        value={formData.fechaFactura || ''}
+                        onChange={(e) => setFormData({ ...formData, fechaFactura: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Proveedor</label>
+                      <input 
+                        type="text" placeholder="Ej: Dell México"
+                        value={formData.proveedor}
+                        onChange={(e) => setFormData({ ...formData, proveedor: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Costo (Monto)</label>
+                      <input 
+                        type="number"
+                        value={formData.costo}
+                        onChange={(e) => setFormData({ ...formData, costo: Number(e.target.value) })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                      />
+                    </div>
+
+                    {/* Copia digital de la Factura (PDF) */}
+                    <div className="col-span-full">
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Copia de Factura en PDF</label>
+                      
+                      {formData.urlFactura ? (
+                        <div className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="h-9 w-9 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+                              <FileText size={18} />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800 truncate">
+                                {formData.nombreFactura || 'Factura Cargada'}
+                              </p>
+                              <a 
+                                href={formData.urlFactura}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[11px] font-bold text-blue-600 hover:underline"
+                              >
+                                Ver archivo actual
+                              </a>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (confirm("¿Estás seguro de que deseas quitar la factura cargada? Deberás guardar los cambios para confirmar.")) {
+                                setFormData(prev => ({ ...prev, urlFactura: '', nombreFactura: '' }));
+                              }
+                            }}
+                            className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Desasociar factura"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      ) : pendingFacturaFile ? (
+                        <div className="flex items-center justify-between rounded-xl border border-amber-100 bg-amber-50/50 p-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="h-9 w-9 rounded-lg bg-amber-100 flex items-center justify-center text-amber-600 shrink-0">
+                              <FileText size={18} />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800 truncate">
+                                {pendingFacturaFile.name}
+                              </p>
+                              <p className="text-[10px] text-amber-600 font-medium">
+                                Pendiente de guardar (se subirá al guardar el equipo)
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPendingFacturaFile(null)}
+                            className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Quitar archivo"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      ) : (
+                        <div 
+                          onClick={() => formFileInputFacturaRef.current?.click()}
+                          className="flex flex-col items-center justify-center border-2 border-dashed border-slate-200 hover:border-blue-500 rounded-2xl p-6 bg-slate-50 hover:bg-white transition-all cursor-pointer text-slate-500 group"
+                        >
+                          <Upload size={20} className="text-slate-400 group-hover:text-blue-500 mb-2 transition-colors" />
+                          <span className="text-xs font-bold text-slate-700 group-hover:text-blue-600">
+                            Haga clic aquí para examinar
+                          </span>
+                          <span className="text-[10px] text-slate-400 mt-0.5">
+                            Formato admitido: PDF únicamente
+                          </span>
+                        </div>
+                      )}
+
+                      <input 
+                        type="file"
+                        ref={formFileInputFacturaRef}
+                        accept="application/pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (file.type !== 'application/pdf') {
+                              alert("Por favor sube únicamente archivos en formato PDF.");
+                              return;
+                            }
+                            setPendingFacturaFile(file);
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sección: Asignación */}
+                <div className="space-y-6 pt-6 border-t border-slate-100">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-indigo-600 pl-3">
+                    <User size={16} className="text-indigo-600" />
+                    Asignación de Usuario
+                  </h5>
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <div className="col-span-full">
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del Usuario</label>
+                      <input 
+                        type="text"
+                        placeholder="Ej: Federico Domingo Gomez"
+                        value={formData.usuarioAsignadoNombre || ''}
+                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoNombre: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                      />
+                      
+                      <div className="mt-2.5">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">O seleccionar de la plataforma:</span>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ 
+                              ...formData, 
+                              usuarioAsignadoId: '',
+                              usuarioAsignadoNombre: '',
+                              area: '',
+                              ubicacion: '',
+                              usuarioAsignadoDireccion: '',
+                              usuarioAsignadoPuesto: '',
+                              usuarioAsignadoTipo: 'Interno',
+                              usuarioAsignadoNoEmpleado: '',
+                              fechaInicioAsignacion: '',
+                              fechaFinAsignacion: '',
+                            })}
+                            className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-blue-50 text-blue-600 border border-blue-100 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
+                          >
+                            Nuevo Usuario
+                          </button>
+                          {usuarios.length > 0 && usuarios.slice(0, 5).map(u => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => setFormData({ 
+                                ...formData, 
+                                usuarioAsignadoId: u.id,
+                                usuarioAsignadoNombre: u.nombreCompleto,
+                                area: u.area || '',
+                                ubicacion: u.area || '',
+                                usuarioAsignadoDireccion: u.direccion || 'Oficina Central',
+                                usuarioAsignadoPuesto: u.puesto || u.area || '',
+                                usuarioAsignadoTipo: u.rol === 'Consulta' ? 'Externo' : 'Interno',
+                                usuarioAsignadoNoEmpleado: (u as any).numeroEmpleado || '',
+                                fechaInicioAsignacion: new Date().toISOString().split('T')[0],
+                              })}
+                              className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 border border-transparent hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-100 transition-colors cursor-pointer font-sans"
+                            >
+                              {u.nombreCompleto}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Área</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej: TI / Administrador de Servicios"
+                        value={formData.usuarioAsignadoPuesto || formData.area || ''}
+                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoPuesto: e.target.value, area: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Dirección</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej: Home Office / Piso 20, Presa Falcón"
+                        value={formData.usuarioAsignadoDireccion || formData.ubicacion || ''}
+                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoDireccion: e.target.value, ubicacion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Usuario</label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setFormData({ ...formData, usuarioAsignadoTipo: 'Interno' })}
+                          className={cn(
+                            "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
+                            formData.usuarioAsignadoTipo === 'Interno'
+                              ? "border-blue-600 bg-blue-50 text-blue-700 shadow-sm"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                          )}
+                        >
+                          👤 Interno
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormData({ ...formData, usuarioAsignadoTipo: 'Externo' })}
+                          className={cn(
+                            "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
+                            formData.usuarioAsignadoTipo === 'Externo'
+                              ? "border-amber-600 bg-amber-50 text-amber-700 shadow-sm"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                          )}
+                        >
+                          💼 Externo
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Empleado</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej: EMP-84920"
+                        value={formData.usuarioAsignadoNoEmpleado || ''}
+                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoNoEmpleado: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-mono font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Inicio de Asignación</label>
+                      <input 
+                        type="date" 
+                        value={formData.fechaInicioAsignacion || ''}
+                        onChange={(e) => setFormData({ ...formData, fechaInicioAsignacion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Fin (Opcional)</label>
+                      <input 
+                        type="date" 
+                        value={formData.fechaFinAsignacion || ''}
+                        onChange={(e) => setFormData({ ...formData, fechaFinAsignacion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-6 border-t border-slate-100">
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Observaciones</label>
+                  <textarea 
+                    rows={4}
+                    value={formData.observaciones}
+                    onChange={(e) => setFormData({ ...formData, observaciones: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 md:resize-none"
+                    placeholder="Detalles adicionales sobre el estado o historial del equipo..."
+                  />
+                </div>
+
+                <div className="fixed bottom-0 right-0 w-full max-w-xl bg-white border-t border-slate-100 p-6 flex gap-4">
+                  <button 
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="flex-1 rounded-xl border border-slate-200 py-3 font-bold text-slate-600 hover:bg-slate-50 transition-colors"
+                  >
+                    Cerrar
+                  </button>
+                  <button 
+                    type="submit"
+                    className="flex-[2] rounded-xl bg-blue-600 py-3 font-bold text-white shadow-lg shadow-blue-500/20 hover:bg-blue-700 transition-all"
+                  >
+                    {editingEquipo ? 'Actualizar Registro' : 'Registrar Hardware'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: REGISTRAR PÓLIZA DE SEGURO EN EL HISTORIAL */}
+      <AnimatePresence>
+        {isPolizaModalOpen && viewingEquipo && (
+          <div className="fixed inset-0 z-[180] flex items-center justify-center p-4 font-sans">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm shadow-xl"
+              onClick={() => setIsPolizaModalOpen(false)}
+            />
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative w-full max-w-lg bg-white rounded-3xl p-8 shadow-2xl flex flex-col z-[190]"
+            >
+              {/* Header */}
+              <div className="flex justify-between items-start border-b border-slate-100 pb-5 mb-6">
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-sm shrink-0">
+                    <ShieldAlert size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-900">Registrar Póliza de Seguro</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">{viewingEquipo.marca} {viewingEquipo.modelo} (S/N: {viewingEquipo.numeroSerie})</p>
+                  </div>
+                </div>
+                <button 
+                  type="button"
+                  onClick={() => setIsPolizaModalOpen(false)} 
+                  className="rounded-lg p-1.5 hover:bg-slate-100 text-slate-400 cursor-pointer transition-colors"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              {/* Form */}
+              <form onSubmit={handleAddPolizaHistory} className="space-y-5">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Número de Póliza / Certificado *</label>
+                  <input 
+                    type="text" 
+                    required 
+                    placeholder="Ej: POL-92813-A-FCS"
+                    value={polizaFormData.numeroPoliza}
+                    onChange={(e) => setPolizaFormData({ ...polizaFormData, numeroPoliza: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Aseguradora *</label>
+                  <input 
+                    type="text" 
+                    required 
+                    placeholder="Ej: AXA Seguros / GNP / Qualitas"
+                    value={polizaFormData.aseguradora}
+                    onChange={(e) => setPolizaFormData({ ...polizaFormData, aseguradora: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Vigencia Desde *</label>
+                    <input 
+                      type="date" 
+                      required 
+                      value={polizaFormData.vigenciaPolizaInicio}
+                      onChange={(e) => setPolizaFormData({ ...polizaFormData, vigenciaPolizaInicio: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Vigencia Hasta *</label>
+                    <input 
+                      type="date" 
+                      required 
+                      value={polizaFormData.vigenciaPolizaFin}
+                      onChange={(e) => setPolizaFormData({ ...polizaFormData, vigenciaPolizaFin: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Observaciones o Notas</label>
+                  <textarea 
+                    rows={2}
+                    placeholder="Detalles adicionales sobre coberturas, deducibles o exclusiones..."
+                    value={polizaFormData.observaciones}
+                    onChange={(e) => setPolizaFormData({ ...polizaFormData, observaciones: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none resize-none transition-all text-slate-800"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 py-1">
+                  <input 
+                    type="checkbox"
+                    id="chkEstablecerActiva"
+                    checked={polizaFormData.establecerComoActiva}
+                    onChange={(e) => setPolizaFormData({ ...polizaFormData, establecerComoActiva: e.target.checked })}
+                    className="h-4 w-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer"
+                  />
+                  <label htmlFor="chkEstablecerActiva" className="text-xs text-slate-700 cursor-pointer font-medium select-none">
+                    Establecer como la póliza activa actual del equipo
+                  </label>
+                </div>
+
+                {/* Footer Buttons */}
+                <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                  <button 
+                    type="button"
+                    onClick={() => setIsPolizaModalOpen(false)}
+                    className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={savingPoliza}
+                    className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                  >
+                    {savingPoliza ? 'Guardando...' : 'Registrar Póliza'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: REGISTRAR TICKET / REPORTE DE INCIDENTE */}
+      <AnimatePresence>
+        {isTicketModalOpen && viewingEquipo && (
+          <div className="fixed inset-0 z-[180] flex items-center justify-end font-sans">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              onClick={() => setIsTicketModalOpen(false)}
+            />
+            <motion.div 
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+              className="relative h-full w-full max-w-xl bg-white shadow-2xl overflow-y-auto"
+            >
+              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-8 py-6">
+                <div>
+                  <h3 className="text-xl font-bold text-slate-900">Registrar Reporte de Soporte</h3>
+                  <p className="text-xs text-slate-500 mt-1">{viewingEquipo.marca} {viewingEquipo.modelo} (S/N: {viewingEquipo.numeroSerie})</p>
+                </div>
+                <button 
+                  onClick={() => setIsTicketModalOpen(false)} 
+                  className="rounded-lg p-2 hover:bg-slate-100 text-slate-400 cursor-pointer"
+                >
+                  <X size={24} />
+                </button>
+              </div>
+
+              <form onSubmit={handleTicketSubmit} className="p-8 space-y-6 pb-28">
+                {/* Equipo Asignado Actualmente */}
+                <div className="bg-blue-50/50 border border-blue-100 p-4 rounded-2xl flex items-center justify-between font-sans">
+                  <div>
+                    <span className="block text-[9px] font-bold text-blue-600 uppercase tracking-widest mb-1">
+                      Equipo Asignado Actualmente A:
+                    </span>
+                    <span className="text-sm font-bold text-slate-800">
+                      {viewingEquipo.usuarioAsignadoNombre || 'Disponible en Stock (Sin asignar)'}
+                    </span>
+                    {viewingEquipo.usuarioAsignadoNombre && (
+                      <span className="block text-[11px] text-slate-500 mt-1">
+                        No. Empleado: {(viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A'} • Puesto: {(viewingEquipo as any).usuarioAsignadoPuesto || viewingEquipo.area || 'Sin registrar'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="h-10 w-10 rounded-full bg-blue-100/50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+                    <User size={18} />
+                  </div>
+                </div>
+
+                {/* Folio y Tipo de Reparación */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Ticket / Folio</label>
+                    <input 
+                      type="text"
+                      value={ticketFormData.numeroTicket}
+                      onChange={(e) => setTicketFormData(prev => ({ ...prev, numeroTicket: e.target.value }))}
+                      placeholder="Ej: TK-5829"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-all font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 font-sans">Fecha Exacta</label>
+                    <input 
+                      type="date"
+                      required
+                      value={ticketFormData.fechaTicket}
+                      onChange={(e) => setTicketFormData(prev => ({ ...prev, fechaTicket: e.target.value }))}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Reparación / Canal</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { value: 'Reparación Interna', label: '🛠️ Personal Interno' },
+                      { value: 'Reparación Externa', label: '🏢 Personal Externo' },
+                      { value: 'Garantía', label: '🛡️ En Garantía' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setTicketFormData(prev => ({ ...prev, tipoReparacion: opt.value }))}
+                        className={cn(
+                          "py-3 px-2 text-xs font-bold rounded-xl border text-center transition-all cursor-pointer",
+                          ticketFormData.tipoReparacion === opt.value
+                            ? "border-blue-600 bg-blue-50 text-blue-700 shadow-sm"
+                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Estado del Ticket</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { value: 'Resuelto', label: '✅ Resuelto / Concluido' },
+                      { value: 'Pendiente', label: '⏳ Pendiente / Abierto' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setTicketFormData(prev => ({ ...prev, estado: opt.value }))}
+                        className={cn(
+                          "py-3 px-2 text-xs font-bold rounded-xl border text-center transition-all cursor-pointer",
+                          ticketFormData.estado === opt.value
+                            ? (opt.value === 'Resuelto' 
+                                ? "border-emerald-600 bg-emerald-50 text-emerald-700 shadow-sm" 
+                                : "border-amber-600 bg-amber-50 text-amber-700 shadow-sm")
+                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Personal que lo realizó (Datos de contacto / Nombre)</label>
+                  <input 
+                    type="text"
+                    required
+                    value={ticketFormData.personalSoporte}
+                    onChange={(e) => setTicketFormData(prev => ({ ...prev, personalSoporte: e.target.value }))}
+                    placeholder="Ej: Ing. Carlos Slim Domit / Soporte Técnico TI"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-colors animate-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Detalle de lo que pasó con el equipo</label>
+                  <textarea 
+                    rows={4}
+                    required
+                    value={ticketFormData.detalle}
+                    onChange={(e) => setTicketFormData(prev => ({ ...prev, detalle: e.target.value }))}
+                    placeholder="Describe a detalle el problema del equipo, el diagnóstico y qué acciones se llevaron a cabo para repararlo..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-all md:resize-none"
+                  />
+                </div>
+
+                {/* ADJUNTAR EVIDENCIA */}
+                <div className="p-5 border border-slate-100 rounded-2xl bg-slate-50 space-y-4">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                      <Paperclip size={14} className="text-blue-500" />
+                      Evidencia del Incidente (Fotografía o PDF)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mb-3">Sube una foto o documento PDF de la falla reportada o estado físico del equipo.</p>
+                  </div>
+                  
+                  <div className="flex gap-4 items-center">
+                    <button
+                      type="button"
+                      onClick={() => fileInputEvidenceRef.current?.click()}
+                      disabled={ticketUploadingFile}
+                      className="flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {ticketUploadingFile ? (
+                        <>
+                          <Loader2 size={14} className="animate-spin text-blue-600" />
+                          Subiendo archivo...
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={14} className="text-slate-500" />
+                          {ticketFormData.evidenciaUrl ? 'Cambiar Evidencia' : 'Subir Imagen / PDF'}
+                        </>
+                      )}
+                    </button>
+                    <input 
+                      type="file"
+                      ref={fileInputEvidenceRef}
+                      onChange={(e) => handleTicketFileUpload(e, 'evidencia')}
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                    />
+
+                    {ticketFormData.evidenciaNombre && (
+                      <div className="text-xs text-slate-600 flex items-center gap-1 bg-white border border-slate-100 px-3 py-1.5 rounded-xl max-w-xs truncate">
+                        <span className="text-[10px] text-emerald-600 font-bold uppercase py-0.5 px-1 bg-emerald-50 rounded">Listo</span>
+                        <span className="truncate">{ticketFormData.evidenciaNombre}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* ADJUNTAR INFORME TÉCNICO EXTERNO */}
+                {ticketFormData.tipoReparacion === 'Reparación Externa' && (
+                  <div className="p-5 border border-violet-100 rounded-2xl bg-violet-50/50 space-y-4 transition-all">
+                    <div>
+                      <h4 className="text-xs font-bold text-violet-800 uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                        <FileText size={14} className="text-violet-500" />
+                        Informe Técnico de Reparación Externa (PDF)
+                      </h4>
+                      <p className="text-[11px] text-slate-500 mb-3 font-sans">Requerido: Adjunta el reporte formal en PDF entregado por el taller o personal externo.</p>
+                    </div>
+
+                    <div className="flex gap-4 items-center">
+                      <button
+                        type="button"
+                        onClick={() => fileInputReportRef.current?.click()}
+                        disabled={ticketUploadingReport}
+                        className="flex items-center gap-2 rounded-xl bg-white border border-violet-200 px-4 py-2.5 text-xs font-bold text-violet-700 hover:bg-violet-100/50 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {ticketUploadingReport ? (
+                          <>
+                            <Loader2 size={14} className="animate-spin text-violet-600" />
+                            Subiendo informe...
+                          </>
+                        ) : (
+                          <>
+                            <Upload size={14} className="text-violet-500" />
+                            {ticketFormData.informeUrl ? 'Cambiar Informe' : 'Subir Informe PDF'}
+                          </>
+                        )}
+                      </button>
+                      <input 
+                        type="file"
+                        ref={fileInputReportRef}
+                        onChange={(e) => handleTicketFileUpload(e, 'informe')}
+                        accept="application/pdf"
+                        className="hidden"
+                      />
+
+                      {ticketFormData.informeNombre && (
+                        <div className="text-xs text-slate-600 flex items-center gap-1 bg-white border border-violet-100 px-3 py-1.5 rounded-xl max-w-xs truncate">
+                          <span className="text-[10px] text-violet-600 font-bold uppercase py-0.5 px-1 bg-violet-50 rounded">Cargado</span>
+                          <span className="truncate">{ticketFormData.informeNombre}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* FOOTER ACCIONES */}
+                <div className="fixed bottom-0 right-0 w-full max-w-xl bg-white border-t border-slate-100 p-6 flex gap-4">
+                  <button 
+                    type="button"
+                    onClick={() => setIsTicketModalOpen(false)}
+                    className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={ticketUploadingFile || ticketUploadingReport}
+                    className="flex-[2] rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-lg hover:opacity-90 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    Guardar Reporte
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: VER DETALLE DEL TICKET SELECCIONADO */}
+      <AnimatePresence>
+        {viewingTicket && (
+          <div className="fixed inset-0 z-[180] flex items-center justify-center p-4 font-sans">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              onClick={() => setViewingTicket(null)}
+            />
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative w-full max-w-2xl bg-white rounded-[32px] p-8 shadow-2xl overflow-y-auto max-h-[90vh]"
+            >
+              <div className="flex justify-between items-start mb-6">
+                <div className="flex items-center gap-3">
+                  <div className={cn(
+                    "h-12 w-12 rounded-2xl flex items-center justify-center font-bold",
+                    viewingTicket.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-600' :
+                    viewingTicket.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-600' :
+                    'bg-emerald-50 text-emerald-600'
+                  )}>
+                    <Ticket size={24} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-xl font-bold text-slate-900">Ticket #{viewingTicket.folio}</h3>
+                      <span className={cn(
+                        "px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase",
+                        viewingTicket.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-700' :
+                        viewingTicket.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-700' :
+                        'bg-emerald-50 text-emerald-700'
+                      )}>
+                        {viewingTicket.tipo}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">Registrado el {viewingTicket.fechaTicket || formatDate(viewingTicket.creadoEn?.toDate?.() || viewingTicket.creadoEn)}</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setViewingTicket(null)} 
+                  className="rounded-xl p-2 hover:bg-slate-100 text-slate-400 cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              {/* Contenido */}
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-2xl text-xs font-sans">
+                  <div>
+                    <span className="block text-slate-400 font-bold mb-1 uppercase tracking-wider text-[9px]">Personal Técnico</span>
+                    <span className="text-slate-800 font-extrabold text-[13px] block truncate">{viewingTicket.personalSoporte || 'S/N'}</span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-400 font-bold mb-1 uppercase tracking-wider text-[9px]">Registrado Por</span>
+                    <span className="text-slate-700 font-extrabold text-[13px] block truncate">{viewingTicket.creadoPorNombre || 'TI Support'}</span>
+                  </div>
+                  <div>
+                    <span className="block text-blue-600 font-bold mb-1 uppercase tracking-wider text-[9px]">Equipo Asignado A</span>
+                    <span className="text-slate-800 font-extrabold text-[13px] block truncate">{viewingTicket.usuarioAsignadoNombre || 'Sin asignar / En Stock'}</span>
+                    {viewingTicket.usuarioAsignadoNoEmpleado && (
+                      <span className="text-[10px] text-slate-500 font-mono block mt-0.5">No. Empleado: {viewingTicket.usuarioAsignadoNoEmpleado}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">Detalles del Reporte</h4>
+                  <div className="bg-white border border-slate-100 p-5 rounded-2xl text-slate-700 text-sm leading-relaxed whitespace-pre-line font-medium shadow-inner">
+                    {viewingTicket.descripcion}
+                  </div>
+                </div>
+
+                {/* Sección de adjuntos */}
+                {(viewingTicket.evidenciaUrl || viewingTicket.informeUrl) && (
+                  <div>
+                    <h4 className="mb-3 block text-[10px] font-bold uppercase tracking-widest text-slate-400 font-sans">Archivos y Evidencias Adjuntas</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Evidencia */}
+                      {viewingTicket.evidenciaUrl && (
+                        <div className="border border-slate-100 bg-slate-50/50 p-4 rounded-2xl flex flex-col justify-between">
+                          <div className="flex items-start gap-2.5 mb-3">
+                            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                              <Paperclip size={18} />
+                            </div>
+                            <div className="truncate max-w-[200px]">
+                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none">Tipo: Evidencia</span>
+                              <span className="text-xs font-bold text-slate-700 block truncate mt-1">{viewingTicket.evidenciaNombre || 'Archivo Adjunto'}</span>
+                            </div>
+                          </div>
+
+                          {/* Render preview if it is an image */}
+                          {viewingTicket.evidenciaNombre?.match(/\.(jpeg|jpg|png|gif)$/i) ? (
+                            <div className="mb-4 rounded-xl overflow-hidden border border-slate-200/50 max-h-36 bg-white flex items-center justify-center">
+                              <img 
+                                src={viewingTicket.evidenciaUrl} 
+                                alt="Evidencia" 
+                                className="object-cover max-h-36 w-full"
+                                referrerPolicy="no-referrer"
+                              />
+                            </div>
+                          ) : null}
+
+                          <a 
+                            href={viewingTicket.evidenciaUrl} 
+                            target="_blank" 
+                            rel="noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 w-full bg-slate-900 text-white rounded-xl py-2 px-3 text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer"
+                          >
+                            <ExternalLink size={12} />
+                            Ver Evidencia
+                          </a>
+                        </div>
+                      )}
+
+                      {/* Informe Externo */}
+                      {viewingTicket.informeUrl && (
+                        <div className="border border-violet-100 bg-violet-50/30 p-4 rounded-2xl flex flex-col justify-between">
+                          <div className="flex items-start gap-2.5 mb-3">
+                            <div className="p-2 bg-violet-50 text-violet-600 rounded-xl">
+                              <FileText size={18} />
+                            </div>
+                            <div className="truncate max-w-[200px]">
+                              <span className="block text-[10px] font-bold text-violet-400 uppercase tracking-widest leading-none">Tipo: Informe Externo</span>
+                              <span className="text-xs font-bold text-violet-700 block truncate mt-1">{viewingTicket.informeNombre || 'Reporte Técnico.pdf'}</span>
+                            </div>
+                          </div>
+
+                          <div className="mb-4 p-3 bg-white border border-violet-100 rounded-xl flex items-center justify-center text-center text-[10px] font-bold text-violet-500 uppercase tracking-widest gap-2">
+                            <FileSpreadsheet size={16} />
+                            Documento PDF Cargado
+                          </div>
+
+                          <a 
+                            href={viewingTicket.informeUrl} 
+                            target="_blank" 
+                            rel="noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 w-full bg-violet-600 text-white rounded-xl py-2 px-3 text-xs font-bold hover:bg-violet-700 transition-colors cursor-pointer"
+                          >
+                            <ExternalLink size={12} />
+                            Ver Informe Técnico
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-8 pt-6 border-t border-slate-100 flex justify-end">
+                <button 
+                  onClick={() => setViewingTicket(null)}
+                  className="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs font-sans transition-colors cursor-pointer"
+                >
+                  Cerrar Detalles
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: EDITAR REGISTRO DE HISTORIAL */}
+      <AnimatePresence>
+        {isHistoryModalOpen && selectedHistoryItem && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-end font-sans">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsHistoryModalOpen(false)}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+            />
+
+            <motion.div 
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+              className="relative h-full w-full max-w-xl bg-white shadow-2xl flex flex-col z-10"
+            >
+              <div className="p-8 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 font-sans">Editar Registro de Asignación</h3>
+                  <p className="text-xs text-slate-500 font-sans mt-1">Modifica los detalles correspondientes al historial del equipo.</p>
+                </div>
+                <button 
+                  onClick={() => setIsHistoryModalOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveHistoryEdit} className="flex-1 overflow-y-auto p-8 space-y-6">
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del Usuario</label>
+                  <input 
+                    type="text"
+                    required
+                    value={historyFormData.usuarioAsignado}
+                    onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignado: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                    placeholder="Nombre Completo"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Usuario</label>
+                    <select
+                      value={historyFormData.usuarioAsignadoTipo}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoTipo: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
+                    >
+                      <option value="Interno">Interno</option>
+                      <option value="Externo">Externo</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Empleado</label>
+                    <input 
+                      type="text"
+                      value={historyFormData.usuarioAsignadoNoEmpleado}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoNoEmpleado: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-mono font-bold"
+                      placeholder="Ej: 100172"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Área</label>
+                  <input 
+                    type="text"
+                    value={historyFormData.usuarioAsignadoPuesto}
+                    onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoPuesto: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
+                    placeholder="Ej: Soporte TI"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Dirección</label>
+                  <input 
+                    type="text"
+                    value={historyFormData.usuarioAsignadoDireccion}
+                    onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoDireccion: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
+                    placeholder="Ej: Lago Zurich 245"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 col-span-full">
+                  <div>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Inicio de Asignación</label>
+                    <input 
+                      type="date"
+                      value={historyFormData.fechaInicioAsignacion}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, fechaInicioAsignacion: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Fin (Opcional)</label>
+                    <input 
+                      type="date"
+                      value={historyFormData.fechaFinAsignacion}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, fechaFinAsignacion: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Descripción / Detalles</label>
+                  <textarea 
+                    rows={3}
+                    value={historyFormData.descripcion}
+                    onChange={(e) => setHistoryFormData({ ...historyFormData, descripcion: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans md:resize-none"
+                    placeholder="Escribe la descripción de este registro en la bitácora."
+                  />
+                </div>
+
+                <div className="pt-6 flex gap-4">
+                  <button 
+                    type="button"
+                    onClick={() => setIsHistoryModalOpen(false)}
+                    className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit"
+                    className="flex-[2] rounded-xl bg-blue-600 py-3 font-bold text-white shadow-lg shadow-blue-500/20 hover:bg-blue-700 transition-all cursor-pointer"
+                  >
+                    Guardar Cambios
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: INTERPRETACIÓN Y REPORTE IA */}
+      <AnimatePresence>
+        {isAiModalOpen && viewingEquipo && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 md:p-6 font-sans">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+              onClick={() => setIsAiModalOpen(false)}
+            />
+
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 20 }}
+              className="relative w-full max-w-4xl max-h-[90vh] bg-white rounded-[32px] shadow-2xl overflow-hidden flex flex-col z-10"
+            >
+              {/* Header */}
+              <div className="bg-slate-900 px-8 py-5 flex items-center justify-between border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="bg-indigo-500/20 p-2 rounded-xl border border-indigo-500/30">
+                    <Sparkles className="text-indigo-400 animate-pulse" size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-white font-sans leading-none">Interpretación IA de Equipo</h3>
+                    <p className="text-[11px] text-slate-400 mt-1 font-mono">
+                      {viewingEquipo.marca} {viewingEquipo.modelo} • S/N: {viewingEquipo.numeroSerie || viewingEquipo.serviceTag}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {isAdmin && aiReportInterpretation && !aiReportLoading && (
+                    <button
+                      onClick={downloadReportPDF}
+                      disabled={pdfDownloading}
+                      className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 active:bg-indigo-800 disabled:bg-indigo-700/50 transition-colors shadow-lg shadow-indigo-600/20 cursor-pointer"
+                    >
+                      {pdfDownloading ? (
+                        <>
+                          <Loader2 className="animate-spin" size={14} />
+                          <span>Generando PDF...</span>
+                        </>
+                      ) : (
+                        <>
+                          <FileText size={14} />
+                          <span>Descargar PDF</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button 
+                    onClick={() => setIsAiModalOpen(false)}
+                    className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Main Container */}
+              <div className="flex-1 overflow-y-auto bg-slate-50 p-6 md:p-8">
+                {aiReportLoading ? (
+                  <div className="flex flex-col items-center justify-center py-20 text-center">
+                    <div className="relative mb-6">
+                      <div className="absolute inset-0 bg-indigo-100 rounded-full blur-xl animate-ping opacity-60 w-16 h-16" />
+                      <div className="relative bg-indigo-50 border border-indigo-100 p-5 rounded-full flex items-center justify-center shadow-inner">
+                        <Sparkles className="text-indigo-600 animate-spin" size={32} />
+                      </div>
+                    </div>
+                    <h4 className="text-lg font-bold text-slate-800 font-sans mb-1.5 animate-pulse">Consultando con la Inteligencia Artificial</h4>
+                    <p className="text-xs text-slate-500 max-w-md leading-relaxed font-sans">
+                      Gemini está evaluando las especificaciones del hardware, el historial de asignaciones, fallas reportadas y la vigencia de garantías del activo tecnológico para formular un dictamen profesional...
+                    </p>
+                    <div className="w-56 bg-slate-200 h-1.5 rounded-full mt-6 overflow-hidden">
+                      <div className="bg-indigo-600 h-full rounded-full animate-[shimmer_1.5s_infinite] w-2/3" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="max-w-3xl mx-auto">
+                    {/* Contenedor del Reporte a Capturar */}
+                    <div 
+                      id="ai-report-pdf-capture" 
+                      className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 md:p-12 items-stretch"
+                    >
+                      {/* Cabecera del Documento PDF */}
+                      <div className="border-b-2 border-slate-900 pb-6 mb-8 flex justify-between items-start">
+                        <div>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 leading-none block mb-1">
+                            Fundación Carlos Slim
+                          </span>
+                          <h1 className="text-xl font-black text-slate-950 font-sans tracking-tight leading-none">
+                            Oficina de Infraestructura TI
+                          </h1>
+                          <p className="text-[10px] text-slate-400 font-mono mt-1">
+                            SOPORTE TÉCNICO & CONTROL DE ACTIVOS
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <span className="inline-block bg-slate-900 text-white rounded-lg px-3 py-1 text-[10px] font-bold font-mono">
+                            REPORTE DE ACTIVO IA
+                          </span>
+                          <p className="text-[10px] text-slate-500 font-sans mt-1.5">
+                            Fecha: {new Date().toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' })}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Info resumida sobre el activo para el PDF */}
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-slate-50/75 border border-slate-100 p-4 rounded-xl mb-6">
+                        <div>
+                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">Activo</span>
+                          <span className="text-xs font-extrabold text-slate-800 truncate block">{viewingEquipo.marca} {viewingEquipo.modelo}</span>
+                        </div>
+                        <div>
+                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">No. de Serie / Service Tag</span>
+                          <span className="text-xs font-bold text-slate-600 font-mono truncate block">{viewingEquipo.numeroSerie || viewingEquipo.serviceTag || 'S/N'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">Asignado Actual</span>
+                          <span className="text-xs font-extrabold text-slate-800 truncate block">{viewingEquipo.usuarioAsignadoNombre || 'Disponible en Stock'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">Antigüedad</span>
+                          <span className="text-xs font-bold text-slate-600 truncate block">{getAgeString(viewingEquipo) || 'No registrada'}</span>
+                        </div>
+                      </div>
+
+                      {/* Cuerpo del Reporte Modelado por IA */}
+                      <div className="prose prose-slate max-w-none text-slate-800 leading-relaxed text-sm">
+                        <Markdown
+                          components={{
+                            h1: ({ ...props }) => (
+                              <h1 className="text-sm font-bold text-indigo-950 mt-6 mb-3 border-b border-indigo-100 pb-1.5 flex items-center gap-2 font-sans uppercase tracking-wide" {...props} />
+                            ),
+                            h2: ({ ...props }) => (
+                              <h2 className="text-xs font-bold text-indigo-900 mt-5 mb-2.5 flex items-center gap-1.5 font-sans" {...props} />
+                            ),
+                            h3: ({ ...props }) => (
+                              <h3 className="text-xs font-bold text-slate-800 mt-4 mb-2 font-sans" {...props} />
+                            ),
+                            p: ({ ...props }) => (
+                              <p className="text-xs text-slate-705 leading-relaxed mb-3 font-sans" {...props} />
+                            ),
+                            ul: ({ ...props }) => (
+                              <ul className="list-disc pl-5 my-2.5 text-xs text-slate-755 space-y-1.5 font-sans" {...props} />
+                            ),
+                            ol: ({ ...props }) => (
+                              <ol className="list-decimal pl-5 my-2.5 text-xs text-slate-755 space-y-1.5 font-sans" {...props} />
+                            ),
+                            li: ({ ...props }) => (
+                              <li className="text-xs font-sans mb-1" {...props} />
+                            ),
+                            strong: ({ ...props }) => (
+                              <strong className="font-extrabold text-slate-950 font-sans" {...props} />
+                            ),
+                            blockquote: ({ ...props }) => (
+                              <blockquote className="border-l-4 border-indigo-500 bg-indigo-50/40 p-3 rounded-r-xl my-3 text-xs text-slate-700 italic font-medium font-sans" {...props} />
+                            ),
+                            table: ({ ...props }) => (
+                              <div className="overflow-x-auto my-3 rounded-xl border border-slate-200">
+                                <table className="w-full text-left border-collapse text-[11px] text-slate-600" {...props} />
+                              </div>
+                            ),
+                            thead: ({ ...props }) => (
+                              <thead className="bg-slate-50 text-slate-800 font-bold uppercase tracking-widest text-[8px] border-b border-slate-200 font-sans" {...props} />
+                            ),
+                            tbody: ({ ...props }) => (
+                              <tbody className="divide-y divide-slate-100" {...props} />
+                            ),
+                            tr: ({ ...props }) => (
+                              <tr className="hover:bg-slate-50/35 transition-colors" {...props} />
+                            ),
+                            th: ({ ...props }) => (
+                              <th className="px-2 py-2 font-bold font-sans" {...props} />
+                            ),
+                            td: ({ ...props }) => (
+                              <td className="px-2 py-2 font-sans" {...props} />
+                            ),
+                          }}
+                        >
+                          {aiReportInterpretation}
+                        </Markdown>
+                      </div>
+
+                      {/* Pie de Firma del Reporte */}
+                      <div className="mt-12 pt-8 border-t border-slate-200 flex justify-between items-center text-[10px] text-slate-400 font-sans">
+                        <div>
+                          Reporte generado por Inteligencia Artificial y validado por los sistemas de auditoría interna.
+                        </div>
+                        <div className="font-mono text-right">
+                          ID-ACTIVO: {viewingEquipo.id}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

@@ -1,0 +1,720 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { updateDoc, doc, serverTimestamp, setDoc, collection, addDoc, query, orderBy, onSnapshot } from 'firebase/firestore';
+import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, auth, storage } from '../lib/firebase';
+import { useAuth } from '../context/AuthContext';
+import { cn, isLightColor } from '../lib/utils';
+import { 
+  User, 
+  Mail, 
+  Phone, 
+  Briefcase, 
+  Shield, 
+  Save, 
+  Lock,
+  Camera,
+  CheckCircle,
+  AlertCircle,
+  UserPlus,
+  Send,
+  Edit2,
+  Settings,
+  Eye
+} from 'lucide-react';
+import { motion } from 'motion/react';
+
+const getCleanGoogleDriveLink = (url: string): string => {
+  if (!url) return '';
+  // Check for Google Drive file link
+  const matchFileD = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (matchFileD && matchFileD[1]) {
+    return `https://lh3.googleusercontent.com/d/${matchFileD[1]}`;
+  }
+  const matchIdParam = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (matchIdParam && matchIdParam[1]) {
+    return `https://lh3.googleusercontent.com/d/${matchIdParam[1]}`;
+  }
+  return url;
+};
+
+const compressAndEncodeToBase64 = (file: File, maxWidth = 256, maxHeight = 256): Promise<string> => {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = (event) => {
+      const img = new Image();
+      img.src = event.target?.result as string;
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
+        } else {
+          if (height > maxHeight) {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          resolve(dataUrl);
+        } else {
+          resolve(event.target?.result as string);
+        }
+      };
+      img.onerror = () => {
+        resolve(event.target?.result as string);
+      };
+    };
+    reader.onerror = () => resolve('');
+  });
+};
+
+export default function Perfil() {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const { userData, user, appConfig } = useAuth();
+  
+  const [activeTab, setActiveTab] = useState<'perfil' | 'seguridad' | 'configuracion' | 'invitaciones'>('perfil');
+  const [isEditing, setIsEditing] = useState(false);
+  const [usuariosList, setUsuariosList] = useState<any[]>([]);
+  const [loadingUsuarios, setLoadingUsuarios] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [success, setSuccess] = useState('');
+  const [error, setError] = useState('');
+
+  const [logoUrlInput, setLogoUrlInput] = useState('');
+
+  // Estados de Invitación de Usuarios
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'Administrador' | 'Consulta'>('Consulta');
+  const [inviting, setInviting] = useState(false);
+  const [inviteSuccess, setInviteSuccess] = useState('');
+  const [inviteError, setInviteError] = useState('');
+
+  const [formData, setFormData] = useState({
+    nombreCompleto: '',
+    telefono: '',
+    area: '',
+    puesto: '',
+    fotoPerfil: ''
+  });
+
+  useEffect(() => {
+    if (appConfig?.logoApp) {
+      setLogoUrlInput(appConfig.logoApp);
+    }
+  }, [appConfig]);
+
+  useEffect(() => {
+    if (userData) {
+      setFormData({
+        nombreCompleto: userData.nombreCompleto || '',
+        telefono: userData.telefono || '',
+        area: userData.area || '',
+        puesto: userData.puesto || '',
+        fotoPerfil: userData.fotoPerfil || ''
+      });
+    }
+  }, [userData]);
+
+  useEffect(() => {
+    if (userData?.rol === 'Administrador' && activeTab === 'invitaciones') {
+      setLoadingUsuarios(true);
+      const q = query(collection(db, 'usuarios'), orderBy('fechaCreacion', 'desc'));
+      const unsubscribe = onSnapshot(q, (snapshot) => {
+        const users = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        setUsuariosList(users);
+        setLoadingUsuarios(false);
+      }, (err) => {
+        console.error("Error fetching users list in Profile:", err);
+        setLoadingUsuarios(false);
+      });
+      return () => unsubscribe();
+    }
+  }, [userData, activeTab]);
+
+  const handleSaveLogoUrl = async () => {
+    if (!user) return;
+    setLoading(true);
+    setSuccess('');
+    setError('');
+    try {
+      const cleanedUrl = getCleanGoogleDriveLink(logoUrlInput);
+      await setDoc(doc(db, 'configuracion', 'general'), {
+        logoApp: cleanedUrl,
+        actualizadoPor: user.uid,
+        actualizadoEn: serverTimestamp()
+      }, { merge: true });
+      setSuccess('Enlace del logo de la aplicación actualizado correctamente.');
+    } catch (err: any) {
+      console.error(err);
+      setError('Error al actualizar el enlace del logo.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendInvitation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !inviteEmail) return;
+    setInviting(true);
+    setInviteSuccess('');
+    setInviteError('');
+
+    try {
+      // 1. Create a user record in Firestore 'usuarios' collection
+      const usersColRef = collection(db, 'usuarios');
+      await addDoc(usersColRef, {
+        nombreCompleto: 'Usuario Invitado',
+        correo: inviteEmail.toLowerCase().trim(),
+        rol: inviteRole,
+        estado: 'activo', // user is set to active so they can access when they login
+        fechaCreacion: serverTimestamp(),
+        ultimoAcceso: serverTimestamp(),
+        puesto: inviteRole === 'Administrador' ? 'Administrador de Sistema' : 'Consulta de Inventario',
+        area: 'Tecnología de la Información',
+        telefono: '',
+        fotoPerfil: ''
+      });
+
+      // 2. Call backend api to send invitation email
+      const origin = window.location.origin;
+      const response = await fetch('/api/invite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email: inviteEmail.toLowerCase().trim(),
+          role: inviteRole,
+          appUrl: origin
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error('Error al despachar el correo de invitación a través de la API.');
+      }
+
+      setInviteSuccess(`¡Invitación enviada con éxito a ${inviteEmail}! Se ha registrado en la plataforma con el rol de ${inviteRole === 'Administrador' ? 'Administrador' : 'Consulta (Lectura)'}.`);
+      setInviteEmail('');
+      setInviteRole('Consulta');
+    } catch (err: any) {
+      console.error(err);
+      setInviteError('Fallo al procesar la invitación: ' + (err.message || 'Error desconocido'));
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'profile' | 'logo') => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+
+    setUploading(true);
+    setError('');
+    
+    try {
+      // 1. Always prepare fallback base64 (strongly compressed to keep document small)
+      const maxDim = type === 'profile' ? 256 : 512;
+      const base64Data = await compressAndEncodeToBase64(file, maxDim, maxDim);
+      let finalUrl = base64Data;
+
+      // 2. Try the Storage upload
+      try {
+        const path = type === 'profile' 
+          ? `perfiles/${user.uid}/${Date.now()}_${file.name}`
+          : `assets/logo_${Date.now()}_${file.name}`;
+        
+        const storageRef = ref(storage, path);
+        await uploadBytes(storageRef, file);
+        const url = await getDownloadURL(storageRef);
+        finalUrl = url;
+      } catch (storageErr) {
+        console.warn("Storage upload failed (falling back to robust local compressed Base64 representation):", storageErr);
+        // We catch here silently or log it, but continue using base64Data which is 100% reliable
+      }
+
+      if (type === 'profile') {
+        setFormData(prev => ({ ...prev, fotoPerfil: finalUrl }));
+        await updateDoc(doc(db, 'usuarios', user.uid), {
+          fotoPerfil: finalUrl,
+          actualizadoEn: serverTimestamp()
+        });
+        setSuccess('Foto de perfil actualizada correctamente.');
+      } else {
+        // App settings
+        await setDoc(doc(db, 'configuracion', 'general'), {
+          logoApp: finalUrl,
+          actualizadoPor: user.uid,
+          actualizadoEn: serverTimestamp()
+        }, { merge: true });
+        setSuccess('Logo de la aplicación actualizado.');
+        setTimeout(() => window.location.reload(), 1500);
+      }
+    } catch (err: any) {
+      console.error(err);
+      setError('Error al subir la imagen: ' + (err.message || 'Error desconocido'));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const [passwords, setPasswords] = useState({
+    current: '',
+    new: '',
+    confirm: ''
+  });
+
+  const handleUpdateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setLoading(true);
+    setSuccess('');
+    setError('');
+    
+    try {
+      await updateDoc(doc(db, 'usuarios', user.uid), {
+        ...formData,
+        actualizadoEn: serverTimestamp()
+      });
+      setSuccess('Perfil actualizado correctamente.');
+    } catch (err) {
+      console.error(err);
+      setError('Error al actualizar el perfil.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !user.email) return;
+    
+    if (passwords.new !== passwords.confirm) {
+      setError('Las contraseñas no coinciden.');
+      return;
+    }
+
+    setLoading(true);
+    setSuccess('');
+    setError('');
+
+    try {
+      const credential = EmailAuthProvider.credential(user.email, passwords.current);
+      await reauthenticateWithCredential(user, credential);
+      await updatePassword(user, passwords.new);
+      setSuccess('Contraseña cambiada con éxito.');
+      setPasswords({ current: '', new: '', confirm: '' });
+    } catch (err) {
+      console.error(err);
+      setError('Error al cambiar la contraseña. Verifica tu contraseña actual.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const TABS = [
+    { id: 'perfil' as const, label: 'Mi Perfil', icon: User },
+    { id: 'seguridad' as const, label: 'Seguridad', icon: Lock },
+    ...(userData?.rol === 'Administrador' ? [
+      { id: 'configuracion' as const, label: 'Configuración', icon: Settings },
+      { id: 'invitaciones' as const, label: 'Invitaciones', icon: UserPlus }
+    ] : [])
+  ];
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-8 animate-fade-in">
+      {/* Title block with edit toggle */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
+        <div>
+          <h2 className="text-2xl font-extrabold text-slate-850 dark:text-white tracking-tight">Mi Perfil</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Configura tus datos personales, contraseña y preferencias del sistema.</p>
+        </div>
+        {activeTab === 'perfil' && !isEditing && (
+          <button
+            onClick={() => setIsEditing(true)}
+            className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 font-bold text-white transition shadow-sm text-sm"
+          >
+            <Edit2 size={15} />
+            Editar Información
+          </button>
+        )}
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-3">
+        {/* Left column - Persistent card summary */}
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-6 shadow-sm text-center relative overflow-hidden">
+            <div className="absolute top-0 left-0 right-0 h-20 bg-gradient-to-r from-blue-50/50 to-indigo-50/30 dark:from-slate-800/20 dark:to-slate-800/10" />
+            
+            <div className="relative z-10 pt-4">
+              <div className="relative mx-auto mb-4 h-24 w-24 group">
+                <div className="h-full w-full overflow-hidden rounded-full border-4 border-white dark:border-slate-900 bg-slate-100 dark:bg-slate-800 shadow-md">
+                   {formData.fotoPerfil ? (
+                      <img src={formData.fotoPerfil} alt={formData.nombreCompleto} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                   ) : (
+                      <div className="flex h-full w-full items-center justify-center text-3xl font-black text-slate-350 dark:text-slate-700 bg-slate-150 dark:bg-slate-800 uppercase">
+                        {(formData.nombreCompleto || 'U').charAt(0)}
+                      </div>
+                   )}
+                </div>
+                <button 
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading}
+                  className="absolute bottom-0 right-0 rounded-full bg-blue-600 hover:bg-blue-700 p-2 text-white shadow transition"
+                  title="Cambiar foto de perfil"
+                >
+                  {uploading ? <div className="h-3 w-3 animate-spin rounded-full border border-white border-t-transparent" /> : <Camera size={12} />}
+                </button>
+                <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, 'profile')} />
+              </div>
+              
+              <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100 leading-snug truncate">{formData.nombreCompleto || userData?.nombreCompleto}</h3>
+              <div className="mt-2 inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-950/40 px-2.5 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider border border-blue-100 dark:border-blue-900/20">
+                {userData?.rol}
+              </div>
+
+              <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800/80 space-y-3.5 text-left text-sm text-slate-600 dark:text-slate-400">
+                 <div className="flex items-center gap-3">
+                    <Mail size={14} className="text-slate-400 shrink-0" />
+                    <span className="truncate" title={userData?.correo}>{userData?.correo}</span>
+                 </div>
+                 <div className="flex items-center gap-3">
+                    <Phone size={14} className="text-slate-400 shrink-0" />
+                    <span>{formData.telefono || 'Sin teléfono registrado'}</span>
+                 </div>
+                 <div className="flex items-center gap-3">
+                    <Briefcase size={14} className="text-slate-400 shrink-0" />
+                    <span className="truncate">{formData.puesto || 'Cargo no asignado'} • {formData.area || 'TI'}</span>
+                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Account Status Card */}
+          <div className="rounded-xl border border-blue-100/60 dark:border-blue-900/30 bg-gradient-to-br from-blue-50/50 to-blue-100/30 dark:from-blue-950/10 dark:to-blue-900/5 p-5 shadow-sm text-xs">
+            <div className="flex items-center gap-2 mb-2 font-bold text-slate-800 dark:text-slate-100">
+              <Shield size={16} className="text-blue-600 dark:text-blue-400" />
+              <span>Estado de Cuenta</span>
+            </div>
+            <p className="text-slate-600 dark:text-slate-400 mb-2 leading-relaxed">
+              Tu cuenta está activa con permisos de <span className="font-bold text-blue-600">{userData?.rol}</span>.
+            </p>
+            <span className="text-[10px] font-bold text-slate-450 uppercase block">
+              Desde: {userData?.fechaCreacion ? (userData.fechaCreacion.toDate ? userData.fechaCreacion.toDate().toLocaleDateString() : 'Recientemente') : 'Recientemente'}
+            </span>
+          </div>
+        </div>
+
+        {/* Right column - Panel with dynamic tabs */}
+        <div className="lg:col-span-2 space-y-6">
+          {success && (
+            <div className="flex items-center gap-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/20 p-3.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 shadow-sm animate-fade-in">
+               <CheckCircle size={16} className="shrink-0" />
+               <span>{success}</span>
+            </div>
+          )}
+          
+          {error && (
+            <div className="flex items-center gap-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/20 p-3.5 text-xs font-bold text-rose-600 dark:text-rose-400 shadow-sm animate-fade-in">
+               <AlertCircle size={16} className="shrink-0" />
+               <span>{error}</span>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-slate-100 dark:border-slate-850 bg-white dark:bg-slate-900 p-6 shadow-sm">
+            {/* Horizontal Sub-Tabs List */}
+            <div className="flex border-b border-slate-100 dark:border-slate-800/80 mb-6 overflow-x-auto scrollbar-none gap-2">
+              {TABS.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setSuccess('');
+                      setError('');
+                      setIsEditing(false);
+                    }}
+                    className={cn(
+                      "relative flex items-center gap-2 px-3 py-3 text-xs font-bold transition whitespace-nowrap outline-none",
+                      isActive ? "text-blue-600 dark:text-blue-400 font-extrabold" : "text-slate-400 dark:text-slate-500 hover:text-slate-600"
+                    )}
+                  >
+                    <Icon size={14} />
+                    <span>{tab.label}</span>
+                    {isActive && (
+                      <motion.div 
+                        layoutId="activeProfileTabLine"
+                        className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full"
+                        transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tab: Mi Perfil */}
+            {activeTab === 'perfil' && (
+              <div className="space-y-6">
+                {!isEditing ? (
+                  <div className="space-y-4">
+                    <h3 className="text-base font-bold text-slate-800 dark:text-slate-150 flex items-center gap-2 mb-4">
+                      <User size={16} className="text-blue-600 dark:text-blue-400" />
+                      Información Personal y de Contacto
+                    </h3>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Nombre Completo</span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.nombreCompleto || 'No registrado'}</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1 flex items-center gap-1">
+                          Correo Electrónico
+                          <span className="inline-block rounded bg-blue-50 dark:bg-blue-950/40 px-1 py-0.1 text-[8px] font-bold text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/20">ACCESO</span>
+                        </span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate block">{userData?.correo}</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Teléfono de Contacto</span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.telefono || 'Sin teléfono registrado'}</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Área o Departamento</span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.area || 'No asignada'}</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Puesto o Cargo</span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.puesto || 'No registrado'}</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Imagen de Perfil</span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate block">{formData.fotoPerfil ? 'Enlace personalizado activo' : 'Por defecto'}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleUpdateProfile} className="space-y-4">
+                    <h3 className="text-base font-bold text-slate-800 dark:text-slate-150 flex items-center gap-2 mb-4 border-b border-slate-50 dark:border-slate-800 pb-2">
+                      <User size={16} className="text-blue-600 dark:text-blue-400" />
+                      Actualizar Información Personal
+                    </h3>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="col-span-full">
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Nombre Completo</label>
+                        <input type="text" value={formData.nombreCompleto} onChange={(e) => setFormData({...formData, nombreCompleto: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" required />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Teléfono</label>
+                        <input type="text" value={formData.telefono} onChange={(e) => setFormData({...formData, telefono: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Área</label>
+                        <input type="text" value={formData.area} onChange={(e) => setFormData({...formData, area: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Puesto</label>
+                        <input type="text" value={formData.puesto} onChange={(e) => setFormData({...formData, puesto: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">URL Imagen (Opcional)</label>
+                        <input type="text" value={formData.fotoPerfil} onChange={(e) => setFormData({...formData, fotoPerfil: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5 justify-end border-t border-slate-100 dark:border-slate-800/80 pt-4 mt-4">
+                      <button type="button" onClick={() => { setIsEditing(false); }} className="rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Cancelar</button>
+                      <button type="submit" disabled={loading} className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm">{loading ? 'Guardando...' : 'Guardar'}</button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Tab: Seguridad */}
+            {activeTab === 'seguridad' && (
+              <div className="grid gap-6 lg:grid-cols-5 items-start">
+                <form onSubmit={handleChangePassword} className="lg:col-span-3 space-y-4">
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-slate-150 flex items-center gap-1.5 pb-2">
+                    <Lock size={15} /> Cambiar Contraseña
+                  </h3>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Contraseña Actual</label>
+                    <input type="password" value={passwords.current} onChange={(e) => setPasswords({...passwords, current: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Nueva Contraseña</label>
+                    <input type="password" value={passwords.new} onChange={(e) => setPasswords({...passwords, new: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Confirmar Nueva Contraseña</label>
+                    <input type="password" value={passwords.confirm} onChange={(e) => setPasswords({...passwords, confirm: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
+                  </div>
+                  <div className="pt-2 flex justify-end">
+                    <button type="submit" disabled={loading} className="bg-blue-600 text-white rounded-xl px-4 py-2 text-xs font-bold shadow hover:bg-blue-700">{loading ? 'Actualizando...' : 'Actualizar'}</button>
+                  </div>
+                </form>
+
+                <div className="lg:col-span-2 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 p-4 space-y-3">
+                  <h4 className="font-bold text-slate-800 dark:text-slate-200 text-xs flex items-center gap-1.5 uppercase tracking-wide">
+                    <Shield size={14} className="text-emerald-500" /> Seguridad de Cuenta
+                  </h4>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">Tu inicio de sesión y base de datos de usuarios se resguardan de manera exclusiva en los centros de datos certificados de Google Firebase.</p>
+                  <div className="border-t border-slate-150 dark:border-slate-800/60 pt-3 text-[10px] space-y-1.5">
+                    <div className="flex justify-between"><span>Permisos:</span><span className="font-bold text-blue-600">{userData?.rol}</span></div>
+                    <div className="flex justify-between"><span>Cifrado:</span><span className="font-bold text-emerald-600">AES-256</span></div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Tab: Configuración (Admin Only) */}
+            {activeTab === 'configuracion' && userData?.rol === 'Administrador' && (
+              <div className="grid gap-6 lg:grid-cols-5 items-start">
+                <div className="lg:col-span-3 space-y-5">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-850 dark:text-slate-100 flex items-center gap-1.5">
+                      <Settings size={16} /> Identidad Visual
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1">Modifica el logotipo corporativo para la cabecera lateral y la documentación impresa.</p>
+                  </div>
+
+                  <div className="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-2">
+                      <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Cargar desde Archivo</span>
+                      <div className="flex items-center gap-3">
+                        <button type="button" onClick={() => logoInputRef.current?.click()} disabled={uploading} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">{uploading ? 'Procesando...' : 'Cargar Imagen'}</button>
+                        <input type="file" ref={logoInputRef} className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, 'logo')} />
+                      </div>
+                    </div>
+
+                    <div className="relative flex py-1 items-center">
+                      <div className="flex-grow border-t border-slate-100 dark:border-slate-800"></div>
+                      <span className="flex-shrink mx-3 text-[9px] font-bold text-slate-400 uppercase">O también</span>
+                      <div className="flex-grow border-t border-slate-100 dark:border-slate-800"></div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Enlace del Logo (Google Drive o URL)</label>
+                      <div className="flex gap-2">
+                        <input type="text" value={logoUrlInput} onChange={(e) => setLogoUrlInput(e.target.value)} placeholder="https://drive.google.com/..." className="flex-1 rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs outline-none text-slate-800" />
+                        <button type="button" onClick={handleSaveLogoUrl} disabled={loading || !logoUrlInput} className="bg-blue-600 text-white rounded-xl px-4 py-2 text-xs font-bold hover:bg-blue-700">Guardar</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-2 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-950 p-4 flex flex-col items-center">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase mb-3">Vista en Barra Lateral</span>
+                  <div className="w-full bg-[#0B1528] rounded-lg p-4 flex items-center justify-center min-h-[90px] border border-slate-800/40 shadow-inner">
+                    <img 
+                      src={logoUrlInput || "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11"} 
+                      alt="Logo de barra lateral" 
+                      className="h-auto w-32 object-contain max-h-10"
+                      onError={(e) => { (e.target as HTMLImageElement).src = "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11"; }}
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Tab: Invitaciones (Admin Only) */}
+            {activeTab === 'invitaciones' && userData?.rol === 'Administrador' && (
+              <div className="space-y-6">
+                <div className="bg-slate-50/50 dark:bg-slate-900/20 border border-slate-100 dark:border-slate-800 rounded-xl p-5">
+                  <div className="mb-4">
+                    <h3 className="text-sm font-bold text-slate-850 dark:text-slate-100 flex items-center gap-1.5">
+                      <UserPlus size={16} /> Enviar Invitación de Acceso
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-1">Registra nuevos miembros de la Fundación indicando su rol de lectura o administración.</p>
+                  </div>
+
+                  {inviteSuccess && <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg text-xs font-semibold mb-4">{inviteSuccess}</div>}
+                  {inviteError && <div className="p-3 bg-rose-50 text-rose-600 rounded-lg text-xs font-semibold mb-4">{inviteError}</div>}
+
+                  <form onSubmit={handleSendInvitation} className="flex flex-col sm:flex-row gap-3 items-end">
+                    <div className="flex-1 w-full">
+                      <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Correo Electrónico</label>
+                      <input type="email" required placeholder="correo@fundacioncarlosslim.org" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-800" />
+                    </div>
+                    <div className="w-full sm:w-44">
+                      <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Rol</label>
+                      <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'Administrador' | 'Consulta')} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-850">
+                        <option value="Consulta">Consulta (Lectura)</option>
+                        <option value="Administrador">Administrador</option>
+                      </select>
+                    </div>
+                    <button type="submit" disabled={inviting} className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl px-4 py-2 text-xs h-9 flex items-center justify-center gap-1.5 shadow-sm">{inviting ? 'Enviando...' : 'Enviar'}</button>
+                  </form>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                    <h4 className="font-bold text-slate-500 text-xs uppercase tracking-wider">Colaboradores de la Fundación</h4>
+                    <span className="text-[9px] font-bold text-slate-400 bg-slate-100 rounded-full px-2 py-0.5">{usuariosList.length} total</span>
+                  </div>
+
+                  {loadingUsuarios ? (
+                    <div className="flex items-center justify-center py-6 text-xs text-slate-400">Cargando directorio...</div>
+                  ) : (
+                    <div className="border border-slate-150 dark:border-slate-800 rounded-xl overflow-hidden max-h-[220px] overflow-y-auto bg-white dark:bg-slate-950">
+                      <table className="min-w-full divide-y divide-slate-150 dark:divide-slate-850 text-left">
+                        <thead className="bg-slate-50 dark:bg-slate-900 text-[9px] font-bold text-slate-400 uppercase">
+                          <tr>
+                            <th className="px-4 py-2.5">Colaborador</th>
+                            <th className="px-4 py-2.5">Rol</th>
+                            <th className="px-4 py-2.5">Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
+                          {usuariosList.map((usr) => (
+                            <tr key={usr.id} className="hover:bg-slate-50/50">
+                              <td className="px-4 py-2.5">
+                                <div className="flex flex-col min-w-0">
+                                  <span className="font-bold text-slate-700 dark:text-slate-200 truncate">{usr.nombreCompleto}</span>
+                                  <span className="text-[10px] text-slate-400 truncate">{usr.correo}</span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <span className={cn(
+                                  "inline-block rounded-full px-2 py-0.2 text-[8px] font-bold uppercase",
+                                  usr.rol === 'Administrador' ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"
+                                )}>{usr.rol}</span>
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <span className="inline-flex items-center gap-1 font-semibold text-slate-600"><span className={cn("h-1.5 w-1.5 rounded-full", usr.estado === 'activo' ? "bg-emerald-500" : "bg-slate-300")} /> {usr.estado === 'activo' ? 'Activo' : 'Inactivo'}</span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

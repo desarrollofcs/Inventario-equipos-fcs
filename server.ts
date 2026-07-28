@@ -1,0 +1,764 @@
+import express from "express";
+import path from "path";
+import { createServer as createViteServer } from "vite";
+import { GoogleGenAI, Type } from "@google/genai";
+import dotenv from "dotenv";
+import nodemailer from "nodemailer";
+
+dotenv.config();
+
+async function startServer() {
+  const app = express();
+  const PORT = Number(process.env.PORT) || 3000;
+
+  app.use(express.json());
+
+  // Gemini API client
+  const ai = new GoogleGenAI({ 
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      }
+    }
+  });
+
+  // API Route for hardware info
+  app.post("/api/hardware-info", async (req, res) => {
+    const { serialOrTag } = req.body;
+    if (!serialOrTag) {
+      return res.status(400).json({ error: "Serial number or Service Tag is required" });
+    }
+
+    try {
+      const prompt = `
+        Dada la siguiente identificación de equipo TI (Service Tag o Número de Serie): "${serialOrTag}".
+        Usa la búsqueda de Google para identificar los detalles técnicos EXACTOS del equipo correspondientes a esa serie.
+        
+        REQUISITO CRÍTICO PARA LENOVO:
+        Si el equipo es de marca Lenovo o la serie coincide con el formato de Lenovo (ej: 8 caracteres alfanuméricos), DEBES consultar específicamente la información en https://pcsupport.lenovo.com/mx/es para obtener los datos más precisos.
+        
+        Devuelve un objeto JSON con los siguientes campos:
+        - marca
+        - modelo
+        - procesador (Texto descriptivo, ej: Intel Core i7 12va Gen @ 3.0GHz)
+        - ram (Texto descriptivo, ej: 16 GB DDR4)
+        - capacidadAlmacenamiento (Texto descriptivo, ej: 512 GB SSD NVMe)
+        - tamanoPantalla (ej: 14 pulgadas)
+        - sistemaOperativo (ej: Windows 11 Pro)
+        - tipoGarantia
+        - proveedorGarantia (ej: Dell, Lenovo)
+
+        Si no puedes determinar un campo concreto, deja el valor como string vacío.
+        Responde ÚNICAMENTE con el objeto JSON válido.
+      `;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: prompt,
+        config: {
+          tools: [{ googleSearch: {} }],
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              marca: { type: Type.STRING },
+              modelo: { type: Type.STRING },
+              procesador: { type: Type.STRING },
+              ram: { type: Type.STRING },
+              capacidadAlmacenamiento: { type: Type.STRING },
+              tamanoPantalla: { type: Type.STRING },
+              sistemaOperativo: { type: Type.STRING },
+              tipoGarantia: { type: Type.STRING },
+              proveedorGarantia: { type: Type.STRING },
+            },
+            required: ["marca", "modelo"]
+          }
+        }
+      });
+
+      if (!response.text) {
+        throw new Error("No response text received from AI");
+      }
+
+      const data = JSON.parse(response.text);
+      res.json(data);
+    } catch (error: any) {
+      console.error("Error identifying hardware with AI:", error);
+      
+      // Better error propagation
+      const status = error.status || 500;
+      let userMessage = "Error al identificar el equipo con IA.";
+      
+      if (error.message?.includes("quota") || error.status === 429) {
+        userMessage = "Has superado el límite de consultas permitidas por hoy (Quota Exceeded). Por favor, intenta de nuevo más tarde o ingresa los datos manualmente.";
+      } else if (error.message?.includes("API key")) {
+        userMessage = "Error de configuración de la API Key. Por favor verifica los secretos del proyecto.";
+      }
+
+      res.status(status).json({ 
+        error: "AI_ERROR", 
+        message: userMessage,
+        details: error.message 
+      });
+    }
+  });
+
+  // API Route for dashboard AI interpretation
+  app.post("/api/dashboard/ai-interpret", async (req, res) => {
+    const { equipos, tickets } = req.body;
+
+    try {
+      const prompt = `
+        Eres un experto Director de TI (CTO) y Analista de Infraestructura Tecnológica de la Fundación Carlos Slim.
+        Tu tarea es generar un informe analítico ejecutivo de interpretación sobre el inventario de equipos tecnológicos de la organización.
+        
+        A continuación se te proporciona la información estructurada en crudo de los equipos y tickets registrados:
+        
+        EQUIPOS:
+        ${JSON.stringify(equipos, null, 2)}
+        
+        HISTORIAL DE TICKETS DE MANTENIMIENTO/REPARACIÓN:
+        ${JSON.stringify(tickets, null, 2)}
+        
+        Por favor, redacta una interpretación clara, profesional, detallada y en un formato Markdown impecable. La respuesta debe estar completamente en español y estructurarse bajo los siguientes apartados utilizando encabezados elegantes:
+        
+        1. **Resumen Ejecutivo**: Una visión general amigable pero técnica del estado completo del parque de TI.
+        
+        2. **Distribución y Operatividad**: Analiza los estados actuales de los equipos ('En uso', 'Disponible', 'En reparación', 'Dado de baja') para comprender la disponibilidad inmediata, rotación y el stock en bodega.
+        
+        3. **Tipos de Reporte e Incidentes Técnicas**: Analiza e identifica tendencias en las reparaciones. ¿Cuáles son recurrentes? ¿Cuáles son reparaciones internas, externas o garantías? Comenta sobre la carga técnico-operativa actual basándote en los detalles de los tickets.
+        
+        4. **Protección Técnica (Vigencia de Garantías y Pólizas)**: Identifica el estatus de las garantías de fábrica y las pólizas de seguros contratadas. Señala de manera asertiva cuántos equipos están protegidos, cuántos están vulnerables (sin garantía o póliza) o vencidos, y el impacto presupuestario de esto.
+        
+        5. **Vida Útil Utilizada y Obsolescencia**: Evalúa el ciclo de vida de los equipos tecnológicos (basándote en su fecha de compra/adquisición, asumiendo una vida útil estándar recomendada de 3 a 5 años en la industria para cómputo personal). Identifica qué equipos están en fase crítica de obsolescencia y cuáles tienen rendimiento óptimo estimado por delante.
+        
+        6. **Recomendaciones de TI y Estrategias**: Proporciona de 3 a 5 recomendaciones clave muy profesionales para mantener la continuidad de negocio, renovación periódica, compras futuras y pólizas.
+
+        Reglas de tono y estilo:
+        - Sé altamente analítico, formal, respetuoso y propositivo.
+        - Utiliza formato markdown enriquecido (viñetas, tablas, negritas, bloques de citas, separadores).
+        - No dejes ver que eres una IA leyendo código, responde directamente como un auditor o CTO experto de TI entregando un reporte a la mesa directiva.
+      `;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt,
+      });
+
+      if (!response.text) {
+        throw new Error("No response text received from AI");
+      }
+
+      res.json({ interpretation: response.text });
+    } catch (error: any) {
+      console.error("Error generating AI dashboard analysis:", error);
+      const status = error.status || 500;
+      let userMessage = "Error al generar la interpretación con IA.";
+      
+      if (error.message?.includes("quota") || error.status === 429) {
+        userMessage = "Has superado el límite de consultas permitidas por hoy (Quota Exceeded). Por favor, intenta de nuevo más tarde.";
+      }
+
+      res.status(status).json({ 
+        error: "AI_ERROR", 
+        message: userMessage,
+        details: error.message 
+      });
+    }
+  });
+
+  // API Route for single equipment AI interpretation
+  app.post("/api/equipo/ai-interpret", async (req, res) => {
+    const { equipo, tickets, historial } = req.body;
+    if (!equipo) {
+      return res.status(400).json({ error: "Equipo data is required" });
+    }
+
+    try {
+      const prompt = `
+        Eres un experto de TI, Director de Infraestructura Tecnológica y Analista de Hardware certificado de la Fundación Carlos Slim.
+        Tu objetivo es formular un dictamen analítico avanzado y detallado (Reporte Técnico Oficial de Activo TI) sobre un equipo de cómputo específico de nuestro inventario corporativo.
+
+        Aquí tienes la información estructurada que debes procesar:
+        
+        DATOS TÉCNICOS Y ADMINISTRATIVOS DEL EQUIPO:
+        ${JSON.stringify(equipo, null, 2)}
+
+        HISTORIAL DE ASIGNACIONES, DEVOLUCIONES Y ACCIONES ADMINISTRATIVAS:
+        ${JSON.stringify(historial, null, 2)}
+
+        HISTORIAL DE TICKETS DE SOPORTE, FALLAS Y REPORTES DE MANTENIMIENTO:
+        ${JSON.stringify(tickets, null, 2)}
+
+        Por favor, redacta un dictamen extremadamente detallado y profundo del equipo en un español impecable, utilizando formato Markdown enriquecido de alta calidad visual. Estructura el reporte de manera elegante bajo los siguientes encabezados principales:
+
+        # 1. FICHA TÉCNICA DETALLADA Y ANÁLISIS DE HARDWARE
+        *Diseña una Tabla Markdown exhaustiva titulada 'Especificaciones Corporativas del Dispositivo' con las columnas: **Componente**, **Detalle Técnico**, **Valoración de Rendimiento** y **Estado de Ciclo**.*
+        
+        A continuación de la tabla, proporciona un desglose técnico profundo explicando y analizando detalladamente cada una de las siguientes partes y componentes de hardware:
+        - **Procesador (CPU)**: Detalla la arquitectura, número de núcleos o hilos estimados, potencia relativa y su desempeño esperado en cargas de trabajo de oficina, comunicación o desarrollo.
+        - **Memoria RAM**: Analiza la cantidad de gigabytes, velocidad teórica de operación, idoneidad para multitarea simultánea pesada y posibilidad de ampliación técnica futura.
+        - **Almacenamiento (HDD/SSD)**: Examina el tipo de tecnología (e.g. SSD NVMe, SATA o Disco Mecánico), espacio total, tasas aproximadas de lectura/escritura y el impacto que esto genera en los tiempos de carga del sistema operativo y aplicaciones empresariales.
+        - **Pantalla y Periféricos**: Evalúa la ergonomía visual según su tamaño, la portabilidad asociada y su adaptabilidad a entornos con monitores externos adicionales.
+        - **Sistema Operativo e Integración**: Comenta la versión exacta instalada, soporte remanente de seguridad por parte del fabricante oficial (Windows/macOS), compatibilidad con el ecosistema de software institucional y capacidades de seguridad corporativa integrada.
+
+        # 2. EVALUACIÓN Y COHERENCIA DE LA ASIGNACIÓN ADMINISTRATIVA
+        *Utiliza un bloque de cita (blockquote) elegante para diagnosticar el estado del control interno.*
+        - Determina si las especificaciones del dispositivo coinciden de manera correcta con las necesidades operativas de la posición de la persona asignada (e.g. administrativo, directivo, técnico de campo, programador, etc.).
+        - Evalúa el cumplimiento de políticas de equipo personal según el tipo de empleado (e.g. planta o eventual/honorarios) y analiza el historial de asignaciones recientes si existiera rotación del activo.
+        
+        # 3. DIAGNÓSTICO DE SALUD OPERATIVA Y DESGASTE TÉCNICO
+        *Genera una sección analítica con métricas claras de salud (porcentaje de desgaste estimado o factor de confiabilidad).*
+        - Analiza cronológicamente la recurrencia de fallas registradas en los tickets de mantenimiento preventivo, correctivo o reparaciones externas.
+        - Detalla el impacto operativo acumulado debido a los tiempos de inactividad por reparación y evalúa si las intervenciones anteriores solucionaron de raíz los problemas reportados.
+        - Indica un porcentaje estimado de 'Salud General de Hardware' (ej: 95% Óptimo, 60% Con Desgaste Notorio, 30% Crítico).
+
+        # 4. CICLO DE VIDA, ANTIGÜEDAD Y COBERTURA DE PROTECCIÓN
+        *Incluye viñetas ejecutivas con iconos elegantes.*
+        - **Antigüedad del Activo**: Calcula la edad exacta o estimada del equipo tomando como base la fecha de adquisición o compra.
+        - **Vigencia y Protección de Garantías**: Determina si el activo se encuentra dentro del periodo de garantía directa de fábrica o de proveedor seleccionado, detallando los riesgos y costos asociados ante un eventual siniestro.
+        - **Estatus de la Póliza de Seguro**: Analiza la validez actual de la póliza de seguro de activos corporativos contratada, especificando si se cuenta con protección financiera activa frente a robo, extravío o daños materiales catastróficos.
+        - **Obsolescencia Técnica Estimada**: Proyecta la fecha límite recomendada para la rotación programada del equipo de cómputo bajo un enfoque estándar recomendado de depreciación de 3 a 5 años en TI corporativa.
+
+        # 5. DICTAMEN FINAL Y ROADMAP DE TI SUGERIDO
+        *Presenta primero un Dictamen Formal Enmarcado en negrilla y luego un Roadmap numerado y ejecutable de 3 o 4 acciones recomendadas.*
+        - Ejecuta una declaración explícita de dictamen de ti, clasificándolo bajo una de las siguientes etiquetas oficiales de gobernanza tecnológica:
+          * **[PRESERVACIÓN PLENA]** - Mantener en operación continua sin cambios requeridos.
+          * **[MANTENIMIENTO PREVENTIVO URGENTE]** - Requiere limpieza técnica interna, desfragmentación o optimización de software.
+          * **[ACTUALIZACIÓN TÉCNICA PARCIAL]** - Sugerencia de expansión de componentes de hardware (e.g. ampliar Memoria RAM o migrar a disco de estado sólido SSD).
+          * **[REEMPLAZO TOTAL PROGRAMADO]** - Calendarizar la baja ordenada y sustitución por un nuevo activo tecnológico para salvaguardar la productividad laboral.
+        - Formula a continuación un conjunto de 3 o 4 sugerencias estratégicas accionables y fundamentadas que sirvan de guía a la mesa directiva y al área técnica para el manejo óptimo de este dispositivo.
+
+        Reglas estrictas de tono, formato y estilo:
+        - Mantén un lenguaje altamente corporativo, objetivo, preciso, asertivo y constructivo.
+        - Evita el uso de frases genéricas y auto-referenciales del tipo "Como modelo de lenguaje de IA...", "Analizando las variables proporcionadas por el código..." u "He analizado el JSON...". Sé un Ingeniero Auditor Senior de TI que presenta un dictamen formal a la mesa directiva.
+        - Emplea tablas Markdown detalladas, separadores visuales (---), negritas, viñetas de doble nivel y bloques de cita para optimizar la lectura directa y que el reporte tenga una presentación ejecutiva impecable que se renderice excelente en los reportes de impresión PDF.
+      `;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt,
+      });
+
+      if (!response.text) {
+        throw new Error("No response text received from AI");
+      }
+
+      res.json({ interpretation: response.text });
+    } catch (error: any) {
+      console.error("Error generating single equipment AI analysis:", error);
+      const status = error.status || 500;
+      let userMessage = "Error al generar la interpretación con IA para este equipo.";
+      
+      if (error.message?.includes("quota") || error.status === 429) {
+        userMessage = "Has superado el límite de consultas permitidas por hoy (Quota Exceeded). Por favor, intenta de nuevo más tarde.";
+      }
+
+      res.status(status).json({ 
+        error: "AI_ERROR", 
+        message: userMessage,
+        details: error.message 
+      });
+    }
+  });
+
+  // Store active 2FA verification codes in memory: email -> { code, expiresAt, attempts }
+  const verificationCodes = new Map<string, { code: string; expiresAt: number; attempts: number }>();
+
+  // API Route to send 6-digit verification code via email
+  app.post("/api/auth/send-code", async (req, res) => {
+    const { email } = req.body;
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({ error: "El correo electrónico es requerido" });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    
+    // Generate a random 6-digit code
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+
+    verificationCodes.set(cleanEmail, { code, expiresAt, attempts: 0 });
+
+    const htmlBody = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <title>Código de Verificación - Fundación Carlos Slim</title>
+      </head>
+      <body style="background-color: #F8FAFC; padding: 20px; font-family: sans-serif; margin: 0;">
+        <table align="center" border="0" cellpadding="0" cellspacing="0" width="550" style="background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+          <tr>
+            <td style="background-color: #0F172A; padding: 28px 24px; text-align: left; border-bottom: 3px solid #2563EB;">
+              <div style="color: #3B82F6; font-weight: bold; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 4px;">
+                FUNDACIÓN CARLOS SLIM
+              </div>
+              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 800;">
+                Código de Verificación de Inicio de Sesión
+              </h1>
+              <p style="color: #94A3B8; font-size: 11px; margin: 4px 0 0 0; font-family: monospace;">
+                CONTROL DE INVENTARIO Y SOPORTE TI
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 28px 24px;">
+              <p style="font-size: 14px; color: #334155; margin-top: 0;">
+                Hola,
+              </p>
+              <p style="font-size: 13px; color: #475569; line-height: 1.6;">
+                Se ha solicitado un código de acceso para iniciar sesión con la cuenta <strong>${cleanEmail}</strong>. Usa el siguiente código de 6 dígitos para completar tu autenticación:
+              </p>
+              
+              <div style="background-color: #F1F5F9; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0; border: 1px solid #CBD5E1;">
+                <span style="font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #1E293B; font-family: monospace;">
+                  ${code}
+                </span>
+              </div>
+
+              <p style="font-size: 12px; color: #64748B; margin: 0;">
+                * Este código vencerá en <strong>10 minutos</strong>. Si no solicitaste este acceso, puedes ignorar este mensaje de seguridad.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #F1F5F9; padding: 20px; text-align: center; border-top: 1px solid #E2E8F0;">
+              <p style="font-size: 11px; color: #64748B; margin: 0;">
+                Fundación Carlos Slim &copy; ${new Date().getFullYear()} • Sistema de Seguridad y Control TI
+              </p>
+            </td>
+          </tr>
+        </table>
+      </body>
+      </html>
+    `;
+
+    const smtpHost = process.env.SMTP_HOST;
+    const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    const smtpFrom = process.env.SMTP_FROM || '"Seguridad TI - Fundación Carlos Slim" <soporte@fundacioncarlosslim.org>';
+
+    let emailSentMode = "simulado";
+    let logMessage = "Variables SMTP no configuradas. Código generado en modo simulado.";
+
+    if (smtpHost && smtpUser && smtpPass) {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: smtpUser,
+            pass: smtpPass,
+          },
+        });
+
+        await transporter.sendMail({
+          from: smtpFrom,
+          to: cleanEmail,
+          subject: `🔑 ${code} - Tu código de verificación de inicio de sesión`,
+          text: `Tu código de verificación de acceso es: ${code}. Vence en 10 minutos.`,
+          html: htmlBody,
+        });
+
+        emailSentMode = "real";
+        logMessage = `Código de verificación enviado por SMTP a ${cleanEmail}.`;
+      } catch (mailError: any) {
+        console.error("Error al enviar correo SMTP de verificación:", mailError);
+        logMessage = `Fallo al enviar SMTP (${mailError.message}). Modo simulado activo.`;
+      }
+    }
+
+    console.log(`[CÓDIGO 2FA GENERADO] Para: ${cleanEmail} | Código: ${code} | Modo: ${emailSentMode}`);
+
+    res.json({
+      success: true,
+      email: cleanEmail,
+      mode: emailSentMode,
+      message: logMessage,
+      devCode: code
+    });
+  });
+
+  // API Route to verify the 6-digit code
+  app.post("/api/auth/verify-code", async (req, res) => {
+    const { email, code } = req.body;
+    if (!email || !code) {
+      return res.status(400).json({ error: "Email y código son requeridos" });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanCode = String(code).trim();
+
+    const record = verificationCodes.get(cleanEmail);
+
+    if (!record) {
+      return res.status(400).json({ 
+        success: false, 
+        error: "No se encontró ningún código de verificación activo para este correo. Solicita uno nuevo." 
+      });
+    }
+
+    if (Date.now() > record.expiresAt) {
+      verificationCodes.delete(cleanEmail);
+      return res.status(400).json({ 
+        success: false, 
+        error: "El código de 6 dígitos ha expirado (validez de 10 minutos). Solicita un nuevo código." 
+      });
+    }
+
+    if (record.attempts >= 5) {
+      verificationCodes.delete(cleanEmail);
+      return res.status(400).json({ 
+        success: false, 
+        error: "Has superado el número máximo de intentos fallidos. Solicita un nuevo código." 
+      });
+    }
+
+    if (record.code !== cleanCode) {
+      record.attempts += 1;
+      return res.status(400).json({ 
+        success: false, 
+        error: `Código de verificación incorrecto. Intentos restantes: ${5 - record.attempts}` 
+      });
+    }
+
+    // Validated! Remove code from store
+    verificationCodes.delete(cleanEmail);
+
+    return res.json({
+      success: true,
+      message: "Código verificado exitosamente."
+    });
+  });
+
+  // API Route to dispatch email notifications
+  app.post("/api/alerts/notify", async (req, res) => {
+    const { alerts, recipients } = req.body;
+    if (!alerts || !Array.isArray(alerts) || alerts.length === 0) {
+      return res.status(400).json({ error: "Alerts array is required and cannot be empty" });
+    }
+
+    try {
+      let emailRecipient = "ejmora@fundacioncarlosslim.org";
+      if (recipients && Array.isArray(recipients) && recipients.length > 0) {
+        emailRecipient = recipients.filter(Boolean).join(", ");
+      }
+      
+      // Build HTML Content
+      let alertsHtml = "";
+      for (const alert of alerts) {
+        const levelColor = alert.nivelAlerta === 'Alta' ? '#EF4444' : alert.nivelAlerta === 'Media' ? '#F59E0B' : '#3B82F6';
+        const levelText = `Prioridad ${alert.nivelAlerta}`;
+        const timeRemaining = alert.diasRestantes !== undefined 
+          ? (alert.diasRestantes < 0 ? `Vencido hace ${Math.abs(alert.diasRestantes)} días` : `Faltan ${alert.diasRestantes} días`)
+          : "N/A";
+
+        alertsHtml += `
+          <tr style="border-bottom: 1px dashed #E2E8F0;">
+            <td style="padding: 12px; font-family: sans-serif; font-size: 13px; color: #1E293B;">
+              <strong>${alert.mensaje}</strong>
+              <div style="font-size: 10px; color: #64748B; margin-top: 4px; font-family: monospace;">ID Equipo: ${alert.equipoId}</div>
+            </td>
+            <td style="padding: 12px;">
+              <span style="background-color: ${levelColor}15; color: ${levelColor}; padding: 4px 8px; border-radius: 9999px; font-size: 10px; font-weight: bold; border: 1px solid ${levelColor}30; font-family: sans-serif;">
+                ${levelText}
+              </span>
+            </td>
+            <td style="padding: 12px; font-family: sans-serif; font-size: 12px; color: #475569; white-space: nowrap;">
+              ${timeRemaining}
+            </td>
+          </tr>
+        `;
+      }
+
+      const htmlBody = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8">
+          <title>Notificación de Alertas TI - Fundación Carlos Slim</title>
+        </head>
+        <body style="background-color: #F8FAFC; padding: 20px; font-family: sans-serif; margin: 0;">
+          <table align="center" border="0" cellpadding="0" cellspacing="0" width="600" style="background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+            <!-- Header -->
+            <tr>
+              <td style="background-color: #0F172A; padding: 32px 24px; text-align: left; border-bottom: 3px solid #6366F1;">
+                <div style="color: #6366F1; font-weight: bold; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px; font-family: sans-serif;">
+                  FUNDACIÓN CARLOS SLIM
+                </div>
+                <h1 style="color: #FFFFFF; margin: 0; font-size: 22px; font-weight: 800; tracking: -0.5px; font-family: sans-serif;">
+                  Centro de Control de Activos & Soporte TI
+                </h1>
+                <p style="color: #94A3B8; font-size: 12px; margin: 6px 0 0 0; font-family: monospace;">
+                  SISTEMA DE ALERTA AUTOMÁTICA DE VENCIMIENTOS
+                </p>
+              </td>
+            </tr>
+            
+            <!-- Intro Content -->
+            <tr>
+              <td style="padding: 24px;">
+                <p style="font-size: 15px; color: #334155; line-height: 1.6; margin-top: 0; font-family: sans-serif;">
+                  Estimados <strong>Administradores de TI</strong>,
+                </p>
+                <p style="font-size: 14px; color: #475569; line-height: 1.6; font-family: sans-serif;">
+                  Se ha generado una alerta automatizada del sistema debido a la detección de garantías próximas a vencer, pólizas de seguros por expirar, licencias de antivirus por vencer, o reportes técnicos de soporte pendientes por concluir.
+                </p>
+                
+                <h3 style="font-size: 13px; font-weight: bold; color: #0F172A; text-transform: uppercase; border-bottom: 2px solid #0F172A; padding-bottom: 6px; margin-top: 28px; margin-bottom: 12px; font-family: sans-serif;">
+                  Alertas Críticas Detectadas:
+                </h3>
+                
+                <!-- Table of alerts -->
+                <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 24px;">
+                  <thead>
+                    <tr style="background-color: #F1F5F9; border-bottom: 2px solid #E2E8F0;">
+                      <th align="left" style="padding: 10px; font-size: 11px; font-weight: bold; color: #475569; text-transform: uppercase; font-family: sans-serif;">Incidencia / Mensaje</th>
+                      <th align="left" style="padding: 10px; font-size: 11px; font-weight: bold; color: #475569; text-transform: uppercase; width: 100px; font-family: sans-serif;">Prioridad</th>
+                      <th align="left" style="padding: 10px; font-size: 11px; font-weight: bold; color: #475569; text-transform: uppercase; width: 120px; font-family: sans-serif;">Vencimiento</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${alertsHtml}
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+            
+            <!-- Footer -->
+            <tr>
+              <td style="background-color: #F1F5F9; padding: 24px; text-align: center; border-top: 1px solid #E2E8F0;">
+                <p style="font-size: 11px; color: #64748B; margin: 0; line-height: 1.5; font-family: sans-serif;">
+                  Este correo fue enviado de manera automática por el Módulo de Control de Inventario y Alertas TI.<br>
+                  Fundación Carlos Slim &copy; ${new Date().getFullYear()} • Soporte Técnico de Infraestructura
+                </p>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
+      `;
+
+      // Configure transport
+      const smtpHost = process.env.SMTP_HOST;
+      const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
+      const smtpUser = process.env.SMTP_USER;
+      const smtpPass = process.env.SMTP_PASS;
+      const smtpFrom = process.env.SMTP_FROM || '"Módulo Alertas TI" <soporte@fundacioncarlosslim.org>';
+
+      let emailSentMode = "simulado";
+      let logMessage = "Variables SMTP no configuradas. Correo simulado correctamente.";
+
+      if (smtpHost && smtpUser && smtpPass) {
+        try {
+          const transporter = nodemailer.createTransport({
+            host: smtpHost,
+            port: smtpPort,
+            secure: smtpPort === 465,
+            auth: {
+              user: smtpUser,
+              pass: smtpPass,
+            },
+          });
+
+          await transporter.sendMail({
+            from: smtpFrom,
+            to: emailRecipient,
+            subject: `⚠️ Alerta Crítica de Activos TI: ${alerts.length} Notificación(es) Pendiente(s)`,
+            text: `Se han detectado ${alerts.length} alertas activas de TI para la Fundación Carlos Slim.\n\nPor favor, ingresa al portal Web para evaluarlas.`,
+            html: htmlBody,
+          });
+
+          emailSentMode = "real";
+          logMessage = `Correo electrónico encolado y enviado con éxito a ${emailRecipient}.`;
+        } catch (mailError: any) {
+          console.error("Fallo al enviar correo SMTP real, guardando como simulado:", mailError);
+          logMessage = `Fallo al enviar mediante SMTP real (${mailError.message}). Guardado como simulación exitosa.`;
+        }
+      }
+
+      console.log(`[ALERTA DE EMAIL] Correo para: ${emailRecipient}. Alertas: ${alerts.length}. Detalle: ${logMessage}`);
+
+      res.json({ 
+        success: true, 
+        recipient: emailRecipient, 
+        mode: emailSentMode, 
+        message: logMessage, 
+        alertsProcessed: alerts.length 
+      });
+
+    } catch (error: any) {
+      console.error("Error in notify route:", error);
+      res.status(500).json({ error: "INTERNAL_ERROR", message: error.message });
+    }
+  });
+
+  // API Route to dispatch invitation email
+  app.post("/api/invite", async (req, res) => {
+    const { email, role, appUrl: customAppUrl } = req.body;
+    if (!email) {
+      return res.status(400).json({ error: "Email is required" });
+    }
+
+    try {
+      const appUrl = customAppUrl || req.get('origin') || req.get('referer') || "http://localhost:3000";
+      const displayRole = role === 'Administrador' ? 'Administrador' : 'Consulta (Lectura)';
+      
+      const htmlBody = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8">
+          <title>Invitación a la Plataforma - Fundación Carlos Slim</title>
+        </head>
+        <body style="background-color: #F8FAFC; padding: 20px; font-family: sans-serif; margin: 0;">
+          <table align="center" border="0" cellpadding="0" cellspacing="0" width="600" style="background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+            <!-- Header -->
+            <tr>
+              <td style="background-color: #0F172A; padding: 32px 24px; text-align: left; border-bottom: 3px solid #3B82F6;">
+                <div style="color: #3B82F6; font-weight: bold; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px; font-family: sans-serif;">
+                  FUNDACIÓN CARLOS SLIM
+                </div>
+                <h1 style="color: #FFFFFF; margin: 0; font-size: 22px; font-weight: 800; tracking: -0.5px; font-family: sans-serif;">
+                  Invitación de Acceso a la Plataforma
+                </h1>
+                <p style="color: #94A3B8; font-size: 12px; margin: 6px 0 0 0; font-family: monospace;">
+                  CONTROL DE INVENTARIO & SOPORTE TI
+                </p>
+              </td>
+            </tr>
+            
+            <!-- Content -->
+            <tr>
+              <td style="padding: 24px;">
+                <p style="font-size: 15px; color: #334155; line-height: 1.6; margin-top: 0; font-family: sans-serif;">
+                  Hola,
+                </p>
+                <p style="font-size: 14px; color: #475569; line-height: 1.6; font-family: sans-serif;">
+                  Has sido invitado por el administrador de la plataforma de la **Fundación Carlos Slim** para ingresar al sistema de **Control de Inventario & Soporte TI**.
+                </p>
+                
+                <div style="background-color: #F1F5F9; border-radius: 12px; padding: 16px; margin: 24px 0; border: 1px solid #E2E8F0;">
+                  <table width="100%" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td style="font-size: 13px; color: #64748B; padding-bottom: 8px; width: 140px;"><strong>Correo Invitado:</strong></td>
+                      <td style="font-size: 13px; color: #1E293B; padding-bottom: 8px; font-family: monospace;">${email}</td>
+                    </tr>
+                    <tr>
+                      <td style="font-size: 13px; color: #64748B; width: 140px;"><strong>Rol Asignado:</strong></td>
+                      <td style="font-size: 13px; color: #1E293B;">
+                        <span style="background-color: #3B82F615; color: #3B82F6; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: bold; border: 1px solid #3B82F630;">
+                          ${displayRole}
+                        </span>
+                      </td>
+                    </tr>
+                  </table>
+                </div>
+
+                <p style="font-size: 14px; color: #475569; line-height: 1.6; font-family: sans-serif;">
+                  Para registrarte o iniciar sesión con tu cuenta, haz clic en el siguiente enlace:
+                </p>
+
+                <div style="text-align: center; margin: 28px 0;">
+                  <a href="${appUrl}" style="background-color: #3B82F6; color: #FFFFFF; padding: 12px 28px; border-radius: 10px; font-size: 14px; font-weight: bold; text-decoration: none; display: inline-block; box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.3);">
+                    Acceder a la Plataforma
+                  </a>
+                </div>
+
+                <p style="font-size: 12px; color: #64748B; line-height: 1.5; font-family: sans-serif; border-top: 1px dashed #E2E8F0; padding-top: 16px; margin-top: 24px;">
+                  *Nota: Asegúrate de iniciar sesión usando la misma dirección de correo electrónico que recibió esta invitación para que tu acceso sea validado automáticamente.*
+                </p>
+              </td>
+            </tr>
+            
+            <!-- Footer -->
+            <tr>
+              <td style="background-color: #F1F5F9; padding: 24px; text-align: center; border-top: 1px solid #E2E8F0;">
+                <p style="font-size: 11px; color: #64748B; margin: 0; line-height: 1.5; font-family: sans-serif;">
+                  Este correo fue enviado de manera automática por el Sistema de Control de Activos.<br>
+                  Fundación Carlos Slim &copy; ${new Date().getFullYear()} • Soporte Técnico de Infraestructura
+                </p>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
+      `;
+
+      const smtpHost = process.env.SMTP_HOST;
+      const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
+      const smtpUser = process.env.SMTP_USER;
+      const smtpPass = process.env.SMTP_PASS;
+      const smtpFrom = process.env.SMTP_FROM || '"Control Inventario TI" <soporte@fundacioncarlosslim.org>';
+
+      let emailSentMode = "simulado";
+      let logMessage = "Variables SMTP no configuradas. Correo simulado correctamente.";
+
+      if (smtpHost && smtpUser && smtpPass) {
+        try {
+          const transporter = nodemailer.createTransport({
+            host: smtpHost,
+            port: smtpPort,
+            secure: smtpPort === 465,
+            auth: {
+              user: smtpUser,
+              pass: smtpPass,
+            },
+          });
+
+          await transporter.sendMail({
+            from: smtpFrom,
+            to: email,
+            subject: `📩 Invitación de Acceso a la Plataforma TI - Fundación Carlos Slim`,
+            text: `Has sido invitado a la plataforma de Control de Inventario y Soporte TI de la Fundación Carlos Slim como ${displayRole}.\n\nPor favor, ingresa al portal en: ${appUrl}`,
+            html: htmlBody,
+          });
+
+          emailSentMode = "real";
+          logMessage = `Correo electrónico de invitación enviado con éxito a ${email}.`;
+        } catch (mailError: any) {
+          console.error("Fallo al enviar correo de invitación real, guardando como simulado:", mailError);
+          logMessage = `Fallo al enviar mediante SMTP real (${mailError.message}). Guardado como simulación exitosa.`;
+        }
+      }
+
+      console.log(`[INVITACION DE EMAIL] Correo para: ${email}. Rol: ${role}. Detalle: ${logMessage}`);
+
+      res.json({ 
+        success: true, 
+        recipient: email, 
+        mode: emailSentMode, 
+        message: logMessage 
+      });
+
+    } catch (error: any) {
+      console.error("Error in invite route:", error);
+      res.status(500).json({ error: "INTERNAL_ERROR", message: error.message });
+    }
+  });
+
+  // Vite middleware for development
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer();

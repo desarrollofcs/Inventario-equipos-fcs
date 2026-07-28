@@ -1,0 +1,140 @@
+export type EquipmentStatus = 'En uso' | 'Disponible' | 'En reparación' | 'Dado de baja';
+export type UserRole = 'Administrador' | 'Soporte TI' | 'Consulta';
+export type AlertLevel = 'Alta' | 'Media' | 'Baja';
+
+export interface HistorialAsignacion {
+  usuarioId: string;
+  usuarioNombre: string;
+  fechaInicio: any;
+  fechaFin?: any;
+  motivo?: string;
+}
+
+export interface HistorialPoliza {
+  id: string;
+  numeroPoliza: string;
+  aseguradora: string;
+  vigenciaPolizaInicio: string;
+  vigenciaPolizaFin: string;
+  observaciones?: string;
+  creadoEn?: string;
+}
+
+export interface TicketRef {
+  id: string;
+  folio: string;
+  tipo: string;
+  estado: string;
+  fechaApertura: any;
+  resumen: string;
+}
+
+export interface Equipo {
+  id: string;
+  nombreEquipo?: string; // Nombre identificador o hostname del equipo
+  serviceTag: string;
+  numeroSerie: string;
+  marca: string;
+  modelo: string;
+  
+  // Especificaciones Técnicas
+  procesador: string;
+  procesadorMarca?: string;
+  procesadorFamilia?: string;
+  procesadorVelocidad?: string;
+  ram: string;
+  ramTipo?: string;
+  tipoAlmacenamiento: string;
+  capacidadAlmacenamiento: string;
+  tamanoPantalla: string;
+  sistemaOperativo?: string;
+  
+  estado: EquipmentStatus;
+  operatividad?: 'Operativo' | 'No Operativo';
+  
+  // Asignación
+  usuarioAsignadoId?: string;
+  usuarioAsignadoNombre?: string;
+  area?: string;
+  ubicacion?: string;
+  historialAsignaciones?: HistorialAsignacion[];
+  usuarioAsignadoDireccion?: string;
+  fechaInicioAsignacion?: string;
+  fechaFinAsignacion?: string;
+  usuarioAsignadoPuesto?: string;
+  usuarioAsignadoTipo?: string;
+  usuarioAsignadoNoEmpleado?: string;
+  cartaResponsivaUrl?: string;
+  cartaResponsivaNombre?: string;
+  
+  // Garantía
+  fechaCompra?: string;
+  fechaInicioGarantia?: string;
+  fechaVencimientoGarantia?: string;
+  tipoGarantia?: string;
+  proveedorGarantia?: string;
+  
+  // Adquisición (Facturación)
+  numeroFactura?: string;
+  fechaFactura?: string;
+  proveedor?: string;
+  costo?: number;
+  moneda?: string;
+  urlFactura?: string;
+  nombreFactura?: string;
+  
+  // Póliza de Seguro
+  numeroPoliza?: string;
+  aseguradora?: string;
+  vigenciaPolizaInicio?: string;
+  vigenciaPolizaFin?: string;
+  fechaVencimientoPoliza?: string; // Legacy field match
+  historialPolizas?: HistorialPoliza[];
+  
+  // Protección de Antivirus
+  tieneAntivirus?: boolean;
+  antivirusMarca?: string;
+  antivirusAplicativo?: string;
+  antivirusVigencia?: string;
+  
+  observaciones?: string;
+  creadoPor: string;
+  creadoEn: any;
+  actualizadoEn: any;
+}
+
+export interface Usuario {
+  id: string;
+  nombreCompleto: string;
+  correo: string;
+  telefono?: string;
+  area?: string;
+  puesto?: string;
+  rol: UserRole;
+  estado: 'activo' | 'inactivo';
+  equipoAsignadoId?: string;
+  fechaCreacion?: any;
+  ultimoAcceso?: any;
+  fotoPerfil?: string;
+}
+
+export interface Historial {
+  id: string;
+  equipoId: string;
+  accion: string;
+  descripcion: string;
+  usuarioResponsable: string;
+  fecha: any;
+}
+
+export interface Alerta {
+  id: string;
+  equipoId: string;
+  tipoAlerta: string;
+  nivelAlerta: AlertLevel;
+  mensaje: string;
+  fechaVencimiento?: string;
+  diasRestantes?: number;
+  estado: string;
+  creadaEn: any;
+}

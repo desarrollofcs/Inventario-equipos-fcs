@@ -1,0 +1,34 @@
+# Configuración de Google Cloud Build para CI/CD en GCP
+steps:
+  # 1. Construir la imagen del contenedor Docker
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/inventario-app:$SHORT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/inventario-app:latest'
+      - '.'
+
+  # 2. Empujar la imagen al registro de contenedores
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/inventario-app:latest'
+
+  # 3. Desplegar la imagen en Google Cloud Run en puerto 8080
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'inventario-app'
+      - '--image=gcr.io/$PROJECT_ID/inventario-app:latest'
+      - '--region=us-central1'
+      - '--platform=managed'
+      - '--allow-unauthenticated'
+      - '--port=8080'
+
+images:
+  - 'gcr.io/$PROJECT_ID/inventario-app:latest'
+  - 'gcr.io/$PROJECT_ID/inventario-app:$SHORT_SHA'
