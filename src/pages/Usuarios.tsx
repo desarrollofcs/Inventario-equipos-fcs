@@ -969,16 +969,30 @@ export default function Usuarios() {
                   Cerrar
                 </button>
                 {isAdmin && (
-                  <button 
-                    onClick={() => {
-                      const user = selectedUserForDrawer;
-                      setSelectedUserForDrawer(null);
-                      handleOpenModal(user);
-                    }}
-                    className="flex-1 rounded-xl bg-blue-600 py-3 font-bold text-white hover:bg-blue-700 shadow-md shadow-blue-500/10 transition-all font-sans cursor-pointer text-center text-sm"
-                  >
-                    Editar Perfil
-                  </button>
+                  <>
+                    <button 
+                      onClick={() => {
+                        const u = selectedUserForDrawer;
+                        setSelectedUserForDrawer(null);
+                        handleOpenModal(u);
+                      }}
+                      className="flex-1 rounded-xl bg-blue-600 py-3 font-bold text-white hover:bg-blue-700 shadow-md shadow-blue-500/10 transition-all font-sans cursor-pointer text-center text-sm"
+                    >
+                      Editar Perfil
+                    </button>
+                    <button 
+                      onClick={() => {
+                        const u = selectedUserForDrawer;
+                        setSelectedUserForDrawer(null);
+                        handleTriggerDelete(u);
+                      }}
+                      className="rounded-xl bg-rose-50 border border-rose-200/80 px-4 py-3 font-bold text-rose-600 hover:bg-rose-100 transition-all font-sans cursor-pointer text-center text-sm flex items-center gap-1.5"
+                      title="Eliminar colaborador"
+                    >
+                      <Trash2 size={16} />
+                      <span className="hidden sm:inline">Eliminar</span>
+                    </button>
+                  </>
                 )}
               </div>
             </motion.div>

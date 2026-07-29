@@ -130,7 +130,10 @@ export default function Equipos() {
   const [loading, setLoading] = useState(true);
   const [aiLoading, setAiLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [equipoToDelete, setEquipoToDelete] = useState<Equipo | null>(null);
+  const [confirmDeleteCheckbox, setConfirmDeleteCheckbox] = useState(false);
+  const [historyToDelete, setHistoryToDelete] = useState<{ id: string; descripcion: string } | null>(null);
+  const [polizaToDelete, setPolizaToDelete] = useState<{ id: string; numeroPoliza: string; aseguradora?: string } | null>(null);
 
   // Estados para auditoría y búsqueda de logs
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
@@ -764,8 +767,7 @@ export default function Equipos() {
     }
   };
 
-  const handleDeleteHistoryEntry = async (id: string) => {
-    if (!confirm("¿Estás seguro de que deseas eliminar este registro de asignación del historial?")) return;
+  const executeDeleteHistoryEntry = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'historial', id));
       
@@ -779,7 +781,7 @@ export default function Equipos() {
         const snapHistory = await getDocs(qHistory);
         setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
       }
-      alert("Registro eliminado del historial con éxito.");
+      setHistoryToDelete(null);
     } catch (err: any) {
       console.error("Error deleting history entry:", err);
       alert("Error al eliminar el registro: " + err.message);
@@ -895,9 +897,8 @@ export default function Equipos() {
     }
   };
 
-  const handleDeletePolizaHistory = async (polizaId: string) => {
+  const executeDeletePolizaHistory = async (polizaId: string) => {
     if (!viewingEquipo) return;
-    if (!confirm("¿Estás seguro de que deseas eliminar esta póliza del historial?")) return;
 
     try {
       const existingHistory = viewingEquipo.historialPolizas || [];
@@ -921,8 +922,7 @@ export default function Equipos() {
       // Sync state
       setViewingEquipo(prev => prev ? { ...prev, historialPolizas: updatedHistory } : null);
       setEquipos(prev => prev.map(eq => eq.id === viewingEquipo.id ? { ...eq, historialPolizas: updatedHistory } : eq));
-
-      alert("Póliza eliminada del historial con éxito.");
+      setPolizaToDelete(null);
     } catch (err: any) {
       console.error("Error deleting policy from history:", err);
       alert("Error al eliminar el registro: " + err.message);
@@ -1517,7 +1517,8 @@ export default function Equipos() {
     if (!isAdmin) return;
     try {
       await deleteDoc(doc(db, 'equipos', id));
-      setDeleteConfirmId(null);
+      setEquipoToDelete(null);
+      setConfirmDeleteCheckbox(false);
     } catch (error: any) {
       console.error("Error deleting equipment:", error);
       alert(`No se pudo eliminar el equipo: ${error.message || 'Error de permisos. Contacta al administrador.'}`);
@@ -2075,7 +2076,8 @@ export default function Equipos() {
                             <button 
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setDeleteConfirmId(equipo.id);
+                                setEquipoToDelete(equipo);
+                                setConfirmDeleteCheckbox(false);
                               }}
                               title="Eliminar equipo"
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
@@ -2292,11 +2294,13 @@ export default function Equipos() {
                     <button 
                       onClick={() => {
                         if (viewingEquipo) {
-                          setDeleteConfirmId(viewingEquipo.id);
+                          setEquipoToDelete(viewingEquipo);
+                          setConfirmDeleteCheckbox(false);
                           setViewingEquipo(null);
                         }
                       }}
-                      className="rounded-xl bg-red-50 p-3 text-red-500 hover:bg-red-100 hover:text-red-600 transition-colors"
+                      className="rounded-xl bg-red-50 p-3 text-red-500 hover:bg-red-100 hover:text-red-600 transition-colors cursor-pointer"
+                      title="Eliminar equipo"
                     >
                       <Trash2 size={20} />
                     </button>
@@ -2703,9 +2707,9 @@ export default function Equipos() {
                                           </button>
                                           <button
                                             type="button"
-                                            onClick={() => handleDeleteHistoryEntry(h.id)}
+                                            onClick={() => setHistoryToDelete({ id: h.id, descripcion: h.descripcion || h.accion || 'Registro de historial' })}
                                             className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                                            title="Eliminar este de registro asignación"
+                                            title="Eliminar este registro de asignación"
                                           >
                                             <Trash2 size={12} />
                                           </button>
@@ -2994,7 +2998,7 @@ export default function Equipos() {
                                   <div className="flex items-center justify-end">
                                     <button
                                       type="button"
-                                      onClick={() => handleDeletePolizaHistory(poliza.id)}
+                                      onClick={() => setPolizaToDelete({ id: poliza.id, numeroPoliza: poliza.numeroPoliza || poliza.id, aseguradora: poliza.aseguradora })}
                                       className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 sm:transition-opacity cursor-pointer"
                                       title="Eliminar de historial"
                                     >
@@ -3376,42 +3380,199 @@ export default function Equipos() {
         )}
       </AnimatePresence>
 
-      {/* Confirmation Modal for Delete */}
+      {/* Confirmation Modal for Equipment Delete */}
       <AnimatePresence>
-        {deleteConfirmId && (
+        {equipoToDelete && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
-              onClick={() => setDeleteConfirmId(null)}
+              onClick={() => { setEquipoToDelete(null); setConfirmDeleteCheckbox(false); }}
             />
             <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="relative w-full max-w-md bg-white rounded-[32px] p-8 shadow-2xl text-center"
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-8 shadow-2xl z-10 border border-slate-100 dark:border-slate-800"
             >
-              <div className="mx-auto w-16 h-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-6">
-                <Trash2 size={32} />
+              <div className="mb-5 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                    <Trash2 size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-extrabold text-slate-900 dark:text-white leading-tight">
+                      Confirmar Eliminación
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium">Módulo de Equipamiento TI</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => { setEquipoToDelete(null); setConfirmDeleteCheckbox(false); }}
+                  className="rounded-xl p-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors"
+                >
+                  <X size={20} />
+                </button>
               </div>
-              <h3 className="text-xl font-bold text-slate-900 mb-2">¿Confirmar eliminación?</h3>
-              <p className="text-slate-500 text-sm mb-8 leading-relaxed">
-                Esta acción eliminará el equipo de forma permanente en el inventario. No se podrá deshacer.
+
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-4 border border-rose-100 dark:border-rose-900/50">
+                  <p className="text-xs text-rose-800 dark:text-rose-200 font-semibold leading-relaxed">
+                    ⚠️ Esta acción dará de baja y eliminará el equipo permanentemente del inventario. Todos los registros asociados no podrán recuperarse.
+                  </p>
+                </div>
+
+                {/* Equipo details preview */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Equipo a eliminar</span>
+                  <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div className="h-11 w-11 rounded-xl bg-slate-200/80 dark:bg-slate-700 flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-200">
+                      <Cpu size={22} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                        {equipoToDelete.marca} {equipoToDelete.modelo}
+                      </p>
+                      <p className="text-xs font-mono text-slate-500 truncate">
+                        S/N: {equipoToDelete.numeroSerie || equipoToDelete.serviceTag || 'Sin Serie'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                        Asignado a: {equipoToDelete.usuarioAsignadoNombre || equipoToDelete.area || 'Sin Asignar'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Checkbox confirmation */}
+                <div className="flex items-start gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-3.5 rounded-2xl border border-slate-100 dark:border-slate-800">
+                  <input 
+                    type="checkbox" 
+                    id="confirm-delete-equipo-cb"
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                    checked={confirmDeleteCheckbox}
+                    onChange={(e) => setConfirmDeleteCheckbox(e.target.checked)}
+                  />
+                  <label htmlFor="confirm-delete-equipo-cb" className="text-xs text-slate-600 dark:text-slate-300 font-medium select-none cursor-pointer leading-snug">
+                    Confirmo que deseo eliminar permanentemente este equipo del inventario de forma irreversible.
+                  </label>
+                </div>
+
+                {/* Actions */}
+                <div className="flex gap-3 pt-2">
+                  <button 
+                    onClick={() => { setEquipoToDelete(null); setConfirmDeleteCheckbox(false); }}
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-3 font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all text-sm cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    onClick={() => handleDelete(equipoToDelete.id)}
+                    disabled={!confirmDeleteCheckbox}
+                    className={cn(
+                      "flex-1 rounded-xl py-3 font-bold text-white shadow-lg transition-all text-sm cursor-pointer",
+                      confirmDeleteCheckbox 
+                        ? "bg-rose-600 hover:bg-rose-700 shadow-rose-500/20 hover:scale-[1.01]" 
+                        : "bg-slate-300 dark:bg-slate-800 text-slate-400 shadow-none cursor-not-allowed opacity-60"
+                    )}
+                  >
+                    Eliminar Equipo
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirmation Modal for History Entry Delete */}
+      <AnimatePresence>
+        {historyToDelete && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
+              onClick={() => setHistoryToDelete(null)}
+            />
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-8 shadow-2xl z-10 border border-slate-100 dark:border-slate-800 text-center"
+            >
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mb-4">
+                <Trash2 size={26} />
+              </div>
+              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-1">¿Eliminar registro de historial?</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Esta entrada será removida de la auditoría de asignación del equipo.
               </p>
+              <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-left text-xs text-slate-700 dark:text-slate-300 mb-6">
+                <span className="font-bold block text-[10px] text-slate-400 uppercase mb-1">Registro seleccionado:</span>
+                <p className="line-clamp-3 leading-relaxed">{historyToDelete.descripcion}</p>
+              </div>
               <div className="flex gap-3">
                 <button 
-                  onClick={() => setDeleteConfirmId(null)}
-                  className="flex-1 px-6 py-3 rounded-xl bg-slate-100 text-slate-600 font-bold hover:bg-slate-200 transition-colors"
+                  onClick={() => setHistoryToDelete(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold text-xs hover:bg-slate-50 transition-colors"
                 >
                   Cancelar
                 </button>
                 <button 
-                  onClick={() => handleDelete(deleteConfirmId)}
-                  className="flex-1 px-6 py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 shadow-lg shadow-red-500/20 transition-all"
+                  onClick={() => executeDeleteHistoryEntry(historyToDelete.id)}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-xs hover:bg-rose-700 shadow-md shadow-rose-500/20 transition-all"
                 >
-                  Eliminar Equipo
+                  Eliminar Registro
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirmation Modal for Policy Delete */}
+      <AnimatePresence>
+        {polizaToDelete && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
+              onClick={() => setPolizaToDelete(null)}
+            />
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-8 shadow-2xl z-10 border border-slate-100 dark:border-slate-800 text-center"
+            >
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mb-4">
+                <Trash2 size={26} />
+              </div>
+              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-1">¿Eliminar póliza de garantía?</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Se eliminará el registro de póliza/garantía del expediente del equipo.
+              </p>
+              <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-left text-xs text-slate-700 dark:text-slate-300 mb-6 space-y-1 font-mono">
+                <p><strong>Póliza:</strong> {polizaToDelete.numeroPoliza}</p>
+                {polizaToDelete.aseguradora && <p><strong>Aseguradora:</strong> {polizaToDelete.aseguradora}</p>}
+              </div>
+              <div className="flex gap-3">
+                <button 
+                  onClick={() => setPolizaToDelete(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold text-xs hover:bg-slate-50 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  onClick={() => executeDeletePolizaHistory(polizaToDelete.id)}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-xs hover:bg-rose-700 shadow-md shadow-rose-500/20 transition-all"
+                >
+                  Eliminar Póliza
                 </button>
               </div>
             </motion.div>
