@@ -296,14 +296,23 @@ async function startServer() {
       }
 
       // Generate actual password reset link via Firebase Admin SDK
-      const actionCodeSettings = {
-        url: `${appOrigin}/?mode=resetPassword`,
-        handleCodeInApp: true,
-      };
-
-      resetLink = await getAdminAuth().generatePasswordResetLink(cleanEmail, actionCodeSettings);
-    } catch (adminError: any) {
-      console.warn("Could not generate password reset link via Admin SDK:", adminError.message);
+      const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
+      try {
+        const actionCodeSettings = {
+          url: `${authorizedDomain}/?mode=resetPassword`,
+          handleCodeInApp: true,
+        };
+        resetLink = await getAdminAuth().generatePasswordResetLink(cleanEmail, actionCodeSettings);
+      } catch (adminError: any) {
+        console.warn("Could not generate password reset link with actionCodeSettings:", adminError.message);
+        try {
+          resetLink = await getAdminAuth().generatePasswordResetLink(cleanEmail);
+        } catch (e2: any) {
+          console.warn("Fallback generatePasswordResetLink failed:", e2.message);
+        }
+      }
+    } catch (eOuter: any) {
+      console.warn("Outer resetLink generation error:", eOuter.message);
     }
 
     const smtpHost = process.env.SMTP_HOST;

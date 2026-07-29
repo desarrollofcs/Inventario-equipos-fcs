@@ -417,11 +417,8 @@ export default function Home() {
 
       if (!customSent) {
         const { sendPasswordResetEmail } = await import('firebase/auth');
-        const actionCodeSettings = {
-          url: `${window.location.origin}/?mode=resetPassword`,
-          handleCodeInApp: true,
-        };
-        await sendPasswordResetEmail(auth, email.trim(), actionCodeSettings);
+        // Call without custom actionCodeSettings to use Firebase's default authorized domain
+        await sendPasswordResetEmail(auth, email.trim());
       }
 
       setResetSent(true);
