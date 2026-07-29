@@ -779,9 +779,42 @@ async function startServer() {
     }
 
     try {
+      const cleanEmail = email.toLowerCase().trim();
       const appUrl = customAppUrl || req.get('origin') || req.get('referer') || "http://localhost:3000";
       const displayRole = role === 'Administrador' ? 'Administrador' : 'Consulta (Lectura)';
       
+      // 1. Generate direct activation/password setup link via Firebase Admin SDK
+      let inviteLink: string | null = null;
+      try {
+        if (!getAdminApps().length) {
+          let firebaseConfig: any = {};
+          try {
+            const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+            if (fs.existsSync(configPath)) {
+              firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+            }
+          } catch (e) {}
+          initAdminApp({
+            projectId: firebaseConfig.projectId || 'inventario-de-equipo-fcs',
+          });
+        }
+        const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
+        try {
+          inviteLink = await getAdminAuth().generatePasswordResetLink(cleanEmail, {
+            url: `${authorizedDomain}/?mode=resetPassword`,
+            handleCodeInApp: true
+          });
+        } catch (e1) {
+          try {
+            inviteLink = await getAdminAuth().generatePasswordResetLink(cleanEmail);
+          } catch (e2) {}
+        }
+      } catch (adminErr: any) {
+        console.warn("Could not generate invitation link via Admin SDK:", adminErr.message);
+      }
+
+      const finalAccessUrl = inviteLink || appUrl;
+
       const htmlBody = `
         <!DOCTYPE html>
         <html>
@@ -813,14 +846,14 @@ async function startServer() {
                   Hola,
                 </p>
                 <p style="font-size: 14px; color: #475569; line-height: 1.6; font-family: sans-serif;">
-                  Has sido invitado por el administrador de la plataforma de la **Fundación Carlos Slim** para ingresar al sistema de **Control de Inventario & Soporte TI**.
+                  Has sido invitado por el administrador de la plataforma de la <strong>Fundación Carlos Slim</strong> para ingresar al sistema de <strong>Control de Inventario & Soporte TI</strong>.
                 </p>
                 
                 <div style="background-color: #F1F5F9; border-radius: 12px; padding: 16px; margin: 24px 0; border: 1px solid #E2E8F0;">
                   <table width="100%" cellpadding="0" cellspacing="0">
                     <tr>
                       <td style="font-size: 13px; color: #64748B; padding-bottom: 8px; width: 140px;"><strong>Correo Invitado:</strong></td>
-                      <td style="font-size: 13px; color: #1E293B; padding-bottom: 8px; font-family: monospace;">${email}</td>
+                      <td style="font-size: 13px; color: #1E293B; padding-bottom: 8px; font-family: monospace;">${cleanEmail}</td>
                     </tr>
                     <tr>
                       <td style="font-size: 13px; color: #64748B; width: 140px;"><strong>Rol Asignado:</strong></td>
@@ -834,17 +867,21 @@ async function startServer() {
                 </div>
 
                 <p style="font-size: 14px; color: #475569; line-height: 1.6; font-family: sans-serif;">
-                  Para registrarte o iniciar sesión con tu cuenta, haz clic en el siguiente enlace:
+                  Para registrarte o configurar tu contraseña de acceso, haz clic en el siguiente botón:
                 </p>
 
                 <div style="text-align: center; margin: 28px 0;">
-                  <a href="${appUrl}" style="background-color: #3B82F6; color: #FFFFFF; padding: 12px 28px; border-radius: 10px; font-size: 14px; font-weight: bold; text-decoration: none; display: inline-block; box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.3);">
+                  <a href="${finalAccessUrl}" style="background-color: #3B82F6; color: #FFFFFF; padding: 12px 28px; border-radius: 10px; font-size: 14px; font-weight: bold; text-decoration: none; display: inline-block; box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.3);">
                     Acceder a la Plataforma
                   </a>
                 </div>
 
+                <p style="font-size: 11px; color: #64748B; word-break: break-all; font-family: monospace; background-color: #F1F5F9; padding: 10px; border-radius: 6px;">
+                  Enlace directo: ${finalAccessUrl}
+                </p>
+
                 <p style="font-size: 12px; color: #64748B; line-height: 1.5; font-family: sans-serif; border-top: 1px dashed #E2E8F0; padding-top: 16px; margin-top: 24px;">
-                  *Nota: Asegúrate de iniciar sesión usando la misma dirección de correo electrónico que recibió esta invitación para que tu acceso sea validado automáticamente.*
+                  *Nota: Asegúrate de ingresar usando la misma dirección de correo (<code>${cleanEmail}</code>) que recibió esta invitación.*
                 </p>
               </td>
             </tr>
@@ -870,7 +907,7 @@ async function startServer() {
       const smtpFrom = process.env.SMTP_FROM || '"Control Inventario TI" <soporte@fundacioncarlosslim.org>';
 
       let emailSentMode = "simulado";
-      let logMessage = "Variables SMTP no configuradas. Correo simulado correctamente.";
+      let logMessage = "Enlace generado. Puedes compartirlo directamente con el usuario.";
 
       if (smtpHost && smtpUser && smtpPass) {
         try {
@@ -886,26 +923,27 @@ async function startServer() {
 
           await transporter.sendMail({
             from: smtpFrom,
-            to: email,
+            to: cleanEmail,
             subject: `📩 Invitación de Acceso a la Plataforma TI - Fundación Carlos Slim`,
-            text: `Has sido invitado a la plataforma de Control de Inventario y Soporte TI de la Fundación Carlos Slim como ${displayRole}.\n\nPor favor, ingresa al portal en: ${appUrl}`,
+            text: `Has sido invitado a la plataforma de Control de Inventario y Soporte TI de la Fundación Carlos Slim como ${displayRole}.\n\nPor favor, ingresa al portal en: ${finalAccessUrl}`,
             html: htmlBody,
           });
 
           emailSentMode = "real";
-          logMessage = `Correo electrónico de invitación enviado con éxito a ${email}.`;
+          logMessage = `Correo electrónico de invitación enviado con éxito a ${cleanEmail}.`;
         } catch (mailError: any) {
-          console.error("Fallo al enviar correo de invitación real, guardando como simulado:", mailError);
-          logMessage = `Fallo al enviar mediante SMTP real (${mailError.message}). Guardado como simulación exitosa.`;
+          console.error("Fallo al enviar correo de invitación vía SMTP:", mailError);
+          logMessage = `Servidor SMTP no disponible (${mailError.message}). Puedes copiar el enlace de invitación directa.`;
         }
       }
 
-      console.log(`[INVITACION DE EMAIL] Correo para: ${email}. Rol: ${role}. Detalle: ${logMessage}`);
+      console.log(`[INVITACION DE EMAIL] Correo para: ${cleanEmail}. Rol: ${role}. Modo: ${emailSentMode}. Link: ${finalAccessUrl}`);
 
       res.json({ 
         success: true, 
-        recipient: email, 
+        recipient: cleanEmail, 
         mode: emailSentMode, 
+        inviteLink: finalAccessUrl,
         message: logMessage 
       });
 

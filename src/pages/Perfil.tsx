@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { updateDoc, doc, serverTimestamp, setDoc, collection, addDoc, query, orderBy, onSnapshot } from 'firebase/firestore';
+import { updateDoc, doc, serverTimestamp, setDoc, collection, addDoc, query, orderBy, onSnapshot, deleteDoc } from 'firebase/firestore';
 import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, auth, storage } from '../lib/firebase';
@@ -20,7 +20,12 @@ import {
   Send,
   Edit2,
   Settings,
-  Eye
+  Eye,
+  Trash2,
+  Copy,
+  RotateCcw,
+  Check,
+  X
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -104,6 +109,11 @@ export default function Perfil() {
   const [inviting, setInviting] = useState(false);
   const [inviteSuccess, setInviteSuccess] = useState('');
   const [inviteError, setInviteError] = useState('');
+  const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [userToDelete, setUserToDelete] = useState<any | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     nombreCompleto: '',
@@ -174,27 +184,32 @@ export default function Perfil() {
   const handleSendInvitation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !inviteEmail) return;
+    const cleanMail = inviteEmail.toLowerCase().trim();
     setInviting(true);
     setInviteSuccess('');
     setInviteError('');
+    setLastInviteLink(null);
 
     try {
-      // 1. Create a user record in Firestore 'usuarios' collection
-      const usersColRef = collection(db, 'usuarios');
-      await addDoc(usersColRef, {
-        nombreCompleto: 'Usuario Invitado',
-        correo: inviteEmail.toLowerCase().trim(),
-        rol: inviteRole,
-        estado: 'activo', // user is set to active so they can access when they login
-        fechaCreacion: serverTimestamp(),
-        ultimoAcceso: serverTimestamp(),
-        puesto: inviteRole === 'Administrador' ? 'Administrador de Sistema' : 'Consulta de Inventario',
-        area: 'Tecnología de la Información',
-        telefono: '',
-        fotoPerfil: ''
-      });
+      // 1. Check if user document already exists or create new
+      const existing = usuariosList.find(u => u.correo?.toLowerCase() === cleanMail);
+      if (!existing) {
+        const usersColRef = collection(db, 'usuarios');
+        await addDoc(usersColRef, {
+          nombreCompleto: 'Usuario Invitado',
+          correo: cleanMail,
+          rol: inviteRole,
+          estado: 'activo',
+          fechaCreacion: serverTimestamp(),
+          ultimoAcceso: serverTimestamp(),
+          puesto: inviteRole === 'Administrador' ? 'Administrador de Sistema' : 'Consulta de Inventario',
+          area: 'Tecnología de la Información',
+          telefono: '',
+          fotoPerfil: ''
+        });
+      }
 
-      // 2. Call backend api to send invitation email
+      // 2. Call backend api to send invitation email & generate link
       const origin = window.location.origin;
       const response = await fetch('/api/invite', {
         method: 'POST',
@@ -202,17 +217,22 @@ export default function Perfil() {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          email: inviteEmail.toLowerCase().trim(),
+          email: cleanMail,
           role: inviteRole,
           appUrl: origin
         })
       });
 
+      const data = await response.json();
       if (!response.ok) {
-        throw new Error('Error al despachar el correo de invitación a través de la API.');
+        throw new Error(data.message || 'Error al despachar el correo de invitación a través de la API.');
       }
 
-      setInviteSuccess(`¡Invitación enviada con éxito a ${inviteEmail}! Se ha registrado en la plataforma con el rol de ${inviteRole === 'Administrador' ? 'Administrador' : 'Consulta (Lectura)'}.`);
+      if (data.inviteLink) {
+        setLastInviteLink(data.inviteLink);
+      }
+
+      setInviteSuccess(`¡Invitación procesada con éxito para ${cleanMail}! Se ha registrado en la plataforma con el rol de ${inviteRole === 'Administrador' ? 'Administrador' : 'Consulta (Lectura)'}.`);
       setInviteEmail('');
       setInviteRole('Consulta');
     } catch (err: any) {
@@ -220,6 +240,60 @@ export default function Perfil() {
       setInviteError('Fallo al procesar la invitación: ' + (err.message || 'Error desconocido'));
     } finally {
       setInviting(false);
+    }
+  };
+
+  const handleResendInvitation = async (usr: any) => {
+    if (!usr?.correo) return;
+    setResendingEmail(usr.correo);
+    setInviteError('');
+    setInviteSuccess('');
+    setLastInviteLink(null);
+
+    try {
+      const origin = window.location.origin;
+      const response = await fetch('/api/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: usr.correo.toLowerCase().trim(),
+          role: usr.rol || 'Consulta',
+          appUrl: origin
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Error al reenviar la invitación.');
+      }
+
+      if (data.inviteLink) {
+        setLastInviteLink(data.inviteLink);
+      }
+
+      setInviteSuccess(`¡Invitación reenviada a ${usr.correo}! ${data.mode === 'real' ? 'Correo despachado por servidor SMTP.' : 'Enlace directo listo para copiar.'}`);
+    } catch (err: any) {
+      console.error("Error al reenviar invitación:", err);
+      setInviteError("No se pudo reenviar la invitación: " + (err.message || 'Error desconocido'));
+    } finally {
+      setResendingEmail(null);
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!userToDelete || !userToDelete.id) return;
+    setDeletingUser(true);
+    setInviteError('');
+    setInviteSuccess('');
+    try {
+      await deleteDoc(doc(db, 'usuarios', userToDelete.id));
+      setInviteSuccess(`Se ha eliminado la invitación y el acceso del usuario ${userToDelete.correo || userToDelete.nombreCompleto} de forma permanente.`);
+      setUserToDelete(null);
+    } catch (err: any) {
+      console.error("Error borrando usuario/invitación:", err);
+      setInviteError("Error al borrar la invitación: " + (err.message || 'Error desconocido'));
+    } finally {
+      setDeletingUser(false);
     }
   };
 
@@ -690,46 +764,72 @@ export default function Perfil() {
                     <p className="text-[11px] text-slate-400 mt-1">Registra nuevos miembros de la Fundación indicando su rol de lectura o administración.</p>
                   </div>
 
-                  {inviteSuccess && <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg text-xs font-semibold mb-4">{inviteSuccess}</div>}
-                  {inviteError && <div className="p-3 bg-rose-50 text-rose-600 rounded-lg text-xs font-semibold mb-4">{inviteError}</div>}
+                  {inviteSuccess && (
+                    <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-semibold mb-4 space-y-2 border border-emerald-100">
+                      <div>{inviteSuccess}</div>
+                      {lastInviteLink && (
+                        <div className="pt-2 border-t border-emerald-200/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 overflow-hidden text-emerald-900 font-mono text-[11px]">
+                            <Send size={13} className="shrink-0 text-emerald-600" />
+                            <span className="truncate">{lastInviteLink}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(lastInviteLink);
+                              setCopiedLinkId('last');
+                              setTimeout(() => setCopiedLinkId(null), 2500);
+                            }}
+                            className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                          >
+                            {copiedLinkId === 'last' ? <Check size={13} /> : <Copy size={13} />}
+                            <span>{copiedLinkId === 'last' ? '¡Enlace Copiado!' : 'Copiar Enlace'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {inviteError && <div className="p-3 bg-rose-50 text-rose-600 rounded-xl text-xs font-semibold mb-4 border border-rose-100">{inviteError}</div>}
 
                   <form onSubmit={handleSendInvitation} className="flex flex-col sm:flex-row gap-3 items-end">
                     <div className="flex-1 w-full">
                       <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Correo Electrónico</label>
-                      <input type="email" required placeholder="correo@fundacioncarlosslim.org" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-800" />
+                      <input type="email" required placeholder="correo@fundacioncarlosslim.org" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-800 dark:text-slate-200" />
                     </div>
                     <div className="w-full sm:w-44">
                       <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Rol</label>
-                      <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'Administrador' | 'Consulta')} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-850">
+                      <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'Administrador' | 'Consulta')} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-850 dark:text-slate-200">
                         <option value="Consulta">Consulta (Lectura)</option>
                         <option value="Administrador">Administrador</option>
                       </select>
                     </div>
-                    <button type="submit" disabled={inviting} className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl px-4 py-2 text-xs h-9 flex items-center justify-center gap-1.5 shadow-sm">{inviting ? 'Enviando...' : 'Enviar'}</button>
+                    <button type="submit" disabled={inviting} className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl px-4 py-2 text-xs h-9 flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50">{inviting ? 'Enviando...' : 'Enviar Invitación'}</button>
                   </form>
                 </div>
 
                 <div className="space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
                     <h4 className="font-bold text-slate-500 text-xs uppercase tracking-wider">Colaboradores de la Fundación</h4>
-                    <span className="text-[9px] font-bold text-slate-400 bg-slate-100 rounded-full px-2 py-0.5">{usuariosList.length} total</span>
+                    <span className="text-[9px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 rounded-full px-2 py-0.5">{usuariosList.length} total</span>
                   </div>
 
                   {loadingUsuarios ? (
                     <div className="flex items-center justify-center py-6 text-xs text-slate-400">Cargando directorio...</div>
                   ) : (
-                    <div className="border border-slate-150 dark:border-slate-800 rounded-xl overflow-hidden max-h-[220px] overflow-y-auto bg-white dark:bg-slate-950">
+                    <div className="border border-slate-150 dark:border-slate-800 rounded-xl overflow-hidden max-h-[300px] overflow-y-auto bg-white dark:bg-slate-950">
                       <table className="min-w-full divide-y divide-slate-150 dark:divide-slate-850 text-left">
                         <thead className="bg-slate-50 dark:bg-slate-900 text-[9px] font-bold text-slate-400 uppercase">
                           <tr>
                             <th className="px-4 py-2.5">Colaborador</th>
                             <th className="px-4 py-2.5">Rol</th>
                             <th className="px-4 py-2.5">Estado</th>
+                            <th className="px-4 py-2.5 text-right">Acciones</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
                           {usuariosList.map((usr) => (
-                            <tr key={usr.id} className="hover:bg-slate-50/50">
+                            <tr key={usr.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/40">
                               <td className="px-4 py-2.5">
                                 <div className="flex flex-col min-w-0">
                                   <span className="font-bold text-slate-700 dark:text-slate-200 truncate">{usr.nombreCompleto}</span>
@@ -738,12 +838,34 @@ export default function Perfil() {
                               </td>
                               <td className="px-4 py-2.5">
                                 <span className={cn(
-                                  "inline-block rounded-full px-2 py-0.2 text-[8px] font-bold uppercase",
-                                  usr.rol === 'Administrador' ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"
+                                  "inline-block rounded-full px-2 py-0.5 text-[8px] font-bold uppercase",
+                                  usr.rol === 'Administrador' ? "bg-red-50 text-red-600 border border-red-100" : "bg-slate-100 text-slate-600 border border-slate-200"
                                 )}>{usr.rol}</span>
                               </td>
                               <td className="px-4 py-2.5">
-                                <span className="inline-flex items-center gap-1 font-semibold text-slate-600"><span className={cn("h-1.5 w-1.5 rounded-full", usr.estado === 'activo' ? "bg-emerald-500" : "bg-slate-300")} /> {usr.estado === 'activo' ? 'Activo' : 'Inactivo'}</span>
+                                <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                                  <span className={cn("h-1.5 w-1.5 rounded-full", usr.estado === 'activo' ? "bg-emerald-500" : "bg-slate-300")} />
+                                  {usr.estado === 'activo' ? 'Activo' : 'Inactivo'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    onClick={() => handleResendInvitation(usr)}
+                                    disabled={resendingEmail === usr.correo}
+                                    title="Reenviar invitacion / generar enlace"
+                                    className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <RotateCcw size={13} className={resendingEmail === usr.correo ? "animate-spin" : ""} />
+                                  </button>
+                                  <button
+                                    onClick={() => setUserToDelete(usr)}
+                                    title="Eliminar invitación / colaborador"
+                                    className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -752,6 +874,47 @@ export default function Perfil() {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* Modal de Confirmación para Borrar Invitación */}
+            {userToDelete && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl"
+                >
+                  <div className="flex items-center gap-3 mb-4 text-rose-600">
+                    <div className="p-2.5 bg-rose-50 dark:bg-rose-900/20 rounded-xl">
+                      <Trash2 size={22} />
+                    </div>
+                    <div>
+                      <h3 className="font-extrabold text-base text-slate-900 dark:text-white">Eliminar Invitación / Colaborador</h3>
+                      <p className="text-xs text-slate-500">Esta acción removerá el acceso del usuario.</p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
+                    ¿Estás seguro de que deseas eliminar la invitación de <strong className="text-slate-900 dark:text-white">{userToDelete.correo || userToDelete.nombreCompleto}</strong>?
+                    El registro será borrado de la lista de colaboradores.
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={() => setUserToDelete(null)}
+                      className="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      onClick={handleDeleteUser}
+                      disabled={deletingUser}
+                      className="px-4 py-2 text-xs font-extrabold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition-all shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                    >
+                      {deletingUser ? 'Eliminando...' : 'Sí, Eliminar Invitación'}
+                    </button>
+                  </div>
+                </motion.div>
               </div>
             )}
           </div>
