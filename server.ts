@@ -1,5 +1,8 @@
 import express from "express";
 import path from "path";
+import fs from "fs";
+import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
@@ -261,6 +264,168 @@ async function startServer() {
         details: error.message 
       });
     }
+  });
+
+  // API Route for formatted Spanish Password Reset email
+  app.post("/api/auth/send-password-reset", async (req, res) => {
+    const { email } = req.body;
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({ error: "El correo electrónico es requerido" });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const appOrigin = req.headers.origin || (req.headers.host ? `https://${req.headers.host}` : 'https://inventario-de-equipo-fcs.firebaseapp.com');
+
+    // 1. Initialize Firebase Admin if needed
+    let resetLink: string | null = null;
+    try {
+      if (!getAdminApps().length) {
+        let firebaseConfig: any = {};
+        try {
+          const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+          if (fs.existsSync(configPath)) {
+            firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+          }
+        } catch (e) {
+          console.error("Error reading firebase-applet-config.json:", e);
+        }
+
+        initAdminApp({
+          projectId: firebaseConfig.projectId || 'inventario-de-equipo-fcs',
+        });
+      }
+
+      // Generate actual password reset link via Firebase Admin SDK
+      const actionCodeSettings = {
+        url: `${appOrigin}/?mode=resetPassword`,
+        handleCodeInApp: true,
+      };
+
+      resetLink = await getAdminAuth().generatePasswordResetLink(cleanEmail, actionCodeSettings);
+    } catch (adminError: any) {
+      console.warn("Could not generate password reset link via Admin SDK:", adminError.message);
+    }
+
+    const smtpHost = process.env.SMTP_HOST;
+    const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    const smtpFrom = process.env.SMTP_FROM || '"Soporte TI - Fundación Carlos Slim" <soporte@fundacioncarlosslim.org>';
+
+    // If SMTP is available AND we have a generated resetLink, send the custom Spanish HTML email
+    if (resetLink && smtpHost && smtpUser && smtpPass) {
+      const htmlBody = `
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Recuperación de Acceso - Fundación Carlos Slim</title>
+        </head>
+        <body style="background-color: #F8FAFC; padding: 32px 12px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; color: #1E293B;">
+          <table align="center" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 580px; background-color: #FFFFFF; border-radius: 20px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08);">
+            <!-- Header -->
+            <tr>
+              <td style="background-color: #0F172A; padding: 32px 28px; text-align: left; border-bottom: 4px solid #2563EB;">
+                <div style="color: #3B82F6; font-weight: 800; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px;">
+                  FUNDACIÓN CARLOS SLIM
+                </div>
+                <h1 style="color: #FFFFFF; margin: 0; font-size: 22px; font-weight: 800;">
+                  Recuperación de Acceso al Sistema
+                </h1>
+                <p style="color: #94A3B8; font-size: 12px; margin: 6px 0 0 0; font-family: monospace;">
+                  CONTROL DE INVENTARIO Y SOPORTE TI
+                </p>
+              </td>
+            </tr>
+
+            <!-- Content -->
+            <tr>
+              <td style="padding: 32px 28px;">
+                <p style="font-size: 15px; color: #1E293B; margin-top: 0; font-weight: 700;">
+                  Estimado(a) usuario(a),
+                </p>
+                <p style="font-size: 14px; color: #475569; line-height: 1.6; margin-bottom: 24px;">
+                  Hemos recibido una solicitud para restablecer la contraseña asociada a tu cuenta <strong>${cleanEmail}</strong> en el Sistema de Control de Inventario y Soporte TI.
+                </p>
+                
+                <!-- CTA Button Box -->
+                <div style="background-color: #F8FAFC; border-radius: 16px; padding: 28px 20px; text-align: center; margin: 28px 0; border: 1px solid #E2E8F0;">
+                  <p style="font-size: 13px; color: #64748B; margin-top: 0; margin-bottom: 18px; font-weight: 500;">
+                    Haz clic en el siguiente botón para restablecer tu contraseña:
+                  </p>
+                  <a href="${resetLink}" target="_blank" style="display: inline-block; background-color: #2563EB; color: #FFFFFF; font-weight: 800; font-size: 14px; text-decoration: none; padding: 14px 32px; border-radius: 12px; letter-spacing: 0.5px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);">
+                    RESTABLECER MI CONTRASEÑA
+                  </a>
+                </div>
+
+                <!-- Warning / Security Notice -->
+                <div style="border-left: 4px solid #F59E0B; background-color: #FFFBEB; padding: 14px 16px; border-radius: 8px; margin-bottom: 24px;">
+                  <p style="font-size: 12px; color: #92400E; margin: 0; line-height: 1.5;">
+                    <strong>📌 Aviso de seguridad:</strong> Si no solicitaste este cambio, puedes ignorar este mensaje con total tranquilidad. Tu cuenta continuará segura y tu contraseña actual no será modificada.
+                  </p>
+                </div>
+
+                <p style="font-size: 12px; color: #94A3B8; margin-bottom: 8px;">
+                  Si el botón no funciona en tu cliente de correo, copia y pega el siguiente enlace directamente en tu navegador:
+                </p>
+                <p style="font-size: 11px; color: #2563EB; word-break: break-all; font-family: monospace; background-color: #F1F5F9; padding: 12px; border-radius: 8px; margin: 0; border: 1px solid #CBD5E1;">
+                  ${resetLink}
+                </p>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td style="background-color: #F1F5F9; padding: 24px 28px; text-align: center; border-top: 1px solid #E2E8F0;">
+                <p style="font-size: 12px; font-weight: 700; color: #475569; margin: 0 0 4px 0;">
+                  Fundación Carlos Slim
+                </p>
+                <p style="font-size: 11px; color: #64748B; margin: 0;">
+                  &copy; ${new Date().getFullYear()} • Sistema Integral de Control de Inventario y Soporte TI
+                </p>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
+      `;
+
+      try {
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: smtpUser,
+            pass: smtpPass,
+          },
+        });
+
+        await transporter.sendMail({
+          from: smtpFrom,
+          to: cleanEmail,
+          subject: `🔐 Restablecimiento de Contraseña - Fundación Carlos Slim`,
+          text: `Solicitaste restablecer tu contraseña para la cuenta ${cleanEmail}. Ingresa al siguiente enlace para actualizarla: ${resetLink}`,
+          html: htmlBody,
+        });
+
+        return res.json({
+          success: true,
+          mode: 'smtp_custom_spanish',
+          message: 'Correo de restablecimiento enviado en español mediante servidor de correo corporativo.'
+        });
+      } catch (mailErr: any) {
+        console.error("Error sending custom reset email via SMTP:", mailErr);
+      }
+    }
+
+    return res.json({
+      success: true,
+      mode: 'firebase_client_spanish',
+      resetLink: resetLink || null,
+      message: 'Se procede a enviar el correo en español vía Firebase Auth.'
+    });
   });
 
   // Store active 2FA verification codes in memory: email -> { code, expiresAt, attempts }

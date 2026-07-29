@@ -41,6 +41,7 @@ import {
   HardDrive,
   Monitor,
   Calendar,
+  Clock,
   CreditCard,
   ExternalLink,
   Paperclip,
@@ -648,31 +649,56 @@ export default function Equipos() {
     }
   };
 
-  // Helper calculating the age (antigüedad) of the equipment in years or months
-  const getAgeString = (equipo: any) => {
-    let dateStr = equipo.fechaCompra;
-    if (!dateStr) return null;
-    
+  // Helper calculating detailed age info of the equipment in years or months
+  const getAgeInfo = (equipo: any) => {
+    if (!equipo) return { text: 'Sin fecha registrada', yearsNum: '0', sourceLabel: null };
+    let dateStr = equipo.fechaCompra || equipo.fechaFactura || equipo.fechaInicioGarantia;
+    let sourceLabel = 'fecha de compra';
+    if (!equipo.fechaCompra && equipo.fechaFactura) sourceLabel = 'fecha de factura';
+    else if (!equipo.fechaCompra && !equipo.fechaFactura && equipo.fechaInicioGarantia) sourceLabel = 'inicio de garantía';
+
+    if (!dateStr && equipo.creadoEn) {
+      if (typeof equipo.creadoEn === 'string') {
+        dateStr = equipo.creadoEn.split('T')[0];
+        sourceLabel = 'alta en sistema';
+      } else if (equipo.creadoEn?.toDate) {
+        dateStr = equipo.creadoEn.toDate().toISOString().split('T')[0];
+        sourceLabel = 'alta en sistema';
+      }
+    }
+
+    if (!dateStr) return { text: 'Sin fecha registrada', yearsNum: '0', sourceLabel: null };
+
     try {
-      const purchaseDate = new Date(dateStr + 'T12:00:00'); // Use noon to avoid timezone shift issues
-      if (isNaN(purchaseDate.getTime())) return null;
+      const cleanDate = dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`;
+      const purchaseDate = new Date(cleanDate);
+      if (isNaN(purchaseDate.getTime())) return { text: 'Fecha no válida', yearsNum: '0', sourceLabel: null };
       const diffMs = Date.now() - purchaseDate.getTime();
-      if (diffMs < 0) return 'Futura compra';
-      
+      if (diffMs < 0) return { text: 'Registro futuro', yearsNum: '0', sourceLabel };
+
       const diffDays = diffMs / (1000 * 60 * 60 * 24);
       const years = diffDays / 365.25;
-      
+
       if (years < 1) {
         const months = Math.round(diffDays / 30.43);
-        if (months === 0) return 'Menos de un mes de uso';
-        return `${months} ${months === 1 ? 'mes' : 'meses'}`;
+        if (months === 0) return { text: 'Menos de 1 mes de antigüedad', yearsNum: '0.1', sourceLabel };
+        return { text: `${months} ${months === 1 ? 'mes' : 'meses'} de antigüedad`, yearsNum: (months / 12).toFixed(1), sourceLabel };
       } else {
         const formattedYears = parseFloat(years.toFixed(1));
-        return `${formattedYears} ${formattedYears === 1 ? 'año' : 'años'}`;
+        return { 
+          text: `${formattedYears} ${formattedYears === 1 ? 'año' : 'años'} de antigüedad`, 
+          yearsNum: `${formattedYears}`, 
+          sourceLabel 
+        };
       }
     } catch (e) {
-      return null;
+      return { text: 'Sin fecha registrada', yearsNum: '0', sourceLabel: null };
     }
+  };
+
+  const getAgeString = (equipo: any) => {
+    const info = getAgeInfo(equipo);
+    return info.sourceLabel ? info.text : null;
   };
 
   // Estados para tickets expandidos
@@ -2332,6 +2358,33 @@ export default function Equipos() {
               <div className="flex-1 overflow-y-auto p-8 bg-slate-50">
                 {activeTab === 'Técnico' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Indicador de Antigüedad del Equipo */}
+                    <div className="md:col-span-2 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/30 border border-amber-200/80 dark:border-amber-900/60 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-sm">
+                      <div className="flex items-center gap-4">
+                        <div className="h-12 w-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200/80 dark:border-amber-800">
+                          <Clock size={24} />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-extrabold text-amber-800 dark:text-amber-300 uppercase tracking-widest block">
+                            Indicador de Antigüedad del Equipo
+                          </span>
+                          <p className="text-xl font-black text-amber-950 dark:text-amber-100 leading-tight mt-0.5">
+                            {getAgeInfo(viewingEquipo).text}
+                          </p>
+                          <p className="text-xs text-amber-800/80 dark:text-amber-300/80 font-medium mt-0.5">
+                            {getAgeInfo(viewingEquipo).sourceLabel 
+                              ? `Calculado a partir de la ${getAgeInfo(viewingEquipo).sourceLabel}`
+                              : 'Registra la fecha de compra o factura en la sección Adquisición'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 text-xs font-black border border-amber-300/80 dark:border-amber-800 shadow-sm">
+                          <Calendar size={14} className="text-amber-600 dark:text-amber-400" />
+                          {getAgeInfo(viewingEquipo).yearsNum !== '0' ? `${getAgeInfo(viewingEquipo).yearsNum} años` : 'N/D'}
+                        </span>
+                      </div>
+                    </div>
                     {/* Tarjeta Información General */}
                     <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm space-y-6">
                       <div className="flex items-center gap-3 text-slate-800 pb-4 border-b border-slate-50">

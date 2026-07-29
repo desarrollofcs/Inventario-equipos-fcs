@@ -65,6 +65,15 @@ export default function Home() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [pendingAuthAction, setPendingAuthAction] = useState<(() => Promise<void> | void) | null>(null);
 
+  // Password reset modal states (for execution from email link)
+  const [resetOobCode, setResetOobCode] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetModalSuccess, setResetModalSuccess] = useState(false);
+  const [resetModalError, setResetModalError] = useState('');
+  const [resetModalLoading, setResetModalLoading] = useState(false);
+
   const navigate = useNavigate();
   const { loginLocally, verify2FA, user, is2FAVerified } = useAuth();
 
@@ -86,6 +95,19 @@ export default function Home() {
       return () => clearTimeout(timer);
     }
   }, [resendCooldown]);
+
+  // Detect reset password action code from URL (coming from email link)
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode');
+    const oobCode = params.get('oobCode');
+
+    if ((mode === 'resetPassword' || mode === 'reset') && oobCode) {
+      setResetOobCode(oobCode);
+      setResetModalOpen(true);
+      setIsLoginModalOpen(false);
+    }
+  }, []);
 
   const initiate2FA = async (userEmail: string, onVerified: () => Promise<void> | void) => {
     setTwoFactorEmail(userEmail);
@@ -376,14 +398,69 @@ export default function Home() {
     }
     setLoading(true);
     try {
-      const { sendPasswordResetEmail } = await import('firebase/auth');
-      await sendPasswordResetEmail(auth, email.trim());
+      auth.languageCode = 'es';
+
+      let customSent = false;
+      try {
+        const res = await fetch('/api/auth/send-password-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim() })
+        });
+        const data = await res.json();
+        if (res.ok && data.mode === 'smtp_custom_spanish') {
+          customSent = true;
+        }
+      } catch (apiErr) {
+        console.debug("Backend custom reset email fallback to client SDK:", apiErr);
+      }
+
+      if (!customSent) {
+        const { sendPasswordResetEmail } = await import('firebase/auth');
+        const actionCodeSettings = {
+          url: `${window.location.origin}/?mode=resetPassword`,
+          handleCodeInApp: true,
+        };
+        await sendPasswordResetEmail(auth, email.trim(), actionCodeSettings);
+      }
+
       setResetSent(true);
-      setError('ENLACE DE RECUPERACIÓN ENVIADO. REVISA TU BANDEJA DE ENTRADA.');
+      setError('ENLACE DE RECUPERACIÓN EN ESPAÑOL ENVIADO. REVISA TU BANDEJA DE ENTRADA O CORREO NO DESEADO.');
     } catch (err: any) {
-      setError('ERROR AL ENVIAR ENLACE: ' + err.message.toUpperCase());
+      setError('ERROR AL ENVIAR ENLACE: ' + (err.message || 'Error al procesar').toUpperCase());
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetOobCode) return;
+    if (newPassword.length < 6) {
+      setResetModalError('LA CONTRASEÑA DEBE TENER AL MENOS 6 CARACTERES.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setResetModalError('LAS CONTRASEÑAS NO COINCIDEN. VERIFICA E INTENTA DE NUEVO.');
+      return;
+    }
+
+    setResetModalLoading(true);
+    setResetModalError('');
+    try {
+      const { confirmPasswordReset } = await import('firebase/auth');
+      await confirmPasswordReset(auth, resetOobCode, newPassword);
+      setResetModalSuccess(true);
+      setTimeout(() => {
+        setResetModalOpen(false);
+        setIsLoginModalOpen(true);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }, 2500);
+    } catch (err: any) {
+      console.error("Error confirming password reset:", err);
+      setResetModalError('EL ENLACE DE RECUPERACIÓN HA EXPIRADO O YA FUE UTILIZADO. SOLICITA UN NUEVO CORREO.');
+    } finally {
+      setResetModalLoading(false);
     }
   };
 
@@ -1035,6 +1112,126 @@ export default function Home() {
                 >
                   Entendido
                 </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal de Restablecimiento de Contraseña (desde Enlace de Correo) */}
+      <AnimatePresence>
+        {resetModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden text-left"
+            >
+              {/* Encabezado Institucional */}
+              <div className="bg-slate-900 text-white p-6 relative overflow-hidden">
+                <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-blue-600/20 rounded-full blur-2xl" />
+                <div className="flex items-center justify-between relative z-10 mb-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="text-blue-400" size={20} />
+                    <span className="text-[10px] font-black uppercase tracking-widest text-blue-300">Fundación Carlos Slim</span>
+                  </div>
+                  <button 
+                    onClick={() => {
+                      setResetModalOpen(false);
+                      window.history.replaceState({}, document.title, window.location.pathname);
+                    }}
+                    className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <h3 className="text-lg font-black tracking-tight text-white relative z-10">
+                  Establecer Nueva Contraseña
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5 relative z-10 font-mono">
+                  SISTEMA DE CONTROL DE INVENTARIO Y SOPORTE TI
+                </p>
+              </div>
+
+              <div className="p-6">
+                {resetModalSuccess ? (
+                  <div className="py-8 text-center space-y-4">
+                    <div className="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
+                      <CheckCircle2 size={36} />
+                    </div>
+                    <div>
+                      <h4 className="text-base font-extrabold text-slate-900">¡Contraseña Actualizada!</h4>
+                      <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
+                        Tu contraseña se ha restablecido correctamente en español. Redirigiendo a inicio de sesión...
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleConfirmResetPassword} className="space-y-4">
+                    <div className="bg-blue-50/70 border border-blue-100 p-3.5 rounded-2xl flex items-start gap-3">
+                      <Key className="text-blue-600 shrink-0 mt-0.5" size={18} />
+                      <p className="text-xs text-blue-900 leading-relaxed font-medium">
+                        Ingresa y confirma tu nueva contraseña institucional para actualizar tu cuenta de acceso.
+                      </p>
+                    </div>
+
+                    {resetModalError && (
+                      <div className="bg-red-50 text-red-700 text-xs font-bold p-3 rounded-xl border border-red-100 flex items-center gap-2">
+                        <AlertTriangle size={16} className="shrink-0" />
+                        <span>{resetModalError}</span>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                        Nueva Contraseña
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition-all text-sm font-sans"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                        Confirmar Nueva Contraseña
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition-all text-sm font-sans"
+                      />
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="submit"
+                        disabled={resetModalLoading}
+                        className="w-full py-3.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm rounded-xl transition-all duration-200 shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                      >
+                        {resetModalLoading ? (
+                          <>
+                            <Loader2 size={18} className="animate-spin" />
+                            <span>ACTUALIZANDO CONTRASEÑA...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check size={18} />
+                            <span>GUARDAR NUEVA CONTRASEÑA</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             </motion.div>
           </div>
