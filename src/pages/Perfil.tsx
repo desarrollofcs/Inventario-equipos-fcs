@@ -253,10 +253,22 @@ export default function Perfil() {
 
       if (type === 'profile') {
         setFormData(prev => ({ ...prev, fotoPerfil: finalUrl }));
-        await updateDoc(doc(db, 'usuarios', user.uid), {
+        await setDoc(doc(db, 'usuarios', user.uid), {
           fotoPerfil: finalUrl,
           actualizadoEn: serverTimestamp()
-        });
+        }, { merge: true });
+
+        // Sync local session storage if present
+        const localSessionStr = sessionStorage.getItem('localUserSession');
+        if (localSessionStr) {
+          try {
+            const parsed = JSON.parse(localSessionStr);
+            sessionStorage.setItem('localUserSession', JSON.stringify({ ...parsed, fotoPerfil: finalUrl }));
+          } catch (e) {
+            console.warn("Failed to sync local session photo:", e);
+          }
+        }
+
         setSuccess('Foto de perfil actualizada correctamente.');
       } else {
         // App settings
@@ -290,14 +302,34 @@ export default function Perfil() {
     setError('');
     
     try {
-      await updateDoc(doc(db, 'usuarios', user.uid), {
+      await setDoc(doc(db, 'usuarios', user.uid), {
         ...formData,
         actualizadoEn: serverTimestamp()
-      });
+      }, { merge: true });
+
+      // Sync local session storage if present
+      const localSessionStr = sessionStorage.getItem('localUserSession');
+      if (localSessionStr) {
+        try {
+          const parsed = JSON.parse(localSessionStr);
+          sessionStorage.setItem('localUserSession', JSON.stringify({
+            ...parsed,
+            displayName: formData.nombreCompleto,
+            telefono: formData.telefono,
+            puesto: formData.puesto,
+            area: formData.area,
+            fotoPerfil: formData.fotoPerfil
+          }));
+        } catch (e) {
+          console.warn("Failed to sync local session data:", e);
+        }
+      }
+
       setSuccess('Perfil actualizado correctamente.');
-    } catch (err) {
+      setIsEditing(false);
+    } catch (err: any) {
       console.error(err);
-      setError('Error al actualizar el perfil.');
+      setError('Error al actualizar el perfil: ' + (err.message || 'Ocurrió un error'));
     } finally {
       setLoading(false);
     }
