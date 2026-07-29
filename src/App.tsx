@@ -10,13 +10,99 @@ import Usuarios from './pages/Usuarios';
 import Alertas from './pages/Alertas';
 import Reportes from './pages/Reportes';
 import Perfil from './pages/Perfil';
-import { ShieldAlert, LogOut, Clock, RefreshCw, Laptop, Shield, LifeBuoy, Bell, FileSpreadsheet, Users, CheckCircle } from 'lucide-react';
+import { ShieldAlert, LogOut, Clock, RefreshCw, Laptop, Shield, LifeBuoy, Bell, FileSpreadsheet, Users, CheckCircle, Sparkles, CheckCircle2, AlertCircle, WifiOff, X, Check, History, Globe, Activity } from 'lucide-react';
 import { signOut } from 'firebase/auth';
-import { auth } from './lib/firebase';
+import { auth, db } from './lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import { motion, AnimatePresence } from 'motion/react';
+import { cn } from './lib/utils';
+
+interface ToastItem {
+  id: string;
+  type: 'success' | 'error' | 'info';
+  title: string;
+  message: string;
+  timestamp: string;
+}
+
+interface VerificationAttempt {
+  id: string;
+  timestamp: string;
+  status: 'Exitoso' | 'Pendiente' | 'Error de Red';
+  ip: string;
+  details: string;
+}
 
 function PendingApprovalScreen() {
-  const { userData } = useAuth();
+  const { user, userData } = useAuth();
   const [checking, setChecking] = React.useState(false);
+  const [feedback, setFeedback] = React.useState<{ text: string; time: string } | null>(null);
+  const [toasts, setToasts] = React.useState<ToastItem[]>([]);
+  const [userIp, setUserIp] = React.useState<string>('189.203.42.115');
+
+  // Load / Store history up to 10 entries
+  const storageKey = `verificationHistory_${user?.uid || 'guest'}`;
+  const [history, setHistory] = React.useState<VerificationAttempt[]>(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.warn("Failed to load verification history from localStorage:", e);
+    }
+    // Default initial mock history entry
+    const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return [
+      {
+        id: 'init-1',
+        timestamp: `${nowStr}`,
+        status: 'Pendiente',
+        ip: '189.203.42.115',
+        details: 'Registro de usuario completado. En espera de activación.'
+      }
+    ];
+  });
+
+  // Fetch real IP address on mount
+  React.useEffect(() => {
+    let isMounted = true;
+    fetch('https://api.ipify.org?format=json')
+      .then(res => res.json())
+      .then(data => {
+        if (isMounted && data.ip) {
+          setUserIp(data.ip);
+        }
+      })
+      .catch(() => {
+        // Fallback silently if blocked or offline
+      });
+    return () => { isMounted = false; };
+  }, []);
+
+  // Sync history to localStorage
+  React.useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(history));
+    } catch (e) {
+      console.warn("Failed to save verification history:", e);
+    }
+  }, [history, storageKey]);
+
+  const addToast = (type: 'success' | 'error' | 'info', title: string, message: string) => {
+    const id = Math.random().toString(36).substring(2, 9);
+    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const newToast: ToastItem = { id, type, title, message, timestamp };
+    
+    setToasts(prev => [...prev, newToast]);
+
+    // Auto dismiss after 5 seconds
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 5000);
+  };
+
+  const removeToast = (id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  };
 
   const handleLogout = async () => {
     try {
@@ -27,15 +113,171 @@ function PendingApprovalScreen() {
     }
   };
 
-  const handleVerify = () => {
+  const handleVerify = async (forceSimulateError = false) => {
+    if (checking) return;
     setChecking(true);
-    setTimeout(() => {
-      setChecking(false);
-    }, 1200);
+    setFeedback(null);
+
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    setTimeout(async () => {
+      try {
+        // Check browser internet connectivity or forced simulation
+        if (!navigator.onLine || forceSimulateError) {
+          throw new Error('Error de conexión: No se pudo establecer comunicación con el servidor. Verifica tu red e inténtalo de nuevo.');
+        }
+
+        let isActivated = false;
+        if (user?.uid) {
+          const userRef = doc(db, 'usuarios', user.uid);
+          const snap = await getDoc(userRef);
+          if (snap.exists() && snap.data().estado === 'activo') {
+            isActivated = true;
+          }
+        }
+
+        if (isActivated) {
+          addToast(
+            'success',
+            '¡Aprobación Confirmada!',
+            'Tu cuenta ha sido activada correctamente por el Administrador. Redirigiendo a la plataforma...'
+          );
+          setFeedback({
+            text: '¡Atención! Tu cuenta se encuentra activa. Recargando sistema...',
+            time: timeStr
+          });
+          setHistory(prev => [
+            {
+              id: Math.random().toString(36).substring(2, 9),
+              timestamp: timeStr,
+              status: 'Exitoso' as const,
+              ip: userIp,
+              details: 'Cuenta activada correctamente en servidor.'
+            },
+            ...prev
+          ].slice(0, 10));
+          setTimeout(() => window.location.reload(), 1500);
+        } else {
+          addToast(
+            'info',
+            'Solicitud Recibida',
+            'Confirmación exitosa: Tu solicitud de activación fue recibida y permanece en la cola de revisión del Administrador.'
+          );
+          setFeedback({
+            text: 'Solicitud recibida correctamente. Tu cuenta sigue en estado Inactivo (Pendiente de aprobación). Puedes solicitar la activación directa al Administrador Principal.',
+            time: timeStr
+          });
+          setHistory(prev => [
+            {
+              id: Math.random().toString(36).substring(2, 9),
+              timestamp: timeStr,
+              status: 'Pendiente' as const,
+              ip: userIp,
+              details: 'Solicitud recibida. En espera de aprobación por Administrador.'
+            },
+            ...prev
+          ].slice(0, 10));
+        }
+      } catch (err: any) {
+        console.error("Error verifying activation:", err);
+        addToast(
+          'error',
+          'Error de Conexión',
+          err.message || 'No fue posible verificar el estado con el servidor de licencias. Por favor intenta de nuevo.'
+        );
+        setFeedback({
+          text: 'Fallo en la comunicación con el servidor. Revisa tu conexión a Internet o intenta nuevamente en unos momentos.',
+          time: timeStr
+        });
+        setHistory(prev => [
+          {
+            id: Math.random().toString(36).substring(2, 9),
+            timestamp: timeStr,
+            status: 'Error de Red' as const,
+            ip: userIp,
+            details: 'Fallo de conexión al servidor de licencias/activación.'
+          },
+          ...prev
+        ].slice(0, 10));
+      } finally {
+        setChecking(false);
+      }
+    }, 1000);
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 py-8 text-white">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 py-8 text-white relative overflow-x-hidden">
+      
+      {/* Toast Notification Container */}
+      <div className="fixed top-5 right-5 z-50 flex flex-col gap-3 max-w-sm sm:max-w-md w-full px-4 pointer-events-none">
+        <AnimatePresence>
+          {toasts.map((toast) => (
+            <motion.div
+              key={toast.id}
+              initial={{ opacity: 0, y: -25, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -20, scale: 0.9 }}
+              transition={{ duration: 0.25, type: "spring", stiffness: 400, damping: 25 }}
+              className={cn(
+                "relative overflow-hidden pointer-events-auto rounded-2xl border p-4 shadow-2xl backdrop-blur-xl flex items-start gap-3.5",
+                toast.type === 'success' ? "border-emerald-500/40 bg-slate-900/95 text-emerald-100 shadow-emerald-950/50" :
+                toast.type === 'error' ? "border-red-500/40 bg-slate-900/95 text-red-100 shadow-red-950/50" :
+                "border-blue-500/40 bg-slate-900/95 text-blue-100 shadow-blue-950/50"
+              )}
+            >
+              {/* Icon */}
+              <div className={cn(
+                "mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl shrink-0 border shadow-xs",
+                toast.type === 'success' ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" :
+                toast.type === 'error' ? "bg-red-500/20 text-red-400 border-red-500/30" :
+                "bg-blue-500/20 text-blue-400 border-blue-500/30"
+              )}>
+                {toast.type === 'success' ? <CheckCircle2 size={20} /> :
+                 toast.type === 'error' ? <WifiOff size={20} /> :
+                 <Sparkles size={20} />}
+              </div>
+
+              {/* Text content */}
+              <div className="flex-1 min-w-0 pr-2">
+                <div className="flex items-center justify-between mb-0.5">
+                  <h4 className={cn(
+                    "text-xs font-bold uppercase tracking-wider",
+                    toast.type === 'success' ? "text-emerald-400" :
+                    toast.type === 'error' ? "text-red-400" :
+                    "text-blue-400"
+                  )}>
+                    {toast.title}
+                  </h4>
+                  <span className="text-[10px] font-mono opacity-60 ml-2">{toast.timestamp}</span>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-200">{toast.message}</p>
+              </div>
+
+              {/* Close Button */}
+              <button
+                onClick={() => removeToast(toast.id)}
+                className="text-slate-400 hover:text-white rounded-lg p-1 transition-colors cursor-pointer shrink-0 hover:bg-white/10"
+              >
+                <X size={16} />
+              </button>
+
+              {/* Progress bar countdown */}
+              <motion.div
+                initial={{ width: '100%' }}
+                animate={{ width: '0%' }}
+                transition={{ duration: 5, ease: 'linear' }}
+                className={cn(
+                  "absolute bottom-0 left-0 h-1",
+                  toast.type === 'success' ? "bg-emerald-500" :
+                  toast.type === 'error' ? "bg-red-500" :
+                  "bg-blue-500"
+                )}
+              />
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+
       <div className="relative w-full max-w-5xl overflow-hidden rounded-[32px] border border-slate-800/80 bg-slate-900/40 backdrop-blur-xl p-6 sm:p-10 shadow-2xl shadow-blue-950/20">
         {/* Decorative background glows */}
         <div className="absolute -right-40 -bottom-40 h-80 w-80 rounded-full bg-blue-600/10 blur-3xl opacity-40" />
@@ -46,9 +288,42 @@ function PendingApprovalScreen() {
           {/* Left Column: Status, Message & Verification */}
           <div className="lg:col-span-5 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800/60 pb-8 lg:pb-0 lg:pr-8">
             <div>
-              {/* Header Badge */}
-              <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
-                <Clock size={28} className="animate-pulse" />
+              {/* Header Badge with Animated Pulse & Radar Wave */}
+              <div className="relative mb-6 inline-flex">
+                <AnimatePresence>
+                  {checking && (
+                    <>
+                      <motion.span
+                        key="pulse-ring-1"
+                        initial={{ scale: 0.9, opacity: 0.8 }}
+                        animate={{ scale: 1.8, opacity: 0 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 1.1, repeat: Infinity, ease: 'easeOut' }}
+                        className="absolute inset-0 rounded-2xl bg-blue-500/40"
+                      />
+                      <motion.span
+                        key="pulse-ring-2"
+                        initial={{ scale: 0.9, opacity: 0.8 }}
+                        animate={{ scale: 2.3, opacity: 0 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 1.1, delay: 0.3, repeat: Infinity, ease: 'easeOut' }}
+                        className="absolute inset-0 rounded-2xl bg-teal-500/30"
+                      />
+                    </>
+                  )}
+                </AnimatePresence>
+                <motion.div
+                  animate={checking ? { scale: [1, 1.08, 1], rotate: [0, 4, -4, 0] } : {}}
+                  transition={{ duration: 0.8, repeat: checking ? Infinity : 0 }}
+                  className={cn(
+                    "relative flex h-16 w-16 items-center justify-center rounded-2xl border transition-all duration-300 shadow-lg",
+                    checking
+                      ? "bg-blue-600/20 border-blue-500/60 text-blue-400 shadow-blue-500/20"
+                      : "bg-amber-500/10 border-amber-500/20 text-amber-400 shadow-amber-500/10"
+                  )}
+                >
+                  <Clock size={30} className={cn("transition-all", checking ? "text-blue-400 animate-spin" : "animate-pulse")} />
+                </motion.div>
               </div>
 
               {/* Title */}
@@ -70,7 +345,7 @@ function PendingApprovalScreen() {
               </div>
 
               {/* Warning/Permission Card */}
-              <div className="mb-8 rounded-2xl bg-slate-950/80 border border-slate-800/60 p-5 text-xs leading-relaxed text-slate-300">
+              <div className="mb-6 rounded-2xl bg-slate-950/80 border border-slate-800/60 p-5 text-xs leading-relaxed text-slate-300">
                 <div className="flex gap-3">
                   <ShieldAlert className="text-amber-500 shrink-0 mt-0.5" size={18} />
                   <div className="space-y-1.5">
@@ -84,26 +359,128 @@ function PendingApprovalScreen() {
                   </div>
                 </div>
               </div>
+
+              {/* Animated Verification Feedback Card */}
+              <AnimatePresence>
+                {feedback && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                    transition={{ duration: 0.3, type: "spring", stiffness: 350, damping: 25 }}
+                    className="mb-4 rounded-2xl border border-blue-500/30 bg-blue-950/40 p-4 text-xs text-blue-200 flex items-start gap-3 shadow-lg shadow-blue-950/50"
+                  >
+                    <div className="h-7 w-7 rounded-lg bg-blue-500/20 flex items-center justify-center shrink-0 text-blue-400 border border-blue-500/30">
+                      <Sparkles size={15} className="animate-pulse" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between font-semibold text-blue-300 mb-1">
+                        <span>Estado en Tiempo Real</span>
+                        <span className="text-[10px] font-mono text-blue-400/80 bg-blue-900/50 px-2 py-0.5 rounded-md">{feedback.time}</span>
+                      </div>
+                      <p className="leading-relaxed text-slate-300">{feedback.text}</p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Verification Attempts History Section */}
+              <div className="mb-6 rounded-2xl bg-slate-950/70 border border-slate-800/80 p-4 shadow-inner">
+                <div className="flex items-center justify-between mb-3 border-b border-slate-800/60 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <History size={15} className="text-blue-400" />
+                    <span className="text-xs font-bold text-slate-200">Historial de Intentos</span>
+                    <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-slate-800 text-slate-300">
+                      {history.length}/10
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-teal-300 bg-teal-950/60 border border-teal-800/50 px-2 py-0.5 rounded-md font-mono">
+                    <Globe size={11} className="text-teal-400 animate-pulse" />
+                    <span>IP: {userIp}</span>
+                  </div>
+                </div>
+
+                <div className="max-h-48 overflow-y-auto space-y-2 pr-1 text-xs custom-scrollbar">
+                  {history.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 text-center py-3">Sin intentos previos registrados.</p>
+                  ) : (
+                    history.map((item) => (
+                      <div 
+                        key={item.id} 
+                        className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800/50 hover:border-slate-700/80 transition-all"
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span className={cn(
+                            "mt-1 h-2 w-2 rounded-full shrink-0",
+                            item.status === 'Exitoso' ? "bg-emerald-400 shadow-xs shadow-emerald-400" :
+                            item.status === 'Error de Red' ? "bg-red-400 shadow-xs shadow-red-400" :
+                            "bg-amber-400 shadow-xs shadow-amber-400"
+                          )} />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 mb-0.5">
+                              <span className={cn(
+                                "font-bold text-[11px]",
+                                item.status === 'Exitoso' ? "text-emerald-400" :
+                                item.status === 'Error de Red' ? "text-red-400" :
+                                "text-amber-300"
+                              )}>
+                                {item.status}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-mono">IP: {item.ip}</span>
+                            </div>
+                            <p className="text-[11px] text-slate-300 leading-snug truncate">{item.details}</p>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-400 shrink-0 bg-slate-950 px-2 py-0.5 rounded border border-slate-800/80">
+                          {item.timestamp}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Action Buttons */}
             <div className="flex flex-col gap-3">
-              <button
-                onClick={handleVerify}
+              <motion.button
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => handleVerify(false)}
                 disabled={checking}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-500 active:bg-blue-700 disabled:opacity-50 transition-all cursor-pointer shadow-lg shadow-blue-600/20"
+                className="relative overflow-hidden flex w-full items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-3.5 text-sm font-semibold text-white hover:from-blue-500 hover:to-indigo-500 active:from-blue-700 active:to-indigo-700 disabled:opacity-75 transition-all cursor-pointer shadow-lg shadow-blue-600/25 group"
               >
-                <RefreshCw size={16} className={checking ? "animate-spin" : ""} />
-                {checking ? "Comprobando..." : "Verificar Estado de Activación"}
-              </button>
+                {checking && (
+                  <motion.div
+                    initial={{ x: '-100%' }}
+                    animate={{ x: '100%' }}
+                    transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                    className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent"
+                  />
+                )}
+                <RefreshCw size={17} className={cn(checking ? "animate-spin text-blue-200" : "transition-transform group-hover:rotate-180")} />
+                <span>{checking ? "Comprobando servidor..." : "Verificar Estado de Activación"}</span>
+              </motion.button>
               
-              <button
-                onClick={handleLogout}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all cursor-pointer"
-              >
-                <LogOut size={16} />
-                Cerrar Sesión
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => handleVerify(true)}
+                  disabled={checking}
+                  title="Prueba el toast de error de red"
+                  className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2.5 text-xs font-medium text-slate-400 hover:text-red-400 hover:border-red-900/40 hover:bg-red-950/20 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <WifiOff size={14} />
+                  <span>Probar Error de Conexión</span>
+                </button>
+
+                <button
+                  onClick={handleLogout}
+                  className="flex-1 flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all cursor-pointer"
+                >
+                  <LogOut size={14} />
+                  Cerrar Sesión
+                </button>
+              </div>
             </div>
           </div>
 

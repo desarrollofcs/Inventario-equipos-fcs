@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, 
@@ -13,14 +13,19 @@ import {
   Laptop,
   Sun,
   Moon,
-  Search
+  Search,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { signOut } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
 import { collection, query, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { cn, isLightColor } from '../lib/utils';
+import { Alerta } from '../types';
 
 interface NavItemProps {
   key?: React.Key;
@@ -72,6 +77,10 @@ function NavItem({ to, icon, label, onClick, isLight, badge }: NavItemProps) {
 export default function Layout({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activeAlertsCount, setActiveAlertsCount] = useState(0);
+  const [activeAlertsList, setActiveAlertsList] = useState<Alerta[]>([]);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement>(null);
+
   const { userData, appConfig, logout2FA } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -80,13 +89,32 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     const q = query(collection(db, 'alertas'));
     const unsubscribe = onSnapshot(q, (snap) => {
       // Filter active alerts
-      const activeAlerts = snap.docs.map(doc => doc.data()).filter(a => a.estado === 'Activa');
+      const activeAlerts = snap.docs
+        .map(doc => ({ id: doc.id, ...doc.data() } as Alerta))
+        .filter(a => a.estado === 'Activa');
+      
       setActiveAlertsCount(activeAlerts.length);
+      setActiveAlertsList(activeAlerts);
     }, (err) => {
       console.warn("Sidebar alerts subscription error:", err);
     });
     return () => unsubscribe();
   }, []);
+
+  // Close notifications dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setIsNotificationsOpen(false);
+      }
+    };
+    if (isNotificationsOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isNotificationsOpen]);
 
   const isSidebarLight = appConfig?.sidebarColor ? isLightColor(appConfig.sidebarColor) : false;
   const defaultLogo = "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11";
@@ -238,12 +266,121 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               {theme === 'light' ? <Moon size={20} /> : <Sun size={20} />}
             </button>
 
-            <button className="relative rounded-full p-2 text-slate-400 dark:text-slate-350 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400 transition-all duration-200">
-              <Bell size={20} />
-              <span className="absolute -top-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#ef4444] text-[10px] font-bold text-white ring-2 ring-white dark:ring-slate-900 shadow-sm">
-                2
-              </span>
-            </button>
+            {/* Bell Notifications Dropdown */}
+            <div className="relative" ref={notifRef}>
+              <button 
+                onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
+                className={cn(
+                  "relative rounded-full p-2 transition-all duration-200 cursor-pointer",
+                  isNotificationsOpen 
+                    ? "bg-blue-50 dark:bg-slate-800 text-blue-600 dark:text-blue-400" 
+                    : "text-slate-400 dark:text-slate-350 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400"
+                )}
+                title="Notificaciones y Alertas"
+              >
+                <Bell size={20} />
+                {activeAlertsCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#ef4444] text-[10px] font-bold text-white ring-2 ring-white dark:ring-slate-900 shadow-sm animate-pulse">
+                    {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
+                  </span>
+                )}
+              </button>
+
+              <AnimatePresence>
+                {isNotificationsOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl z-50 overflow-hidden"
+                  >
+                    {/* Header */}
+                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-4 py-3 bg-slate-50/50 dark:bg-slate-900/50">
+                      <div className="flex items-center gap-2">
+                        <Bell size={16} className="text-blue-600 dark:text-blue-400" />
+                        <span className="font-bold text-sm text-slate-900 dark:text-slate-100">Centro de Alertas</span>
+                        {activeAlertsCount > 0 && (
+                          <span className="rounded-full bg-red-100 dark:bg-red-950/60 px-2 py-0.5 text-[11px] font-extrabold text-red-600 dark:text-red-400">
+                            {activeAlertsCount} {activeAlertsCount === 1 ? 'activa' : 'activas'}
+                          </span>
+                        )}
+                      </div>
+                      <button 
+                        onClick={() => setIsNotificationsOpen(false)}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    {/* Content List */}
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60">
+                      {activeAlertsList.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center p-6 text-center text-slate-500 dark:text-slate-400">
+                          <CheckCircle2 size={36} className="text-emerald-500 mb-2 stroke-[1.5]" />
+                          <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">¡Todo bajo control!</p>
+                          <p className="text-xs text-slate-450 dark:text-slate-500 mt-1">No hay alertas activas pendientes en el sistema.</p>
+                        </div>
+                      ) : (
+                        activeAlertsList.slice(0, 5).map((alerta) => (
+                          <div 
+                            key={alerta.id}
+                            onClick={() => {
+                              setIsNotificationsOpen(false);
+                              navigate('/alertas');
+                            }}
+                            className="p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex items-start gap-3 group"
+                          >
+                            <div className={cn(
+                              "mt-0.5 flex h-8 w-8 items-center justify-center rounded-xl shrink-0 shadow-xs",
+                              alerta.nivelAlerta === 'Alta' ? "bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400" :
+                              alerta.nivelAlerta === 'Media' ? "bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400" :
+                              "bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400"
+                            )}>
+                              <AlertTriangle size={16} />
+                            </div>
+                            <div className="flex-1 min-w-0 space-y-0.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{alerta.tipoAlerta}</span>
+                                <span className={cn(
+                                  "text-[10px] font-extrabold px-1.5 py-0.5 rounded-md uppercase tracking-wider",
+                                  alerta.nivelAlerta === 'Alta' ? "bg-red-50 dark:bg-red-950/80 text-red-600 dark:text-red-400" :
+                                  alerta.nivelAlerta === 'Media' ? "bg-amber-50 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400" :
+                                  "bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400"
+                                )}>
+                                  {alerta.nivelAlerta}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">{alerta.mensaje}</p>
+                              {alerta.diasRestantes !== undefined && (
+                                <p className="text-[10px] text-slate-400 font-medium">
+                                  {alerta.diasRestantes <= 0 ? 'Vencido' : `Vence en ${alerta.diasRestantes} días`}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Footer */}
+                    <div className="border-t border-slate-100 dark:border-slate-800 p-2.5 bg-slate-50/50 dark:bg-slate-900/50 text-center">
+                      <button
+                        onClick={() => {
+                          setIsNotificationsOpen(false);
+                          navigate('/alertas');
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer"
+                      >
+                        <span>Ver todas las alertas en el módulo</span>
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </header>
 
