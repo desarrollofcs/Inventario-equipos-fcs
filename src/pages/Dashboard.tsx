@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { Equipo, Usuario, Alerta } from '../types';
 import { cn, formatDate, getStatusColor } from '../lib/utils';
+import { buildEquipoFullExportData, createAndDownloadXlsx } from '../lib/exportUtils';
 import { syncAlerts } from '../lib/alerts';
 import { useAuth } from '../context/AuthContext';
 import { motion, AnimatePresence } from 'motion/react';
@@ -532,19 +533,9 @@ export default function Dashboard() {
   });
 
   const exportToExcel = () => {
-    const dataToExport = equipos.map(e => ({
-      'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-      'Marca': e.marca,
-      'Modelo': e.modelo,
-      'Estado': e.estado,
-      'Usuario': e.usuarioAsignadoNombre || 'No asignado',
-      'Garantía': e.fechaVencimientoGarantia || 'N/A'
-    }));
-    const ws = XLSX.utils.json_to_sheet(dataToExport);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Inventario");
+    const dataToExport = equipos.map(buildEquipoFullExportData);
     const date = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(wb, `inventario-dashboard-${date}.xlsx`);
+    createAndDownloadXlsx(dataToExport, "Inventario Dashboard", `inventario-dashboard-${date}`);
   };
 
   const handleAiInterpretation = async () => {

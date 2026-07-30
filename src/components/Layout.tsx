@@ -122,6 +122,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const handleLogout = async () => {
     try {
       sessionStorage.removeItem('localUserSession');
+      localStorage.removeItem('localUserSession');
       logout2FA();
       await signOut(auth);
       navigate('/');

@@ -341,11 +341,13 @@ export default function Perfil() {
         }, { merge: true });
 
         // Sync local session storage if present
-        const localSessionStr = sessionStorage.getItem('localUserSession');
+        const localSessionStr = sessionStorage.getItem('localUserSession') || localStorage.getItem('localUserSession');
         if (localSessionStr) {
           try {
             const parsed = JSON.parse(localSessionStr);
-            sessionStorage.setItem('localUserSession', JSON.stringify({ ...parsed, fotoPerfil: finalUrl }));
+            const updated = { ...parsed, fotoPerfil: finalUrl };
+            sessionStorage.setItem('localUserSession', JSON.stringify(updated));
+            localStorage.setItem('localUserSession', JSON.stringify(updated));
           } catch (e) {
             console.warn("Failed to sync local session photo:", e);
           }
@@ -392,18 +394,20 @@ export default function Perfil() {
       }, { merge: true });
 
       // Sync local session storage if present
-      const localSessionStr = sessionStorage.getItem('localUserSession');
+      const localSessionStr = sessionStorage.getItem('localUserSession') || localStorage.getItem('localUserSession');
       if (localSessionStr) {
         try {
           const parsed = JSON.parse(localSessionStr);
-          sessionStorage.setItem('localUserSession', JSON.stringify({
+          const updated = {
             ...parsed,
             displayName: formData.nombreCompleto,
             telefono: formData.telefono,
             puesto: formData.puesto,
             area: formData.area,
             fotoPerfil: formData.fotoPerfil
-          }));
+          };
+          sessionStorage.setItem('localUserSession', JSON.stringify(updated));
+          localStorage.setItem('localUserSession', JSON.stringify(updated));
         } catch (e) {
           console.warn("Failed to sync local session data:", e);
         }

@@ -649,50 +649,115 @@ export default function Equipos() {
     }
   };
 
-  // Helper calculating detailed age info of the equipment in years or months
-  const getAgeInfo = (equipo: any) => {
-    if (!equipo) return { text: 'Sin fecha registrada', yearsNum: '0', sourceLabel: null };
-    let dateStr = equipo.fechaCompra || equipo.fechaFactura || equipo.fechaInicioGarantia;
-    let sourceLabel = 'fecha de compra';
-    if (!equipo.fechaCompra && equipo.fechaFactura) sourceLabel = 'fecha de factura';
-    else if (!equipo.fechaCompra && !equipo.fechaFactura && equipo.fechaInicioGarantia) sourceLabel = 'inicio de garantía';
-
-    if (!dateStr && equipo.creadoEn) {
-      if (typeof equipo.creadoEn === 'string') {
-        dateStr = equipo.creadoEn.split('T')[0];
-        sourceLabel = 'alta en sistema';
-      } else if (equipo.creadoEn?.toDate) {
-        dateStr = equipo.creadoEn.toDate().toISOString().split('T')[0];
-        sourceLabel = 'alta en sistema';
+  // Helper to parse any date representation (YYYY-MM-DD, DD/MM/YYYY, Timestamp, Date, etc.)
+  const parseAnyDate = (val: any): Date | null => {
+    if (!val) return null;
+    if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+    if (typeof val?.toDate === 'function') {
+      try {
+        const d = val.toDate();
+        return isNaN(d.getTime()) ? null : d;
+      } catch (e) {
+        // ignore
       }
     }
+    if (typeof val === 'number') {
+      const d = new Date(val);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    if (typeof val === 'object' && val.seconds) {
+      const d = new Date(val.seconds * 1000);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) return null;
 
-    if (!dateStr) return { text: 'Sin fecha registrada', yearsNum: '0', sourceLabel: null };
-
-    try {
-      const cleanDate = dateStr.includes('T') ? dateStr : `${dateStr}T12:00:00`;
-      const purchaseDate = new Date(cleanDate);
-      if (isNaN(purchaseDate.getTime())) return { text: 'Fecha no válida', yearsNum: '0', sourceLabel: null };
-      const diffMs = Date.now() - purchaseDate.getTime();
-      if (diffMs < 0) return { text: 'Registro futuro', yearsNum: '0', sourceLabel };
-
-      const diffDays = diffMs / (1000 * 60 * 60 * 24);
-      const years = diffDays / 365.25;
-
-      if (years < 1) {
-        const months = Math.round(diffDays / 30.43);
-        if (months === 0) return { text: 'Menos de 1 mes de antigüedad', yearsNum: '0.1', sourceLabel };
-        return { text: `${months} ${months === 1 ? 'mes' : 'meses'} de antigüedad`, yearsNum: (months / 12).toFixed(1), sourceLabel };
-      } else {
-        const formattedYears = parseFloat(years.toFixed(1));
-        return { 
-          text: `${formattedYears} ${formattedYears === 1 ? 'año' : 'años'} de antigüedad`, 
-          yearsNum: `${formattedYears}`, 
-          sourceLabel 
-        };
+      // Format DD/MM/YYYY or DD-MM-YYYY
+      const ddmmyyyyMatch = trimmed.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      if (ddmmyyyyMatch) {
+        const day = parseInt(ddmmyyyyMatch[1], 10);
+        const month = parseInt(ddmmyyyyMatch[2], 10) - 1;
+        const year = parseInt(ddmmyyyyMatch[3], 10);
+        const d = new Date(year, month, day, 12, 0, 0);
+        return isNaN(d.getTime()) ? null : d;
       }
-    } catch (e) {
-      return { text: 'Sin fecha registrada', yearsNum: '0', sourceLabel: null };
+
+      // Format YYYY/MM/DD or YYYY-MM-DD
+      const yyyymmddMatch = trimmed.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+      if (yyyymmddMatch) {
+        const year = parseInt(yyyymmddMatch[1], 10);
+        const month = parseInt(yyyymmddMatch[2], 10) - 1;
+        const day = parseInt(yyyymmddMatch[3], 10);
+        const d = new Date(year, month, day, 12, 0, 0);
+        return isNaN(d.getTime()) ? null : d;
+      }
+
+      // ISO or default Date parsing
+      const cleanDate = trimmed.includes('T') ? trimmed : `${trimmed}T12:00:00`;
+      const d = new Date(cleanDate);
+      if (!isNaN(d.getTime())) return d;
+
+      const fallbackD = new Date(trimmed);
+      if (!isNaN(fallbackD.getTime())) return fallbackD;
+    }
+    return null;
+  };
+
+  // Helper calculating detailed age info of the equipment in years or months
+  const getAgeInfo = (equipo: any) => {
+    if (!equipo) return { text: 'Sin fecha registrada', yearsNum: '0', yearsVal: 0, sourceLabel: null, colorCategory: 'neutral' as const };
+
+    let rawDate: any = null;
+    let sourceLabel: string | null = null;
+
+    if (equipo.fechaCompra && String(equipo.fechaCompra).trim() !== '') {
+      rawDate = equipo.fechaCompra;
+      sourceLabel = 'fecha de compra';
+    } else if (equipo.fechaFactura && String(equipo.fechaFactura).trim() !== '') {
+      rawDate = equipo.fechaFactura;
+      sourceLabel = 'fecha de factura';
+    } else if (equipo.fechaInicioGarantia && String(equipo.fechaInicioGarantia).trim() !== '') {
+      rawDate = equipo.fechaInicioGarantia;
+      sourceLabel = 'inicio de garantía';
+    } else if (equipo.creadoEn) {
+      rawDate = equipo.creadoEn;
+      sourceLabel = 'alta en sistema';
+    }
+
+    if (!rawDate) return { text: 'Sin fecha registrada', yearsNum: '0', yearsVal: 0, sourceLabel: null, colorCategory: 'neutral' as const };
+
+    const purchaseDate = parseAnyDate(rawDate);
+    if (!purchaseDate) return { text: 'Sin fecha registrada', yearsNum: '0', yearsVal: 0, sourceLabel: null, colorCategory: 'neutral' as const };
+
+    const diffMs = Date.now() - purchaseDate.getTime();
+    if (diffMs < 0) return { text: 'Registro futuro', yearsNum: '0', yearsVal: 0, sourceLabel, colorCategory: 'neutral' as const };
+
+    const diffDays = diffMs / (1000 * 60 * 60 * 24);
+    const years = diffDays / 365.25;
+
+    let colorCategory: 'green' | 'yellow' | 'red' | 'neutral' = 'neutral';
+    if (years < 3.0) {
+      colorCategory = 'green';
+    } else if (years <= 4.0) {
+      colorCategory = 'yellow';
+    } else {
+      colorCategory = 'red';
+    }
+
+    if (years < 1) {
+      const months = Math.round(diffDays / 30.43);
+      if (months <= 0) return { text: 'Menos de 1 mes de antigüedad', yearsNum: '0.1', yearsVal: years, sourceLabel, colorCategory };
+      return { text: `${months} ${months === 1 ? 'mes' : 'meses'} de antigüedad`, yearsNum: (months / 12).toFixed(1), yearsVal: years, sourceLabel, colorCategory };
+    } else {
+      const formattedYears = parseFloat(years.toFixed(1));
+      return { 
+        text: `${formattedYears} ${formattedYears === 1 ? 'año' : 'años'} de antigüedad`, 
+        yearsNum: `${formattedYears}`, 
+        yearsVal: years,
+        sourceLabel,
+        colorCategory
+      };
     }
   };
 
@@ -1169,6 +1234,16 @@ export default function Equipos() {
       unsubscribeUsuarios();
     };
   }, []);
+
+  // Keep viewingEquipo up to date when equipos list updates
+  useEffect(() => {
+    if (viewingEquipo) {
+      const updated = equipos.find(e => e.id === viewingEquipo.id);
+      if (updated) {
+        setViewingEquipo(updated);
+      }
+    }
+  }, [equipos]);
 
   const handleOpenModal = (equipo: Equipo | null = null) => {
     if (equipo) {
@@ -2282,12 +2357,27 @@ export default function Equipos() {
                       <span className="bg-emerald-50 text-emerald-600 border border-emerald-100 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider shrink-0">
                         Uso: {viewingEquipo.estado || 'Disponible'}
                       </span>
-                      {getAgeString(viewingEquipo) && (
-                        <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0">
-                          <Calendar size={12} className="text-amber-600 shrink-0" />
-                          Antigüedad: {getAgeString(viewingEquipo)}
-                        </span>
-                      )}
+                      {getAgeString(viewingEquipo) && (() => {
+                        const ageInfo = getAgeInfo(viewingEquipo);
+                        let badgeStyle = "bg-slate-50 text-slate-800 border-slate-200";
+                        let iconStyle = "text-slate-500";
+                        if (ageInfo.colorCategory === 'green') {
+                          badgeStyle = "bg-emerald-50 text-emerald-800 border-emerald-200";
+                          iconStyle = "text-emerald-600";
+                        } else if (ageInfo.colorCategory === 'yellow') {
+                          badgeStyle = "bg-amber-50 text-amber-800 border-amber-200";
+                          iconStyle = "text-amber-600";
+                        } else if (ageInfo.colorCategory === 'red') {
+                          badgeStyle = "bg-rose-50 text-rose-800 border-rose-200";
+                          iconStyle = "text-rose-600";
+                        }
+                        return (
+                          <span className={cn("border px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0", badgeStyle)}>
+                            <Calendar size={12} className={cn("shrink-0", iconStyle)} />
+                            Antigüedad: {getAgeString(viewingEquipo)}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     {/* Tercer renglón: A quién está asignado el equipo actual */}
@@ -2358,33 +2448,87 @@ export default function Equipos() {
               <div className="flex-1 overflow-y-auto p-8 bg-slate-50">
                 {activeTab === 'Técnico' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* Indicador de Antigüedad del Equipo */}
-                    <div className="md:col-span-2 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/30 border border-amber-200/80 dark:border-amber-900/60 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-sm">
-                      <div className="flex items-center gap-4">
-                        <div className="h-12 w-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200/80 dark:border-amber-800">
-                          <Clock size={24} />
+                    {/* Indicador de Antigüedad y Calidad de Vida del Equipo */}
+                    {(() => {
+                      const ageInfo = getAgeInfo(viewingEquipo);
+                      let bgGradient = "from-slate-50 via-gray-50 to-slate-100 dark:from-slate-900 dark:to-slate-800/50 border-slate-200 dark:border-slate-800";
+                      let iconBox = "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700";
+                      let titleColor = "text-slate-600 dark:text-slate-400";
+                      let mainTextColor = "text-slate-800 dark:text-slate-200";
+                      let subTextColor = "text-slate-500 dark:text-slate-400";
+                      let pillBg = "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700";
+                      let iconColor = "text-slate-500 dark:text-slate-400";
+                      let lifeBadge = "Sin clasificación";
+                      let lifeBadgeBg = "bg-slate-200 text-slate-700 border-slate-300";
+
+                      if (ageInfo.colorCategory === 'green') {
+                        bgGradient = "from-emerald-50 via-teal-50 to-emerald-50/60 dark:from-emerald-950/40 dark:to-teal-950/30 border-emerald-200/90 dark:border-emerald-900/60";
+                        iconBox = "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800";
+                        titleColor = "text-emerald-800 dark:text-emerald-300";
+                        mainTextColor = "text-emerald-950 dark:text-emerald-100";
+                        subTextColor = "text-emerald-800/80 dark:text-emerald-300/80";
+                        pillBg = "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100 border-emerald-300/80 dark:border-emerald-800";
+                        iconColor = "text-emerald-600 dark:text-emerald-400";
+                        lifeBadge = "Vida útil excelente (< 3 años)";
+                        lifeBadgeBg = "bg-emerald-600 text-white border-emerald-700 shadow-xs";
+                      } else if (ageInfo.colorCategory === 'yellow') {
+                        bgGradient = "from-amber-50 via-yellow-50 to-amber-50/60 dark:from-amber-950/40 dark:to-yellow-950/30 border-amber-200/90 dark:border-amber-900/60";
+                        iconBox = "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800";
+                        titleColor = "text-amber-800 dark:text-amber-300";
+                        mainTextColor = "text-amber-950 dark:text-amber-100";
+                        subTextColor = "text-amber-800/80 dark:text-amber-300/80";
+                        pillBg = "bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 border-amber-300/80 dark:border-amber-800";
+                        iconColor = "text-amber-600 dark:text-amber-400";
+                        lifeBadge = "Vida útil media (3 - 4 años)";
+                        lifeBadgeBg = "bg-amber-500 text-slate-950 border-amber-600 shadow-xs font-black";
+                      } else if (ageInfo.colorCategory === 'red') {
+                        bgGradient = "from-rose-50 via-red-50 to-rose-50/60 dark:from-rose-950/40 dark:to-red-950/30 border-rose-200/90 dark:border-rose-900/60";
+                        iconBox = "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200/80 dark:border-rose-800";
+                        titleColor = "text-rose-800 dark:text-rose-300";
+                        mainTextColor = "text-rose-950 dark:text-rose-100";
+                        subTextColor = "text-rose-800/80 dark:text-rose-300/80";
+                        pillBg = "bg-rose-100 dark:bg-rose-900/60 text-rose-900 dark:text-rose-100 border-rose-300/80 dark:border-rose-800";
+                        iconColor = "text-rose-600 dark:text-rose-400";
+                        lifeBadge = "Vida útil avanzada / Reemplazo sugerido (> 4 años)";
+                        lifeBadgeBg = "bg-rose-600 text-white border-rose-700 shadow-xs";
+                      }
+
+                      return (
+                        <div className={cn("md:col-span-2 bg-gradient-to-r rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs border transition-all", bgGradient)}>
+                          <div className="flex items-center gap-4">
+                            <div className={cn("h-12 w-12 rounded-2xl flex items-center justify-center shrink-0 border", iconBox)}>
+                              <Clock size={24} />
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap mb-1">
+                                <span className={cn("text-[10px] font-extrabold uppercase tracking-widest block", titleColor)}>
+                                  Indicador de Antigüedad del Equipo
+                                </span>
+                                {ageInfo.colorCategory !== 'neutral' && (
+                                  <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-bold border tracking-wide uppercase", lifeBadgeBg)}>
+                                    {lifeBadge}
+                                  </span>
+                                )}
+                              </div>
+                              <p className={cn("text-xl font-black leading-tight mt-0.5", mainTextColor)}>
+                                {ageInfo.text}
+                              </p>
+                              <p className={cn("text-xs font-medium mt-0.5", subTextColor)}>
+                                {ageInfo.sourceLabel 
+                                  ? `Calculado a partir de la ${ageInfo.sourceLabel}`
+                                  : 'Registra la fecha de compra o factura en la sección Adquisición'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className={cn("inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border shadow-xs", pillBg)}>
+                              <Calendar size={14} className={iconColor} />
+                              {ageInfo.yearsNum !== '0' ? `${ageInfo.yearsNum} años` : 'N/D'}
+                            </span>
+                          </div>
                         </div>
-                        <div>
-                          <span className="text-[10px] font-extrabold text-amber-800 dark:text-amber-300 uppercase tracking-widest block">
-                            Indicador de Antigüedad del Equipo
-                          </span>
-                          <p className="text-xl font-black text-amber-950 dark:text-amber-100 leading-tight mt-0.5">
-                            {getAgeInfo(viewingEquipo).text}
-                          </p>
-                          <p className="text-xs text-amber-800/80 dark:text-amber-300/80 font-medium mt-0.5">
-                            {getAgeInfo(viewingEquipo).sourceLabel 
-                              ? `Calculado a partir de la ${getAgeInfo(viewingEquipo).sourceLabel}`
-                              : 'Registra la fecha de compra o factura en la sección Adquisición'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 text-xs font-black border border-amber-300/80 dark:border-amber-800 shadow-sm">
-                          <Calendar size={14} className="text-amber-600 dark:text-amber-400" />
-                          {getAgeInfo(viewingEquipo).yearsNum !== '0' ? `${getAgeInfo(viewingEquipo).yearsNum} años` : 'N/D'}
-                        </span>
-                      </div>
-                    </div>
+                      );
+                    })()}
                     {/* Tarjeta Información General */}
                     <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm space-y-6">
                       <div className="flex items-center gap-3 text-slate-800 pb-4 border-b border-slate-50">
@@ -2830,6 +2974,12 @@ export default function Equipos() {
                       <div>
                         <h4 className="text-slate-400 font-bold text-[10px] uppercase tracking-[0.2em] mb-4">Detalle de Compra</h4>
                         <div className="grid grid-cols-2 gap-y-8 gap-x-12 font-sans">
+                          <div>
+                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Fecha de Compra</span>
+                            <span className="text-xl font-bold text-slate-900">
+                              {viewingEquipo.fechaCompra ? formatDate(viewingEquipo.fechaCompra) : (viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No registrada')}
+                            </span>
+                          </div>
                           <div>
                             <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Número de Factura</span>
                             <span className="text-xl font-bold text-slate-900">{viewingEquipo.numeroFactura || 'Factura no registrada'}</span>
@@ -4232,6 +4382,23 @@ export default function Equipos() {
                   </h5>
                   <div className="grid gap-6 sm:grid-cols-2">
                     <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Compra</label>
+                      <input 
+                        type="date"
+                        value={formData.fechaCompra || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData(prev => ({
+                            ...prev,
+                            fechaCompra: val,
+                            // If fechaFactura is empty, sync fechaFactura too
+                            fechaFactura: prev.fechaFactura || val
+                          }));
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 font-sans"
+                      />
+                    </div>
+                    <div>
                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">No. Factura</label>
                       <input 
                         type="text"
@@ -4245,7 +4412,15 @@ export default function Equipos() {
                       <input 
                         type="date"
                         value={formData.fechaFactura || ''}
-                        onChange={(e) => setFormData({ ...formData, fechaFactura: e.target.value })}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData(prev => ({
+                            ...prev,
+                            fechaFactura: val,
+                            // If fechaCompra is empty, sync fechaCompra too
+                            fechaCompra: prev.fechaCompra || val
+                          }));
+                        }}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
                       />
                     </div>

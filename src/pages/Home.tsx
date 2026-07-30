@@ -305,19 +305,32 @@ export default function Home() {
       
       // Ensure the Firestore user record and default collections are seeded/created
       try {
-        const { doc, setDoc } = await import('firebase/firestore');
+        const { doc, setDoc, getDoc, serverTimestamp } = await import('firebase/firestore');
         const { db } = await import('../lib/firebase');
         
-        await setDoc(doc(db, 'usuarios', uid), {
-          nombreCompleto: cleanEmail === bypassEmail1.toLowerCase().trim() ? 'Enrique Juárez Mora' : 'Soporte de Desarrollo',
-          correo: cleanEmail,
-          rol: 'Administrador',
-          estado: 'activo',
-          puesto: 'Administrador de Sistema',
-          area: 'Tecnología de la Información',
-          telefono: '',
-          fotoPerfil: ''
-        }, { merge: true });
+        const userDocRef = doc(db, 'usuarios', uid);
+        const userSnap = await getDoc(userDocRef);
+        
+        if (!userSnap.exists()) {
+          await setDoc(userDocRef, {
+            nombreCompleto: cleanEmail === bypassEmail1.toLowerCase().trim() ? 'Enrique Juárez Mora' : 'Soporte de Desarrollo',
+            correo: cleanEmail,
+            rol: 'Administrador',
+            estado: 'activo',
+            puesto: 'Administrador de Sistema',
+            area: 'Tecnología de la Información',
+            telefono: '',
+            fotoPerfil: '',
+            fechaCreacion: serverTimestamp(),
+            ultimoAcceso: serverTimestamp()
+          });
+        } else {
+          await setDoc(userDocRef, {
+            rol: 'Administrador',
+            estado: 'activo',
+            ultimoAcceso: serverTimestamp()
+          }, { merge: true });
+        }
         
         const { seedDatabase } = await import('../lib/seed');
         await seedDatabase();

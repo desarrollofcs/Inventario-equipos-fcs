@@ -243,15 +243,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       } else {
         // Check for local user bypass session
-        const localUserSessionStr = sessionStorage.getItem('localUserSession');
+        const localUserSessionStr = sessionStorage.getItem('localUserSession') || localStorage.getItem('localUserSession');
         if (localUserSessionStr) {
           try {
             const localSessionData = JSON.parse(localUserSessionStr);
             const uid = localSessionData.uid || 'admin-ejmora-uid';
+
+            // Try fetching latest profile directly from Firestore first
+            const userDocRef = doc(db, 'usuarios', uid);
+            let activeProfileData = { ...localSessionData };
+            try {
+              const snap = await getDoc(userDocRef);
+              if (snap.exists()) {
+                const data = snap.data();
+                activeProfileData = {
+                  ...localSessionData,
+                  displayName: data.nombreCompleto || localSessionData.displayName,
+                  puesto: data.puesto || localSessionData.puesto,
+                  area: data.area || localSessionData.area,
+                  telefono: data.telefono !== undefined ? data.telefono : localSessionData.telefono,
+                  fotoPerfil: data.fotoPerfil !== undefined ? data.fotoPerfil : localSessionData.fotoPerfil
+                };
+              }
+            } catch (err) {
+              console.warn("Could not load Firestore profile on restore:", err);
+            }
+
             const mockUser = {
               uid,
-              email: localSessionData.email,
-              displayName: localSessionData.displayName || 'Usuario Local',
+              email: activeProfileData.email,
+              displayName: activeProfileData.displayName || 'Usuario Local',
               emailVerified: true,
             } as unknown as User;
             
@@ -259,20 +280,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             
             const initialUserData: Usuario = {
               id: uid,
-              nombreCompleto: localSessionData.displayName || 'Usuario Local',
-              correo: localSessionData.email,
-              rol: localSessionData.rol || 'Administrador',
+              nombreCompleto: activeProfileData.displayName || 'Usuario Local',
+              correo: activeProfileData.email,
+              rol: activeProfileData.rol || 'Administrador',
               estado: 'activo',
-              puesto: localSessionData.puesto || 'Administrador de Sistema',
-              area: localSessionData.area || 'Tecnología de la Información',
-              telefono: localSessionData.telefono || '',
-              fotoPerfil: localSessionData.fotoPerfil || ''
+              puesto: activeProfileData.puesto || 'Administrador de Sistema',
+              area: activeProfileData.area || 'Tecnología de la Información',
+              telefono: activeProfileData.telefono || '',
+              fotoPerfil: activeProfileData.fotoPerfil || ''
             };
             
             setUserData(initialUserData);
 
             // Subscribe to user doc updates in Firestore for local sessions as well
-            const userDocRef = doc(db, 'usuarios', uid);
             unsubscribeUser = onSnapshot(userDocRef, (snap) => {
               if (snap.exists()) {
                 const data = snap.data() as Usuario;
@@ -280,16 +300,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setUserData(updatedUserData);
 
                 // Keep localSession in sync with updated Firestore profile
-                sessionStorage.setItem('localUserSession', JSON.stringify({
+                const syncedSession = {
                   uid,
-                  email: data.correo || localSessionData.email,
-                  displayName: data.nombreCompleto || localSessionData.displayName,
-                  rol: data.rol || localSessionData.rol,
-                  puesto: data.puesto || localSessionData.puesto,
-                  area: data.area || localSessionData.area,
-                  telefono: data.telefono || '',
-                  fotoPerfil: data.fotoPerfil || ''
-                }));
+                  email: data.correo || activeProfileData.email,
+                  displayName: data.nombreCompleto || activeProfileData.displayName,
+                  rol: data.rol || activeProfileData.rol,
+                  puesto: data.puesto || activeProfileData.puesto,
+                  area: data.area || activeProfileData.area,
+                  telefono: data.telefono !== undefined ? data.telefono : '',
+                  fotoPerfil: data.fotoPerfil !== undefined ? data.fotoPerfil : ''
+                };
+                sessionStorage.setItem('localUserSession', JSON.stringify(syncedSession));
+                localStorage.setItem('localUserSession', JSON.stringify(syncedSession));
               } else {
                 // Save initial doc in Firestore if missing
                 setDoc(userDocRef, initialUserData, { merge: true }).catch(err => console.warn("Failed to create initial local user doc in Firestore:", err));
@@ -337,6 +359,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     
     let telefono = '';
     let fotoPerfil = '';
+    let userDisplayName = displayName;
+    let userPuesto = puesto;
+    let userArea = area;
 
     // Check if user document already exists in Firestore
     try {
@@ -344,8 +369,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const snap = await getDoc(userDocRef);
       if (snap.exists()) {
         const data = snap.data();
-        telefono = data.telefono || '';
-        fotoPerfil = data.fotoPerfil || '';
+        if (data.telefono !== undefined) telefono = data.telefono;
+        if (data.fotoPerfil !== undefined) fotoPerfil = data.fotoPerfil;
+        if (data.nombreCompleto) userDisplayName = data.nombreCompleto;
+        if (data.puesto) userPuesto = data.puesto;
+        if (data.area) userArea = data.area;
       } else {
         await setDoc(userDocRef, {
           nombreCompleto: displayName,
@@ -367,19 +395,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const localSessionData = {
       uid,
       email,
-      displayName,
+      displayName: userDisplayName,
       rol,
-      puesto,
-      area,
+      puesto: userPuesto,
+      area: userArea,
       telefono,
       fotoPerfil
     };
     sessionStorage.setItem('localUserSession', JSON.stringify(localSessionData));
+    localStorage.setItem('localUserSession', JSON.stringify(localSessionData));
     
     const mockUser = {
       uid,
       email,
-      displayName,
+      displayName: userDisplayName,
       emailVerified: true,
     } as unknown as User;
     
@@ -387,12 +416,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     
     const mockUserData: Usuario = {
       id: uid,
-      nombreCompleto: displayName,
+      nombreCompleto: userDisplayName,
       correo: email,
       rol: rol,
       estado: 'activo',
-      puesto: puesto,
-      area: area,
+      puesto: userPuesto,
+      area: userArea,
       telefono,
       fotoPerfil
     };

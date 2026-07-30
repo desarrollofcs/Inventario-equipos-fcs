@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { collection, getDocs, query, orderBy, addDoc, deleteDoc, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
+import { cn } from '../lib/utils';
 import { 
   FileSpreadsheet, 
   Download, 
@@ -42,6 +43,7 @@ import {
 import { Equipo, Usuario } from '../types';
 import * as XLSX from 'xlsx';
 import { formatDate } from '../lib/utils';
+import { buildEquipoFullExportData, createAndDownloadXlsx } from '../lib/exportUtils';
 import { motion, AnimatePresence } from 'motion/react';
 
 // Helper to safely parse dates for range checking
@@ -281,7 +283,7 @@ export default function Reportes() {
     previewPage * PREVIEW_ITEMS_PER_PAGE
   );
 
-  // Action: Export whole inventory
+  // Action: Export whole inventory with ALL registered fields
   const exportToExcel = () => {
     if (!isAdmin) {
       alert("Acceso denegado: Solo los administradores pueden descargar reportes.");
@@ -289,44 +291,18 @@ export default function Reportes() {
     }
     setExporting(true);
     try {
-      const dataToExport = equipos.map(e => ({
-        'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-        'Marca': e.marca,
-        'Modelo': e.modelo,
-        'Procesador': e.procesador,
-        'RAM': e.ram,
-        'Tipo Almacenamiento': e.tipoAlmacenamiento,
-        'Capacidad': e.capacidadAlmacenamiento,
-        'Pantalla': e.tamanoPantalla,
-        'Estado': e.estado,
-        'Usuario Asignado': e.usuarioAsignadoNombre || 'No asignado',
-        'Área': e.area || 'N/A',
-        'Ubicación': e.ubicacion || 'N/A',
-        'Fecha Compra': e.fechaCompra ? formatDate(e.fechaCompra) : 'N/A',
-        'Vencimiento Garantía': e.fechaVencimientoGarantia ? formatDate(e.fechaVencimientoGarantia) : 'N/A',
-        'Tipo Garantía': e.tipoGarantia || 'N/A',
-        'Vencimiento Póliza': e.fechaVencimientoPoliza || e.vigenciaPolizaFin ? formatDate(e.fechaVencimientoPoliza || e.vigenciaPolizaFin) : 'N/A',
-        'Número Factura': e.numeroFactura || 'N/A',
-        'Proveedor': e.proveedor || 'N/A',
-        'Costo': e.costo || 0,
-        'Observaciones': e.observaciones || ''
-      }));
-
-      const ws = XLSX.utils.json_to_sheet(dataToExport);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "Inventario Completo");
-      
+      const dataToExport = equipos.map(buildEquipoFullExportData);
       const date = new Date().toISOString().split('T')[0];
-      XLSX.writeFile(wb, `inventario-general-${date}.xlsx`);
+      createAndDownloadXlsx(dataToExport, "Inventario Completo", `inventario-general-${date}`);
     } catch (error) {
       console.error("Error exporting to Excel:", error);
       alert("Hubo un error al generar el archivo Excel.");
     } finally {
-      setTimeout(() => setExporting(false), 1000);
+      setTimeout(() => setExporting(false), 800);
     }
   };
 
-  // Action: Export Custom Report based on filters
+  // Action: Export Custom Report based on filters with ALL registered fields
   const exportCustomReport = () => {
     if (!isAdmin) {
       alert("Acceso denegado: Solo los administradores pueden descargar reportes.");
@@ -338,37 +314,18 @@ export default function Reportes() {
     }
     setExporting(true);
     try {
-      const dataToExport = filteredCustomEquipos.map(e => ({
-        'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-        'Marca': e.marca,
-        'Modelo': e.modelo,
-        'Estado': e.estado,
-        'Área': e.area || 'N/A',
-        'Usuario Asignado': e.usuarioAsignadoNombre || 'No asignado',
-        'Fecha Compra': e.fechaCompra ? formatDate(e.fechaCompra) : 'N/A',
-        'Procesador': e.procesador,
-        'RAM': e.ram,
-        'Almacenamiento': `${e.tipoAlmacenamiento} ${e.capacidadAlmacenamiento}`,
-        'Garantía Vence': e.fechaVencimientoGarantia ? formatDate(e.fechaVencimientoGarantia) : 'N/A',
-        'Costo': e.costo || 0,
-        'Ubicación': e.ubicacion || 'N/A'
-      }));
-
-      const ws = XLSX.utils.json_to_sheet(dataToExport);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "Reporte Filtrado");
-      
+      const dataToExport = filteredCustomEquipos.map(buildEquipoFullExportData);
       const date = new Date().toISOString().split('T')[0];
-      XLSX.writeFile(wb, `reporte-personalizado-${date}.xlsx`);
+      createAndDownloadXlsx(dataToExport, "Reporte Filtrado", `reporte-personalizado-${date}`);
     } catch (error) {
       console.error("Error exporting custom report:", error);
       alert("Hubo un error al generar el reporte filtrado.");
     } finally {
-      setTimeout(() => setExporting(false), 1000);
+      setTimeout(() => setExporting(false), 800);
     }
   };
 
-  // Dynamic Frequent Reports Actions
+  // Dynamic Frequent Reports Actions - all with full equipo records
   const handleFrequentReport = (type: string) => {
     if (equipos.length === 0) {
       alert("No hay datos en el inventario para generar el reporte.");
@@ -376,81 +333,33 @@ export default function Reportes() {
     }
 
     try {
-      let dataToExport: any[] = [];
+      let targetEquipos: Equipo[] = [];
       let sheetName = "Reporte";
       let fileName = "reporte";
 
       if (type === 'area') {
-        const sorted = [...equipos].sort((a, b) => (a.area || '').localeCompare(b.area || ''));
-        dataToExport = sorted.map(e => ({
-          'Área': e.area || 'Sin área asignada',
-          'Ubicación': e.ubicacion || 'N/A',
-          'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-          'Marca': e.marca,
-          'Modelo': e.modelo,
-          'Estado': e.estado,
-          'Usuario Asignado': e.usuarioAsignadoNombre || 'No asignado'
-        }));
+        targetEquipos = [...equipos].sort((a, b) => (a.area || '').localeCompare(b.area || ''));
         sheetName = "Equipos por Área";
         fileName = "equipos-por-area";
       } 
       else if (type === 'usuario') {
-        const sorted = [...equipos].sort((a, b) => (a.usuarioAsignadoNombre || '').localeCompare(b.usuarioAsignadoNombre || ''));
-        dataToExport = sorted.map(e => ({
-          'Usuario Asignado': e.usuarioAsignadoNombre || 'No asignado',
-          'Área': e.area || 'N/A',
-          'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-          'Marca': e.marca,
-          'Modelo': e.modelo,
-          'Estado': e.estado
-        }));
+        targetEquipos = [...equipos].sort((a, b) => (a.usuarioAsignadoNombre || '').localeCompare(b.usuarioAsignadoNombre || ''));
         sheetName = "Equipos por Usuario";
         fileName = "equipos-por-usuario";
       } 
       else if (type === 'garantias') {
         const filtered = equipos.filter(e => e.fechaVencimientoGarantia);
-        const sorted = filtered.sort((a, b) => (a.fechaVencimientoGarantia || '').localeCompare(b.fechaVencimientoGarantia || ''));
-        dataToExport = sorted.map(e => ({
-          'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-          'Marca': e.marca,
-          'Modelo': e.modelo,
-          'Vencimiento Garantía': e.fechaVencimientoGarantia ? formatDate(e.fechaVencimientoGarantia) : 'N/A',
-          'Proveedor Garantía': e.proveedorGarantia || 'N/A',
-          'Tipo Garantía': e.tipoGarantia || 'N/A',
-          'Estado': e.estado,
-          'Usuario Asignado': e.usuarioAsignadoNombre || 'No asignado'
-        }));
+        targetEquipos = filtered.sort((a, b) => (a.fechaVencimientoGarantia || '').localeCompare(b.fechaVencimientoGarantia || ''));
         sheetName = "Garantías por Vencer";
         fileName = "garantias-por-vencer";
       } 
       else if (type === 'mantenimiento') {
-        dataToExport = equipos.map(e => ({
-          'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-          'Marca': e.marca,
-          'Modelo': e.modelo,
-          'Estado': e.estado,
-          'Operatividad': e.operatividad || 'Operativo',
-          'Procesador': e.procesador,
-          'RAM': e.ram,
-          'Almacenamiento': `${e.tipoAlmacenamiento} ${e.capacidadAlmacenamiento}`,
-          'Tiene Antivirus': e.tieneAntivirus ? 'Sí' : 'No',
-          'Vigencia Antivirus': e.antivirusVigencia || 'N/A',
-          'Observaciones': e.observaciones || ''
-        }));
+        targetEquipos = [...equipos];
         sheetName = "Mantenimiento e Info Técnica";
         fileName = "mantenimiento-tecnico";
       } 
       else if (type === 'bajas') {
-        const filtered = equipos.filter(e => e.estado === 'Dado de baja');
-        dataToExport = filtered.map(e => ({
-          'Service Tag / S.N.': e.serviceTag || e.numeroSerie,
-          'Marca': e.marca,
-          'Modelo': e.modelo,
-          'Fecha Compra': e.fechaCompra ? formatDate(e.fechaCompra) : 'N/A',
-          'Costo': e.costo || 0,
-          'Proveedor': e.proveedor || 'N/A',
-          'Observaciones': e.observaciones || ''
-        }));
+        targetEquipos = equipos.filter(e => e.estado === 'Dado de baja');
         sheetName = "Equipos Dados de Baja";
         fileName = "equipos-dados-baja";
       } 
@@ -459,15 +368,14 @@ export default function Reportes() {
         return;
       }
 
-      if (dataToExport.length === 0) {
+      if (targetEquipos.length === 0) {
         alert("No se encontraron registros para este tipo de reporte.");
         return;
       }
 
-      const ws = XLSX.utils.json_to_sheet(dataToExport);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
-      XLSX.writeFile(wb, `reporte-${fileName}.xlsx`);
+      const dataToExport = targetEquipos.map(buildEquipoFullExportData);
+      const date = new Date().toISOString().split('T')[0];
+      createAndDownloadXlsx(dataToExport, sheetName, `reporte-${fileName}-${date}`);
 
     } catch (error) {
       console.error("Error generating frequent report:", error);

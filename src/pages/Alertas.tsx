@@ -494,7 +494,7 @@ export default function Alertas() {
         const nowStr = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
         setRecentActivity(prev => [
           {
-            id: `act-${Date.now()}`,
+            id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             text: `Sincronización manual realizada con éxito. Encontradas: ${res.count} alertas.`,
             time: `Hoy, ${nowStr}`,
             type: 'success'
@@ -567,7 +567,7 @@ export default function Alertas() {
         const nowStr = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
         setRecentActivity(prev => [
           {
-            id: `act-${Date.now()}`,
+            id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             text: 'Análisis de vulnerabilidad generado con Inteligencia Artificial.',
             time: `Hoy, ${nowStr}`,
             type: 'info'
@@ -635,7 +635,7 @@ export default function Alertas() {
         await updateDoc(docRef, { estado: 'Resuelta' });
         setRecentActivity(prev => [
           {
-            id: `act-${Date.now()}`,
+            id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             text: `Alerta real resuelta: ${alert.tipoAlerta} (${alert.equipoId}).`,
             time: `Hoy, ${nowStr}`,
             type: 'success'
@@ -650,7 +650,7 @@ export default function Alertas() {
       setResolvedLocalIds(prev => [...prev, alert.id]);
       setRecentActivity(prev => [
         {
-          id: `act-${Date.now()}`,
+          id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           text: `Alerta resuelta: ${alert.tipoAlerta} en equipo ${alert.equipoId}.`,
           time: `Hoy, ${nowStr}`,
           type: 'success'
@@ -673,7 +673,7 @@ export default function Alertas() {
         await deleteDoc(docRef);
         setRecentActivity(prev => [
           {
-            id: `act-${Date.now()}`,
+            id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             text: `Alerta real eliminada permanentemente.`,
             time: `Hoy, ${nowStr}`,
             type: 'warning'
@@ -688,7 +688,7 @@ export default function Alertas() {
       setDeletedLocalIds(prev => [...prev, alert.id]);
       setRecentActivity(prev => [
         {
-          id: `act-${Date.now()}`,
+          id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           text: `Alerta descartada del Centro de Control.`,
           time: `Hoy, ${nowStr}`,
           type: 'warning'
@@ -1098,14 +1098,14 @@ export default function Alertas() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {paginatedAlerts.map((alerta) => {
+                    {paginatedAlerts.map((alerta, index) => {
                       const isHigh = alerta.nivelAlerta === 'Alta';
                       const isMedium = alerta.nivelAlerta === 'Media';
                       const isResolved = alerta.estado === 'Resuelta';
 
                       return (
                         <tr 
-                          key={alerta.id}
+                          key={`${alerta.id}-${index}`}
                           className={cn(
                             "group hover:bg-slate-50/50 transition-all",
                             isResolved ? "opacity-75" : ""
@@ -1256,14 +1256,14 @@ export default function Alertas() {
 
               {/* Mobile Card Stack View */}
               <div className="md:hidden divide-y divide-slate-100">
-                {paginatedAlerts.map((alerta) => {
+                {paginatedAlerts.map((alerta, index) => {
                   const isHigh = alerta.nivelAlerta === 'Alta';
                   const isMedium = alerta.nivelAlerta === 'Media';
                   const isResolved = alerta.estado === 'Resuelta';
 
                   return (
                     <div 
-                      key={alerta.id} 
+                      key={`${alerta.id}-${index}`} 
                       className={cn(
                         "p-4 space-y-4 hover:bg-slate-50/50 transition-all",
                         isResolved ? "opacity-75" : ""
@@ -1432,8 +1432,8 @@ export default function Alertas() {
             </h3>
             
             <div className="mt-5 relative border-l-2 border-slate-100 pl-4 ml-2.5 space-y-6">
-              {recentActivity.map((act) => (
-                <div key={act.id} className="relative">
+              {recentActivity.map((act, idx) => (
+                <div key={`${act.id || 'act'}-${idx}`} className="relative">
                   {/* Glowing dot indicator */}
                   <span className={cn(
                     "absolute -left-[23px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white shadow-2xs",
