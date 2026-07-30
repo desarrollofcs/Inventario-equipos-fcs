@@ -265,12 +265,13 @@ export default function Home() {
 
     const bypassEmail1 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_1 || 'ejmora@fundacioncarlosslim.org';
     const bypassEmail2 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_2 || 'desarrollo@desarrollofcs.mx';
-    const bypassPassword = import.meta.env.VITE_ADMIN_BYPASS_PASSWORD || 'C4rs0.2026';
+    const bypassPassword = import.meta.env.VITE_ADMIN_BYPASS_PASSWORD;
 
     // Direct administrative bypass to allow seamless access when Firebase Auth providers (like Email/Password) are disabled/unconfigured.
     if (
-      (cleanEmail === bypassEmail1.toLowerCase().trim() && cleanPassword === bypassPassword) ||
-      (cleanEmail === bypassEmail2.toLowerCase().trim() && cleanPassword === bypassPassword)
+      bypassPassword &&
+      ((cleanEmail === bypassEmail1.toLowerCase().trim() && cleanPassword === bypassPassword) ||
+       (cleanEmail === bypassEmail2.toLowerCase().trim() && cleanPassword === bypassPassword))
     ) {
       let uid = cleanEmail === bypassEmail1.toLowerCase().trim() ? 'admin-ejmora-uid' : 'admin-desarrollo-uid';
       

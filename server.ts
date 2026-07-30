@@ -10,6 +10,16 @@ import nodemailer from "nodemailer";
 
 dotenv.config();
 
+function getSmtpConfig(customPrefix: string = "Seguridad TI") {
+  const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
+  const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
+  const smtpUser = process.env.SMTP_USER || "desarrollo@desarrollofcs.mx";
+  const rawPass = process.env.SMTP_PASS || "";
+  const smtpPass = rawPass.replace(/\s+/g, '');
+  const smtpFrom = process.env.SMTP_FROM || `"${customPrefix}" <${smtpUser}>`;
+  return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
@@ -315,11 +325,7 @@ async function startServer() {
       console.warn("Outer resetLink generation error:", eOuter.message);
     }
 
-    const smtpHost = process.env.SMTP_HOST;
-    const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
-    const smtpUser = process.env.SMTP_USER;
-    const smtpPass = process.env.SMTP_PASS;
-    const smtpFrom = process.env.SMTP_FROM || '"Soporte TI - Fundación Carlos Slim" <soporte@fundacioncarlosslim.org>';
+    const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Soporte TI");
 
     // If SMTP is available AND we have a generated resetLink, send the custom Spanish HTML email
     if (resetLink && smtpHost && smtpUser && smtpPass) {
@@ -509,11 +515,7 @@ async function startServer() {
       </html>
     `;
 
-    const smtpHost = process.env.SMTP_HOST;
-    const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
-    const smtpUser = process.env.SMTP_USER;
-    const smtpPass = process.env.SMTP_PASS;
-    const smtpFrom = process.env.SMTP_FROM || '"Seguridad TI - Fundación Carlos Slim" <soporte@fundacioncarlosslim.org>';
+    const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Seguridad TI");
 
     let emailSentMode = "simulado";
     let logMessage = "Variables SMTP no configuradas. Código generado en modo simulado.";
@@ -718,11 +720,7 @@ async function startServer() {
       `;
 
       // Configure transport
-      const smtpHost = process.env.SMTP_HOST;
-      const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
-      const smtpUser = process.env.SMTP_USER;
-      const smtpPass = process.env.SMTP_PASS;
-      const smtpFrom = process.env.SMTP_FROM || '"Módulo Alertas TI" <soporte@fundacioncarlosslim.org>';
+      const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Módulo Alertas TI");
 
       let emailSentMode = "simulado";
       let logMessage = "Variables SMTP no configuradas. Correo simulado correctamente.";
@@ -900,11 +898,7 @@ async function startServer() {
         </html>
       `;
 
-      const smtpHost = process.env.SMTP_HOST;
-      const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
-      const smtpUser = process.env.SMTP_USER;
-      const smtpPass = process.env.SMTP_PASS;
-      const smtpFrom = process.env.SMTP_FROM || '"Control Inventario TI" <soporte@fundacioncarlosslim.org>';
+      const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Control Inventario TI");
 
       let emailSentMode = "simulado";
       let logMessage = "Enlace generado. Puedes compartirlo directamente con el usuario.";
