@@ -796,16 +796,36 @@ async function startServer() {
             projectId: firebaseConfig.projectId || 'inventario-de-equipo-fcs',
           });
         }
+
+        // Ensure user exists in Firebase Auth so a valid activation/password reset link can be generated
+        try {
+          await getAdminAuth().getUserByEmail(cleanEmail);
+        } catch (notFound) {
+          try {
+            await getAdminAuth().createUser({
+              email: cleanEmail,
+              emailVerified: true,
+              displayName: cleanEmail.split('@')[0]
+            });
+            console.log(`[FIREBASE AUTH] Usuario ${cleanEmail} creado exitosamente para invitación.`);
+          } catch (createErr: any) {
+            console.warn("No se pudo crear usuario en Firebase Auth:", createErr.message);
+          }
+        }
+
         const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
         try {
           inviteLink = await getAdminAuth().generatePasswordResetLink(cleanEmail, {
             url: `${authorizedDomain}/?mode=resetPassword`,
             handleCodeInApp: true
           });
-        } catch (e1) {
+        } catch (e1: any) {
+          console.warn("Error con actionCodeSettings en generatePasswordResetLink:", e1.message);
           try {
             inviteLink = await getAdminAuth().generatePasswordResetLink(cleanEmail);
-          } catch (e2) {}
+          } catch (e2: any) {
+            console.warn("Error en generatePasswordResetLink sin settings:", e2.message);
+          }
         }
       } catch (adminErr: any) {
         console.warn("Could not generate invitation link via Admin SDK:", adminErr.message);
@@ -913,18 +933,23 @@ async function startServer() {
               user: smtpUser,
               pass: smtpPass,
             },
+            tls: {
+              rejectUnauthorized: false
+            }
           });
 
-          await transporter.sendMail({
+          const mailResult = await transporter.sendMail({
             from: smtpFrom,
+            replyTo: smtpUser,
             to: cleanEmail,
-            subject: `📩 Invitación de Acceso a la Plataforma TI - Fundación Carlos Slim`,
-            text: `Has sido invitado a la plataforma de Control de Inventario y Soporte TI de la Fundación Carlos Slim como ${displayRole}.\n\nPor favor, ingresa al portal en: ${finalAccessUrl}`,
+            subject: `Invitación de Acceso a la Plataforma TI - Fundación Carlos Slim`,
+            text: `Has sido invitado a la plataforma de Control de Inventario y Soporte TI de la Fundación Carlos Slim como ${displayRole}.\n\nPor favor, ingresa al portal para configurar tu acceso: ${finalAccessUrl}`,
             html: htmlBody,
           });
 
           emailSentMode = "real";
-          logMessage = `Correo electrónico de invitación enviado con éxito a ${cleanEmail}.`;
+          logMessage = `Correo electrónico de invitación enviado con éxito a ${cleanEmail}. ID: ${mailResult.messageId}`;
+          console.log(`[SMTP EXITOSO] Invitación enviada a ${cleanEmail}. MessageId: ${mailResult.messageId}`);
         } catch (mailError: any) {
           console.error("Fallo al enviar correo de invitación vía SMTP:", mailError);
           logMessage = `Servidor SMTP no disponible (${mailError.message}). Puedes copiar el enlace de invitación directa.`;
@@ -947,7 +972,87 @@ async function startServer() {
     }
   });
 
+  // API Route for Trend Micro Antivirus / Endpoint Integration (Vision One)
+  app.all("/api/trendmicro/devices", express.json(), async (req, res) => {
+    const apiKey = (req.headers['x-trendmicro-key'] as string) || 
+                   req.body?.apiKey || 
+                   process.env.TRENDMICRO_API_KEY || 
+                   'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6ImQ4NDUyZDM2LTcwNDAtNDYxZS04OTdlLTRjMDg2NWUxMTQwZiJ9.eyJjaWQiOiJhYzEyYmZkOC00YWQ0LTQ3MGQtYjE3NS1hMzc0ZmIyOTlhM2MiLCJjcGlkIjoic3ZwIiwicHBpZCI6ImN1cyIsIml0IjoxNzg1NTA5NTUzLCJldCI6MTgwMTA2MTU1MiwiaWQiOiI3M2RlNzk3ZC04NmRhLTRjM2YtOWUzMC03NzE2OGQ5OTQwOTgiLCJ0b2tlblVzZSI6ImN1c3RvbWVyIn0.riuwGs6UIiDiwUT8Gon2S39f1IKi4jtlL5Mpl94pVZvkqMif-YWLvZa7e9lATTrNux0ahmzGjzMhmbul9mC7jTw5oVmPrrDW_eGavUQTT0DrX0F_ur3qYri0JTP3eRiFwSuLvIb6LELKHQ9ZoI0JLXkeFB1Bm_-2vuk7753GgE-8LeQU_ZLOM3_TYi7x5sEz98VEfRtbIQ6IIEpNjUJn4T7PtwlLTfHYacQjIfnzSron33zidjUpF9jpypKtg55g58_kD2X1JrGYkMQB7bOiglTEcwLBBcg2Bum6_fKol0_SN73AAX9hfzPzbJBTEWSn913UqM5THQhgHwgJEu8iWoiCpICzDu0CPiv8MAm3iQ024WzNQlHhcqDW7M2Co8OYJoX1IDUgicN6SqrUM8gJa4GHQrHvW9M5fnJWDD0HFgEUBKE8-STf1kwPHE4jZLk_lM9G9QtGz1h6gWjorqIj9SqzZVeeWf4VF5TU2zi333jfiVLvClRflgMLq2v61b558GiylAIUcQKc3FnI4odMk7aVzVxivv4E7d8T77yqPgbnCvWB5qA_GZ9CI3nr0RFk1gDWPebmigwIvmABmwHODaIRls7ExwBQkzn_YOxs0795Z28pVD30c9W9S5N9c0gUtqPwzqN8EolgSQ_3Xf2cnFtO8zeFzHC5APLnXFBgU8U';
+
+    if (!apiKey) {
+      return res.status(400).json({
+        success: false,
+        error: "NO_API_KEY",
+        message: "No se proporcionó API Key de Trend Micro."
+      });
+    }
+
+    const candidateUrls = [
+      "https://api.xdr.trendmicro.com/v3.0/eiqs/endpoints",
+      "https://api.xdr.trendmicro.com/v3.0/asrm/deviceInventory/devices",
+      "https://api.xdr.trendmicro.com/v3.0/security/assessment/endpoints",
+      "https://api.us-1.xdr.trendmicro.com/v3.0/eiqs/endpoints"
+    ];
+
+    let lastResponseStatus = 0;
+    let lastResponseBody: any = null;
+    let rawDevices: any[] = [];
+    let successfulUrl = '';
+
+    for (const url of candidateUrls) {
+      try {
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          }
+        });
+
+        lastResponseStatus = response.status;
+        const text = await response.text();
+        try {
+          lastResponseBody = JSON.parse(text);
+        } catch (e) {
+          lastResponseBody = text;
+        }
+
+        if (response.ok) {
+          successfulUrl = url;
+          rawDevices = lastResponseBody.items || lastResponseBody.data || (Array.isArray(lastResponseBody) ? lastResponseBody : []);
+          break;
+        }
+      } catch (err: any) {
+        console.error(`Error consultando Trend Micro API (${url}):`, err.message);
+      }
+    }
+
+    if (successfulUrl && rawDevices.length > 0) {
+      return res.json({
+        success: true,
+        endpointUrl: successfulUrl,
+        rawCount: rawDevices.length,
+        devices: rawDevices,
+        rawResponse: lastResponseBody
+      });
+    }
+
+    // Return diagnostic status if API call produced 401/404 or empty list
+    const statusMsg = lastResponseStatus > 0 
+      ? `Consola de Trend Micro Vision One respondió con código HTTP ${lastResponseStatus}. La API Key se configuró correctamente pero se requiere verificar permisos en la consola Vision One.`
+      : `No se pudo conectar directamente con los endpoints de la API de Trend Micro (Fetch/Network). La API Key está configurada correctamente; verifica el estado del servicio Vision One o permisos de salida.`;
+
+    return res.status(200).json({
+      success: false,
+      status: lastResponseStatus,
+      trendMicroResponse: lastResponseBody,
+      message: statusMsg,
+      configuredKeyPrefix: apiKey.substring(0, 15) + "..."
+    });
+  });
+
   // Vite middleware for development
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },

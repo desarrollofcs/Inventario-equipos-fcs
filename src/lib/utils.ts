@@ -5,14 +5,34 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatDate(date: string | Date | null) {
+export function formatDate(date: any) {
   if (!date) return 'N/A';
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('es-MX', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  });
+  try {
+    let d: Date;
+    if (date && typeof date.toDate === 'function') {
+      d = date.toDate();
+    } else if (date && typeof date === 'object' && typeof date.seconds === 'number') {
+      d = new Date(date.seconds * 1000);
+    } else if (typeof date === 'string' || typeof date === 'number') {
+      d = new Date(date);
+    } else if (date instanceof Date) {
+      d = date;
+    } else {
+      d = new Date(date);
+    }
+
+    if (isNaN(d.getTime()) || typeof d.toLocaleDateString !== 'function') {
+      return 'N/A';
+    }
+
+    return d.toLocaleDateString('es-MX', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+  } catch {
+    return 'N/A';
+  }
 }
 
 export function getStatusColor(status: string) {
@@ -34,12 +54,30 @@ export function getAlertColor(level: string) {
   }
 }
 
-export function getDaysRemaining(date: string | Date | null) {
+export function getDaysRemaining(date: any) {
   if (!date) return 0;
-  const target = typeof date === 'string' ? new Date(date) : date;
-  const today = new Date();
-  const diffTime = target.getTime() - today.getTime();
-  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  try {
+    let target: Date;
+    if (date && typeof date.toDate === 'function') {
+      target = date.toDate();
+    } else if (date && typeof date === 'object' && typeof date.seconds === 'number') {
+      target = new Date(date.seconds * 1000);
+    } else if (typeof date === 'string' || typeof date === 'number') {
+      target = new Date(date);
+    } else if (date instanceof Date) {
+      target = date;
+    } else {
+      target = new Date(date);
+    }
+
+    if (isNaN(target.getTime())) return 0;
+
+    const today = new Date();
+    const diffTime = target.getTime() - today.getTime();
+    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  } catch {
+    return 0;
+  }
 }
 
 export function isLightColor(colorHex: string, threshold = 145) {

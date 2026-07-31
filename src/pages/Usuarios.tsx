@@ -36,7 +36,11 @@ import {
   Laptop,
   Eye,
   Calendar,
-  Clock
+  Clock,
+  Send,
+  Copy,
+  CheckCircle,
+  AlertCircle
 } from 'lucide-react';
 import { Usuario, UserRole, Equipo } from '../types';
 import { cn } from '../lib/utils';
@@ -156,6 +160,62 @@ export default function Usuarios() {
   const [usuarioToDelete, setUsuarioToDelete] = useState<Usuario | null>(null);
   const [confirmCheckbox, setConfirmCheckbox] = useState(false);
 
+  // Estados para retroalimentación de invitaciones
+  const [inviteFeedback, setInviteFeedback] = useState<{
+    type: 'success' | 'error' | 'warning';
+    message: string;
+    inviteLink?: string;
+  } | null>(null);
+  const [resendingEmail, setResendingEmail] = useState<string | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+
+  const handleResendInvite = async (usuario: Usuario) => {
+    if (!usuario.correo) return;
+    setResendingEmail(usuario.correo);
+    setInviteFeedback(null);
+
+    try {
+      const origin = window.location.origin;
+      const res = await fetch('/api/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: usuario.correo.toLowerCase().trim(),
+          role: usuario.rol || 'Consulta',
+          appUrl: origin
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Error al enviar invitación');
+      }
+
+      const isRealSMTP = data.mode === 'real';
+      setInviteFeedback({
+        type: isRealSMTP ? 'success' : 'warning',
+        message: isRealSMTP 
+          ? `¡Invitación reenviada con éxito a ${usuario.correo} por correo SMTP! (Recomienda revisar la bandeja de Entrada y la carpeta de Correo no deseado / Spam).`
+          : `Invitación generada para ${usuario.correo}. ${data.message}`,
+        inviteLink: data.inviteLink
+      });
+    } catch (err: any) {
+      console.error("Error reenviando invitación:", err);
+      setInviteFeedback({
+        type: 'error',
+        message: `No se pudo entregar el correo a ${usuario.correo}: ${err.message || 'Error desconocido'}`
+      });
+    } finally {
+      setResendingEmail(null);
+    }
+  };
+
+  const handleCopyInviteLink = (link: string, email: string) => {
+    navigator.clipboard.writeText(link);
+    setCopiedEmail(email);
+    setTimeout(() => setCopiedEmail(null), 3000);
+  };
+
   const [formData, setFormData] = useState<Partial<Usuario>>({
     nombreCompleto: '',
     correo: '',
@@ -269,7 +329,7 @@ export default function Usuarios() {
         if (formData.correo) {
           try {
             const origin = window.location.origin;
-            await fetch('/api/invite', {
+            const res = await fetch('/api/invite', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json'
@@ -280,8 +340,22 @@ export default function Usuarios() {
                 appUrl: origin
               })
             });
-          } catch (mailErr) {
+
+            const data = await res.json();
+            const isRealSMTP = data.mode === 'real';
+            setInviteFeedback({
+              type: isRealSMTP ? 'success' : 'warning',
+              message: isRealSMTP 
+                ? `¡Colaborador registrado e invitación despachada a ${formData.correo}! (Indica al usuario revisar la bandeja de Entrada y Correo No Deseado / Spam).`
+                : `Colaborador registrado. ${data.message}`,
+              inviteLink: data.inviteLink
+            });
+          } catch (mailErr: any) {
             console.error("Error al enviar email de invitación:", mailErr);
+            setInviteFeedback({
+              type: 'warning',
+              message: `Colaborador guardado. No se pudo despachar el correo: ${mailErr.message}`
+            });
           }
         }
       }
@@ -395,6 +469,61 @@ export default function Usuarios() {
           </button>
         )}
       </div>
+
+      {/* Invitation Feedback Toast / Banner */}
+      {inviteFeedback && (
+        <motion.div 
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={cn(
+            "rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs",
+            inviteFeedback.type === 'success' ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900' :
+            inviteFeedback.type === 'warning' ? 'bg-amber-50/90 border-amber-200 text-amber-900' :
+            'bg-rose-50/90 border-rose-200 text-rose-900'
+          )}
+        >
+          <div className="flex items-start gap-3">
+            {inviteFeedback.type === 'success' ? (
+              <CheckCircle size={20} className="text-emerald-600 shrink-0 mt-0.5" />
+            ) : inviteFeedback.type === 'warning' ? (
+              <AlertCircle size={20} className="text-amber-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle size={20} className="text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <div>
+              <p className="text-xs font-bold leading-relaxed">{inviteFeedback.message}</p>
+              <p className="text-[11px] opacity-80 mt-0.5">Si el destinatario no lo ubica en su bandeja de entrada, pídela revisar la carpeta de <strong>Correo no deseado / Spam</strong>.</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+            {inviteFeedback.inviteLink && (
+              <button
+                onClick={() => handleCopyInviteLink(inviteFeedback.inviteLink!, 'feedback')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition-all cursor-pointer"
+              >
+                {copiedEmail === 'feedback' ? (
+                  <>
+                    <Check size={13} className="text-emerald-600" />
+                    <span>¡Enlace copiado!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} className="text-slate-500" />
+                    <span>Copiar Enlace Directo</span>
+                  </>
+                )}
+              </button>
+            )}
+            <button 
+              onClick={() => setInviteFeedback(null)}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </motion.div>
+      )}
 
       {/* Summary Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -672,6 +801,18 @@ export default function Usuarios() {
                         <td className="pr-6 pl-4 py-4 text-right">
                           <div className="flex items-center justify-end gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
                             <button 
+                              onClick={(e) => { e.stopPropagation(); handleResendInvite(usuario); }}
+                              disabled={resendingEmail === usuario.correo}
+                              title="Reenviar correo de invitación"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {resendingEmail === usuario.correo ? (
+                                <Loader2 size={13} className="animate-spin text-emerald-600" />
+                              ) : (
+                                <Send size={13} />
+                              )}
+                            </button>
+                            <button 
                               onClick={(e) => { e.stopPropagation(); handleOpenModal(usuario); }}
                               title="Editar colaborador"
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
@@ -915,6 +1056,41 @@ export default function Usuarios() {
                     </div>
                   </div>
                 </div>
+
+                {/* Acciones de Invitación */}
+                {isAdmin && (
+                  <div className="space-y-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Gestión de Invitación</span>
+                    
+                    <div className="bg-slate-50 border border-slate-200/60 rounded-2xl p-4 space-y-3">
+                      <p className="text-[11px] text-slate-600 leading-relaxed font-sans">
+                        Reenvía el correo de invitación con el enlace de acceso e instrucciones de configuración.
+                      </p>
+
+                      <button
+                        onClick={() => handleResendInvite(selectedUserForDrawer)}
+                        disabled={resendingEmail === selectedUserForDrawer.correo}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {resendingEmail === selectedUserForDrawer.correo ? (
+                          <>
+                            <Loader2 size={14} className="animate-spin" />
+                            <span>Enviando por SMTP...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Send size={14} />
+                            <span>Reenviar Correo de Invitación</span>
+                          </>
+                        )}
+                      </button>
+
+                      <p className="text-[10px] text-slate-400 leading-tight">
+                        *Nota: Si el destinatario no ubica el correo en su Bandeja de Entrada, pídela revisar su carpeta de <strong>Correo no deseado / Spam</strong>.
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Assigned Hardware Section */}
                 <div className="space-y-3">

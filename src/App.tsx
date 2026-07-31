@@ -10,6 +10,7 @@ import Usuarios from './pages/Usuarios';
 import Alertas from './pages/Alertas';
 import Reportes from './pages/Reportes';
 import Perfil from './pages/Perfil';
+import TrendMicroHealth from './pages/TrendMicroHealth';
 import { ShieldAlert, LogOut, Clock, RefreshCw, Laptop, Shield, LifeBuoy, Bell, FileSpreadsheet, Users, CheckCircle, Sparkles, CheckCircle2, AlertCircle, WifiOff, X, Check, History, Globe, Activity } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth, db } from './lib/firebase';
@@ -618,6 +619,7 @@ export default function App() {
             <Route path="/usuarios" element={<PrivateRoute><Usuarios /></PrivateRoute>} />
             <Route path="/alertas" element={<PrivateRoute><Alertas /></PrivateRoute>} />
             <Route path="/reportes" element={<PrivateRoute><Reportes /></PrivateRoute>} />
+            <Route path="/trendmicro" element={<PrivateRoute><TrendMicroHealth /></PrivateRoute>} />
             <Route path="/perfil" element={<PrivateRoute><Perfil /></PrivateRoute>} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
