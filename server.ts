@@ -1001,13 +1001,18 @@ async function startServer() {
 
     for (const url of candidateUrls) {
       try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+
         const response = await fetch(url, {
           method: 'GET',
           headers: {
             'Authorization': `Bearer ${apiKey}`,
             'Content-Type': 'application/json'
-          }
+          },
+          signal: controller.signal
         });
+        clearTimeout(timeoutId);
 
         lastResponseStatus = response.status;
         const text = await response.text();
@@ -1023,7 +1028,8 @@ async function startServer() {
           break;
         }
       } catch (err: any) {
-        console.error(`Error consultando Trend Micro API (${url}):`, err.message);
+        // Log friendly debug info without raising unhandled errors
+        console.log(`Intento de conexión a Trend Micro (${url}) finalizado: ${err?.message || 'timeout/red'}`);
       }
     }
 
