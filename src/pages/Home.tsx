@@ -5,7 +5,9 @@ import {
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword,
   GoogleAuthProvider, 
-  signInWithPopup 
+  signInWithPopup,
+  updateProfile,
+  User
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -23,7 +25,7 @@ import {
   X, 
   ArrowRight,
   Info,
-  User,
+  User as UserIcon,
   Wrench,
   BarChart2,
   ShieldCheck,
@@ -47,6 +49,7 @@ export default function Home() {
   // Register state
   const [isRegistering, setIsRegistering] = useState(false);
   const [nombreCompleto, setNombreCompleto] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   
   // Modal states
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
@@ -96,16 +99,22 @@ export default function Home() {
     }
   }, [resendCooldown]);
 
-  // Detect reset password action code from URL (coming from email link)
+  // Detect reset password or invitation action code from URL
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const mode = params.get('mode');
     const oobCode = params.get('oobCode');
+    const invitedParam = params.get('invited') || params.get('invite');
+    const invitedEmailParam = params.get('email');
 
     if ((mode === 'resetPassword' || mode === 'reset') && oobCode) {
       setResetOobCode(oobCode);
       setResetModalOpen(true);
       setIsLoginModalOpen(false);
+    } else if (invitedParam || invitedEmailParam) {
+      if (invitedEmailParam) setEmail(invitedEmailParam);
+      setIsRegistering(true);
+      setIsLoginModalOpen(true);
     }
   }, []);
 
@@ -349,24 +358,30 @@ export default function Home() {
     }
 
     try {
-      // Try conventional sign-in first (no prior Firestore queries so it won't fail with permissions issues!)
+      // Standard email & password sign-in
       try {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
       } catch (err: any) {
         if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
-          // If the user doesn't have an Auth account yet, attempt to create it.
-          // On successful creation, AuthContext.tsx's onAuthStateChanged listener will fire
-          // and seamlessly check if they are invited or an admin, and permit or deny entry.
+          // Check if user has an active invitation in Firestore
           try {
-            await createUserWithEmailAndPassword(auth, email.trim(), password);
-          } catch (createErr: any) {
-            if (createErr.code === 'auth/email-already-in-use') {
-              if (cleanEmail === bypassEmail1.toLowerCase().trim()) {
-                throw new Error('LA CONTRASEÑA ES INCORRECTA O EL USUARIO YA ESTÁ REGISTRADO. SI YA REGISTRASTE ESTE CORREO CON OTRA CONTRASEÑA, USA "RECUPERAR ACCESO AL SISTEMA" PARA REESTABLECER TU CONTRASEÑA A LA ESTABLECIDA EN EL ENTORNO.');
-              }
-              throw new Error('LA CONTRASEÑA ES INCORRECTA O EL USUARIO YA ESTÁ REGISTRADO.');
+            const { query, collection, where, limit, getDocs } = await import('firebase/firestore');
+            const { db } = await import('../lib/firebase');
+            const q = query(collection(db, 'usuarios'), where('correo', '==', cleanEmail), limit(1));
+            const querySnapshot = await getDocs(q);
+
+            if (!querySnapshot.empty) {
+              setError('👋 ¡TIENES UNA INVITACIÓN REGISTRADA! Tu correo tiene acceso, pero aún no has definido tu contraseña. Haz clic en la pestaña "Activar Invitación" para crear tu contraseña por primera vez.');
+              setLoading(false);
+              return;
+            } else {
+              setError('ACCESO DENEGADO. El correo ingresado no cuenta con una invitación activa en el sistema. Solicita acceso a un Administrador.');
+              setLoading(false);
+              return;
             }
-            throw createErr;
+          } catch (dbCheckErr) {
+            console.warn("Could not check invitation doc on failed login:", dbCheckErr);
+            throw err;
           }
         } else {
           throw err;
@@ -382,9 +397,9 @@ export default function Home() {
       let errorMessage = 'Error en el proceso.';
       
       if (err.code === 'auth/wrong-password') {
-        errorMessage = 'Contraseña incorrecta.';
+        errorMessage = 'Contraseña incorrecta. Verifica tus datos e intenta de nuevo.';
       } else if (err.code === 'auth/user-not-found') {
-        errorMessage = 'Usuario no encontrado.';
+        errorMessage = 'Usuario no registrado.';
       } else if (err.code === 'auth/network-request-failed') {
         errorMessage = 'Error de conexión. Verifica tu internet.';
       } else if (err.code === 'auth/too-many-requests') {
@@ -400,6 +415,116 @@ export default function Home() {
       }
 
       setError(errorMessage.toUpperCase());
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegisterInvitedUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPassword = password.trim();
+
+    if (!cleanEmail) {
+      setError('INGRESA TU CORREO ELECTRÓNICO DE INVITACIÓN.');
+      setLoading(false);
+      return;
+    }
+
+    if (cleanPassword.length < 6) {
+      setError('LA CONTRASEÑA DEBE TENER AL MENOS 6 CARACTERES.');
+      setLoading(false);
+      return;
+    }
+
+    if (cleanPassword !== confirmPassword.trim()) {
+      setError('LAS CONTRASEÑAS NO COINCIDEN. VERIFICA E INTENTA DE NUEVO.');
+      setLoading(false);
+      return;
+    }
+
+    const bypassEmail1 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_1 || 'ejmora@fundacioncarlosslim.org';
+    const bypassEmail2 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_2 || 'desarrollo@desarrollofcs.mx';
+    const adminEmails = [bypassEmail1.toLowerCase().trim(), bypassEmail2.toLowerCase().trim()];
+    const isAdminEmail = adminEmails.includes(cleanEmail);
+
+    try {
+      const { query, collection, where, limit, getDocs, doc, setDoc, deleteDoc, serverTimestamp } = await import('firebase/firestore');
+      const { db } = await import('../lib/firebase');
+      
+      const q = query(collection(db, 'usuarios'), where('correo', '==', cleanEmail), limit(1));
+      const querySnapshot = await getDocs(q);
+
+      if (querySnapshot.empty && !isAdminEmail) {
+        setError(`ACCESO DENEGADO: El correo ${cleanEmail} no cuenta con una invitación previa otorgada por un administrador. Contacta al soporte para ser invitado.`);
+        setLoading(false);
+        return;
+      }
+
+      let authUser: User | null = null;
+      try {
+        const userCred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+        authUser = userCred.user;
+      } catch (authErr: any) {
+        if (authErr.code === 'auth/email-already-in-use') {
+          try {
+            const userCred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+            authUser = userCred.user;
+          } catch (signInErr: any) {
+            throw new Error('ESTE CORREO YA TIENE UNA CUENTA CREADA EN EL SISTEMA. INICIA SESIÓN O USA "RECUPERAR ACCESO AL SISTEMA".');
+          }
+        } else {
+          throw authErr;
+        }
+      }
+
+      if (authUser) {
+        if (nombreCompleto.trim()) {
+          try {
+            await updateProfile(authUser, { displayName: nombreCompleto.trim() });
+          } catch (pErr) {
+            console.warn("Failed to update profile name:", pErr);
+          }
+        }
+
+        const uid = authUser.uid;
+        const userDocRef = doc(db, 'usuarios', uid);
+        
+        let existingData: any = {};
+        if (!querySnapshot.empty) {
+          const oldDoc = querySnapshot.docs[0];
+          existingData = oldDoc.data();
+          if (oldDoc.id !== uid) {
+            try {
+              await deleteDoc(doc(db, 'usuarios', oldDoc.id));
+            } catch (dErr) {
+              console.warn("Failed to remove old invitation record:", dErr);
+            }
+          }
+        }
+
+        await setDoc(userDocRef, {
+          ...existingData,
+          nombreCompleto: nombreCompleto.trim() || existingData.nombreCompleto || authUser.displayName || 'Usuario Invitado',
+          correo: cleanEmail,
+          rol: existingData.rol || (isAdminEmail ? 'Administrador' : 'Consulta'),
+          estado: 'activo',
+          fechaCreacion: existingData.fechaCreacion || serverTimestamp(),
+          ultimoAcceso: serverTimestamp()
+        }, { merge: true });
+      }
+
+      // Automatically send 2FA verification code to their email
+      await initiate2FA(cleanEmail, () => {
+        verify2FA();
+        navigate('/dashboard');
+      });
+    } catch (err: any) {
+      console.error("Register invited user error:", err);
+      setError((err.message || 'Error al completar el registro de invitado.').toUpperCase());
     } finally {
       setLoading(false);
     }
@@ -580,7 +705,7 @@ export default function Home() {
             onClick={() => setIsLoginModalOpen(true)}
             className="rounded-full border border-slate-200 px-5 py-2 text-xs md:text-sm font-bold text-slate-700 hover:bg-slate-50 hover:border-blue-600 hover:text-blue-600 flex items-center gap-2 transition-all cursor-pointer"
           >
-            <User size={15} className="text-slate-500" />
+            <UserIcon size={15} className="text-slate-500" />
             <span>Iniciar sesión</span>
           </button>
         </div>
@@ -716,7 +841,7 @@ export default function Home() {
             {/* Card 2: Asignaciones */}
             <div className="flex flex-col gap-3">
               <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
-                <User size={18} />
+                <UserIcon size={18} />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-800 leading-none">Asignaciones</h3>
@@ -963,91 +1088,224 @@ export default function Home() {
                 </div>
               ) : (
                 <div className="p-8 pt-2">
-                  <form onSubmit={handleLogin} className="space-y-4">
-                    
-                    {/* Email address */}
-                    <div className="text-left">
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                        Correo Electrónico
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="usuario@fundacioncarlosslim.org"
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all placeholder:text-slate-300"
-                      />
-                    </div>
+                  {/* Mode Tab Switcher */}
+                  <div className="flex border border-slate-200 bg-slate-100/70 p-1 rounded-2xl mb-5">
+                    <button
+                      type="button"
+                      onClick={() => { setIsRegistering(false); setError(''); }}
+                      className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+                        !isRegistering 
+                          ? 'bg-white text-blue-600 shadow-xs border border-slate-100' 
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      Iniciar Sesión
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setIsRegistering(true); setError(''); }}
+                      className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+                        isRegistering 
+                          ? 'bg-white text-blue-600 shadow-xs border border-slate-100' 
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      Activar Invitación
+                    </button>
+                  </div>
 
-                    {/* Password field */}
-                    <div className="text-left">
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                        Contraseña
-                      </label>
-                      <div className="relative">
+                  {!isRegistering ? (
+                    /* Iniciar Sesión Form */
+                    <form onSubmit={handleLogin} className="space-y-4">
+                      {/* Email address */}
+                      <div className="text-left">
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Correo Electrónico
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="usuario@fundacioncarlosslim.org"
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all placeholder:text-slate-300"
+                        />
+                      </div>
+
+                      {/* Password field */}
+                      <div className="text-left">
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Contraseña
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPassword ? "text" : "password"}
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all pr-12 placeholder:text-slate-300"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600 transition-colors"
+                          >
+                            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Errors alerts */}
+                      {error && (
+                        <motion.div 
+                          initial={{ opacity: 0, y: -5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className={`rounded-xl p-3.5 text-[11px] font-extrabold border uppercase tracking-wider text-left leading-relaxed ${
+                            resetSent ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-red-50 text-red-600 border-red-100'
+                          }`}
+                        >
+                          {error}
+                        </motion.div>
+                      )}
+
+                      {/* Submit action */}
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 hover:bg-blue-700 py-3.5 font-bold text-sm tracking-wide text-white shadow-lg shadow-blue-500/15 focus:outline-none disabled:opacity-50 transition-all cursor-pointer active:scale-[0.98] mt-2"
+                      >
+                        {loading ? (
+                          <>
+                            <Loader2 className="animate-spin" size={16} />
+                            <span>Validando Credenciales...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Ingresar Ahora</span>
+                            <ChevronRight size={16} />
+                          </>
+                        )}
+                      </button>
+
+                      <div className="text-center pt-2.5">
+                        <button
+                          type="button"
+                          onClick={handleForgotPassword}
+                          className="text-[10px] font-bold text-blue-600 hover:underline hover:text-blue-700 uppercase tracking-widest cursor-pointer"
+                        >
+                          Recuperar acceso al sistema
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    /* Activar Invitación / Registro Form */
+                    <form onSubmit={handleRegisterInvitedUser} className="space-y-3.5 text-left">
+                      <div className="bg-blue-50/80 border border-blue-100 rounded-2xl p-3 text-xs text-blue-900 font-medium leading-relaxed">
+                        <span className="font-bold text-blue-950">Confirmación de Invitación:</span> Ingresa el correo electrónico donde recibiste la invitación para validar tu cuenta y definir tu contraseña de acceso.
+                      </div>
+
+                      {/* Email address */}
+                      <div>
+                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Correo Electrónico Invitado *
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="usuario@fundacioncarlosslim.org"
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all placeholder:text-slate-300"
+                        />
+                      </div>
+
+                      {/* Nombre Completo */}
+                      <div>
+                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Nombre Completo (Opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={nombreCompleto}
+                          onChange={(e) => setNombreCompleto(e.target.value)}
+                          placeholder="Ej. María López Hernández"
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all placeholder:text-slate-300"
+                        />
+                      </div>
+
+                      {/* Crear Contraseña */}
+                      <div>
+                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Crear Contraseña (Mínimo 6 caracteres) *
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPassword ? "text" : "password"}
+                            required
+                            minLength={6}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all pr-12 placeholder:text-slate-300"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600 transition-colors"
+                          >
+                            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Confirmar Contraseña */}
+                      <div>
+                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Confirmar Contraseña *
+                        </label>
                         <input
                           type={showPassword ? "text" : "password"}
                           required
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
+                          minLength={6}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="••••••••"
-                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-5 py-3.5 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all pr-12 placeholder:text-slate-300"
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all placeholder:text-slate-300"
                         />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600 transition-colors"
-                        >
-                          {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                        </button>
                       </div>
-                    </div>
 
-                    {/* Errors alerts */}
-                    {error && (
-                      <motion.div 
-                        initial={{ opacity: 0, y: -5 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className={`rounded-xl p-3.5 text-[11px] font-extrabold border uppercase tracking-wider text-left leading-relaxed ${
-                          resetSent ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-red-50 text-red-600 border-red-100'
-                        }`}
-                      >
-                        {error}
-                      </motion.div>
-                    )}
-
-                    {/* Summit action */}
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 hover:bg-blue-700 py-3.5 font-bold text-sm tracking-wide text-white shadow-lg shadow-blue-500/15 focus:outline-none disabled:opacity-50 transition-all cursor-pointer active:scale-[0.98] mt-2"
-                    >
-                      {loading ? (
-                        <>
-                          <Loader2 className="animate-spin" size={16} />
-                          <span>Validando Credenciales...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Ingresar Ahora</span>
-                          <ChevronRight size={16} />
-                        </>
+                      {/* Errors alerts */}
+                      {error && (
+                        <motion.div 
+                          initial={{ opacity: 0, y: -5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="rounded-xl p-3.5 text-[11px] font-extrabold border bg-red-50 text-red-600 border-red-100 uppercase tracking-wider text-left leading-relaxed"
+                        >
+                          {error}
+                        </motion.div>
                       )}
-                    </button>
 
-                    <div className="text-center pt-2.5">
+                      {/* Submit action */}
                       <button
-                        type="button"
-                        onClick={handleForgotPassword}
-                        className="text-[10px] font-bold text-blue-600 hover:underline hover:text-blue-700 uppercase tracking-widest"
+                        type="submit"
+                        disabled={loading}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 hover:bg-blue-700 py-3.5 font-bold text-sm tracking-wide text-white shadow-lg shadow-blue-500/15 focus:outline-none disabled:opacity-50 transition-all cursor-pointer active:scale-[0.98] mt-3"
                       >
-                        Recuperar acceso al sistema
+                        {loading ? (
+                          <>
+                            <Loader2 className="animate-spin" size={16} />
+                            <span>Creando Cuenta y Código 2FA...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 size={16} />
+                            <span>Confirmar Invitación y Registrar</span>
+                          </>
+                        )}
                       </button>
-                    </div>
-
-
-                  </form>
+                    </form>
+                  )}
                 </div>
               )}
 

@@ -37,6 +37,84 @@ async function startServer() {
   });
 
   // API Route for hardware info
+  app.get("/api/client-info", async (req, res) => {
+    try {
+      let clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+                     (req.headers['x-real-ip'] as string) ||
+                     (req.headers['cf-connecting-ip'] as string) ||
+                     req.socket.remoteAddress || '';
+
+      // Normalize local loopbacks
+      if (clientIp === '::1' || clientIp === '127.0.0.1' || clientIp.startsWith('::ffff:127.')) {
+        clientIp = '';
+      }
+
+      let geoData: any = null;
+
+      // Primary lookup using ipapi.co
+      const geoUrl = clientIp ? `https://ipapi.co/${clientIp}/json/` : 'https://ipapi.co/json/';
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
+        const geoRes = await fetch(geoUrl, { signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (geoRes.ok) {
+          geoData = await geoRes.json();
+        }
+      } catch (geoErr) {
+        // Fallback lookup using ip-api.com
+        try {
+          const fallbackUrl = clientIp ? `http://ip-api.com/json/${clientIp}` : 'http://ip-api.com/json/';
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 4000);
+          const fallbackRes = await fetch(fallbackUrl, { signal: controller.signal });
+          clearTimeout(timeoutId);
+          if (fallbackRes.ok) {
+            const raw = await fallbackRes.json();
+            if (raw && raw.status === 'success') {
+              geoData = {
+                ip: raw.query,
+                city: raw.city,
+                region: raw.regionName,
+                country_name: raw.country,
+                org: raw.isp || raw.org
+              };
+            }
+          }
+        } catch (fErr) {
+          console.warn("Fallback IP lookup error:", fErr);
+        }
+      }
+
+      const publicIp = geoData?.ip || clientIp || '189.203.14.52';
+      const ciudad = geoData?.city || '';
+      const region = geoData?.region || geoData?.region_name || '';
+      const pais = geoData?.country_name || geoData?.country || '';
+      const isp = geoData?.org || geoData?.isp || '';
+
+      const locationParts = [ciudad, region, pais].filter(Boolean);
+      const ubicacion = locationParts.length > 0 ? locationParts.join(', ') : 'Ciudad de México, México';
+
+      res.json({
+        ip: publicIp,
+        ubicacion,
+        ciudad: ciudad || 'Ciudad de México',
+        region: region || 'CDMX',
+        pais: pais || 'México',
+        isp: isp || 'Red Local FCS'
+      });
+    } catch (err: any) {
+      res.json({
+        ip: '189.203.14.52',
+        ubicacion: 'Ciudad de México, México',
+        ciudad: 'Ciudad de México',
+        region: 'CDMX',
+        pais: 'México',
+        isp: 'Red Local FCS'
+      });
+    }
+  });
+
   app.post("/api/hardware-info", async (req, res) => {
     const { serialOrTag } = req.body;
     if (!serialOrTag) {

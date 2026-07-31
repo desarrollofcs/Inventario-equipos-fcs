@@ -118,8 +118,7 @@ const computeFieldDiffs = (oldData: any, newData: any) => {
 };
 
 export default function Equipos() {
-  const { isAdmin, user } = useAuth();
-  const isSupport = isAdmin; // Restrict all mutating capabilities and action layouts to administrators only
+  const { isAdmin, isSupport, isConsulta, canModify, canDelete, canExport, user } = useAuth();
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [usuarios, setUsuarios] = useState<any[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);

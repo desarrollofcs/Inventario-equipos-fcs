@@ -4,6 +4,7 @@ import { doc, getDoc, setDoc, serverTimestamp, onSnapshot } from 'firebase/fires
 import { auth, db } from '../lib/firebase';
 import { Usuario } from '../types';
 import { isLightColor } from '../lib/utils';
+import { registrarConexionUsuario } from '../services/connectionLogService';
 
 
 interface AuthContextType {
@@ -17,6 +18,10 @@ interface AuthContextType {
   loading: boolean;
   isAdmin: boolean;
   isSupport: boolean;
+  isConsulta: boolean;
+  canModify: boolean;
+  canDelete: boolean;
+  canExport: boolean;
   is2FAVerified: boolean;
   verify2FA: () => void;
   logout2FA: () => void;
@@ -224,6 +229,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
+        // Automatically record connection history
+        registrarConexionUsuario(
+          currentUser.uid,
+          currentUser.displayName || currentUser.email || 'Usuario',
+          currentUser.email || '',
+          isAdminEmail ? 'Administrador' : 'Consulta'
+        );
+
         // Subscribe to user doc updates in real-time
         unsubscribeUser = onSnapshot(userDocRef, (snap) => {
           if (snap.exists()) {
@@ -352,6 +365,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isAdmin = userData?.rol === 'Administrador';
   const isSupport = isAdmin || userData?.rol === 'Soporte TI';
+  const isConsulta = userData?.rol === 'Consulta';
+  const canModify = isAdmin || userData?.rol === 'Soporte TI';
+  const canDelete = isAdmin;
+  const canExport = userData?.rol !== 'Consulta';
 
   const loginLocally = async (email: string, displayName: string, rol: any, puesto: string, area: string, customUid?: string) => {
     const bypassEmail1 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_1 || 'ejmora@fundacioncarlosslim.org';
@@ -427,6 +444,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     setUserData(mockUserData);
     
+    registrarConexionUsuario(
+      uid,
+      userDisplayName,
+      email,
+      rol
+    );
+    
     if (rol === 'Administrador') {
       import('../lib/seed').then(({ seedDatabase }) => {
         seedDatabase().catch(err => console.warn("Failed to seed database locally:", err));
@@ -435,7 +459,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, userData, appConfig, loading, isAdmin, isSupport, is2FAVerified, verify2FA, logout2FA, loginLocally }}>
+    <AuthContext.Provider value={{ user, userData, appConfig, loading, isAdmin, isSupport, isConsulta, canModify, canDelete, canExport, is2FAVerified, verify2FA, logout2FA, loginLocally }}>
       {children}
     </AuthContext.Provider>
   );

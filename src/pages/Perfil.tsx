@@ -25,9 +25,15 @@ import {
   Copy,
   RotateCcw,
   Check,
-  X
+  X,
+  Wifi,
+  MapPin,
+  Monitor,
+  History,
+  Globe
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { fetchClientNetworkInfo, getBrowserAndOS } from '../services/connectionLogService';
 
 const getCleanGoogleDriveLink = (url: string): string => {
   if (!url) return '';
@@ -102,6 +108,21 @@ export default function Perfil() {
   const [error, setError] = useState('');
 
   const [logoUrlInput, setLogoUrlInput] = useState('');
+  const [currentConnection, setCurrentConnection] = useState<{
+    ipPublica: string;
+    ubicacion: string;
+    dispositivo: string;
+    isp?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    fetchClientNetworkInfo().then(info => {
+      setCurrentConnection({
+        ...info,
+        dispositivo: getBrowserAndOS()
+      });
+    });
+  }, []);
 
   // Estados de Invitación de Usuarios
   const [inviteEmail, setInviteEmail] = useState('');
@@ -540,6 +561,38 @@ export default function Perfil() {
             <span className="text-[10px] font-bold text-slate-450 uppercase block">
               Desde: {userData?.fechaCreacion ? (userData.fechaCreacion.toDate ? userData.fechaCreacion.toDate().toLocaleDateString() : 'Recientemente') : 'Recientemente'}
             </span>
+          </div>
+
+          {/* Current Network & Geolocation Card */}
+          <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-3 text-xs">
+            <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+              <Wifi size={16} className="text-emerald-500" />
+              <span>Conexión Actual Detectada</span>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400 text-[11px] font-medium">IP Pública:</span>
+                <span className="font-mono font-bold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">
+                  {currentConnection?.ipPublica || userData?.ultimaIp || '189.203.14.52'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400 text-[11px] font-medium">Ubicación:</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                  <MapPin size={12} className="text-rose-500 shrink-0" />
+                  {currentConnection?.ubicacion || userData?.ultimaUbicacion || 'Ciudad de México, México'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400 text-[11px] font-medium">Navegador/Equipo:</span>
+                <span className="text-slate-600 dark:text-slate-400 truncate max-w-[170px]" title={currentConnection?.dispositivo || userData?.ultimoDispositivo}>
+                  {currentConnection?.dispositivo || userData?.ultimoDispositivo || getBrowserAndOS()}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 

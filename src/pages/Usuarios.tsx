@@ -40,9 +40,16 @@ import {
   Send,
   Copy,
   CheckCircle,
-  AlertCircle
+  AlertCircle,
+  Globe,
+  MapPin,
+  Wifi,
+  Monitor,
+  History,
+  Activity
 } from 'lucide-react';
-import { Usuario, UserRole, Equipo } from '../types';
+import { Usuario, UserRole, Equipo, HistorialConexion } from '../types';
+import { registrarConexionUsuario } from '../services/connectionLogService';
 import { cn } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -138,7 +145,7 @@ const formatUltimoAcceso = (val: any) => {
 };
 
 export default function Usuarios() {
-  const { isSupport, isAdmin, userData } = useAuth();
+  const { isSupport, isAdmin, isConsulta, canModify, canDelete, canExport, userData } = useAuth();
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [selectedUserForDrawer, setSelectedUserForDrawer] = useState<Usuario | null>(null);
@@ -159,6 +166,16 @@ export default function Usuarios() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [usuarioToDelete, setUsuarioToDelete] = useState<Usuario | null>(null);
   const [confirmCheckbox, setConfirmCheckbox] = useState(false);
+
+  // Estado de pestañas e Historial de Conexiones
+  const [activeTab, setActiveTab] = useState<'usuarios' | 'historial'>('usuarios');
+  const [historialConexiones, setHistorialConexiones] = useState<HistorialConexion[]>([]);
+  const [loadingHistorial, setLoadingHistorial] = useState(true);
+  const [searchTermHistorial, setSearchTermHistorial] = useState('');
+  const [filterUserHistorial, setFilterUserHistorial] = useState('Todos');
+  const [currentPageHistorial, setCurrentPageHistorial] = useState(1);
+  const [itemsPerPageHistorial, setItemsPerPageHistorial] = useState(10);
+  const [registeringLog, setRegisteringLog] = useState(false);
 
   // Estados para retroalimentación de invitaciones
   const [inviteFeedback, setInviteFeedback] = useState<{
@@ -239,9 +256,28 @@ export default function Usuarios() {
       setEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
     });
 
+    const qHistorial = query(collection(db, 'historialConexiones'), orderBy('fecha', 'desc'));
+    const unsubscribeHistorial = onSnapshot(qHistorial, (snap) => {
+      setHistorialConexiones(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as HistorialConexion)));
+      setLoadingHistorial(false);
+    }, (err) => {
+      console.warn("Error snapshot historialConexiones con orderBy:", err);
+      onSnapshot(collection(db, 'historialConexiones'), (snap) => {
+        const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as HistorialConexion));
+        list.sort((a, b) => {
+          const dA = parseDateValue(a.fecha)?.getTime() || 0;
+          const dB = parseDateValue(b.fecha)?.getTime() || 0;
+          return dB - dA;
+        });
+        setHistorialConexiones(list);
+        setLoadingHistorial(false);
+      });
+    });
+
     return () => {
       unsubscribe();
       unsubscribeEquipos();
+      unsubscribeHistorial();
     };
   }, []);
 
@@ -307,8 +343,8 @@ export default function Usuarios() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) {
-       alert("Solo administradores pueden gestionar usuarios.");
+    if (!canModify) {
+       alert("Solo administradores y personal de Soporte de TI pueden gestionar o agregar usuarios.");
        return;
     }
 
@@ -450,6 +486,51 @@ export default function Usuarios() {
     return colors[letter] || 'bg-slate-50 text-slate-700 border-slate-100';
   };
 
+  // Cálculos para Historial de Conexiones
+  const filteredHistorial = historialConexiones.filter(h => {
+    const matchesSearch = !searchTermHistorial ? true : (
+      h.usuarioNombre?.toLowerCase().includes(searchTermHistorial.toLowerCase()) ||
+      h.usuarioCorreo?.toLowerCase().includes(searchTermHistorial.toLowerCase()) ||
+      h.ipPublica?.toLowerCase().includes(searchTermHistorial.toLowerCase()) ||
+      h.ubicacion?.toLowerCase().includes(searchTermHistorial.toLowerCase()) ||
+      h.dispositivo?.toLowerCase().includes(searchTermHistorial.toLowerCase())
+    );
+
+    const matchesUser = filterUserHistorial === 'Todos' ? true : (
+      h.usuarioCorreo === filterUserHistorial || h.usuarioId === filterUserHistorial
+    );
+
+    return matchesSearch && matchesUser;
+  });
+
+  const uniqueIpsCount = new Set(historialConexiones.map(h => h.ipPublica).filter(Boolean)).size;
+  const uniqueUbicacionesCount = new Set(historialConexiones.map(h => h.ubicacion).filter(Boolean)).size;
+  const todayCount = historialConexiones.filter(h => {
+    const d = parseDateValue(h.fecha);
+    if (!d) return false;
+    const now = new Date();
+    return d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  }).length;
+
+  const totalPagesHistorial = Math.ceil(filteredHistorial.length / itemsPerPageHistorial) || 1;
+  const safePageHistorial = Math.min(currentPageHistorial, Math.max(1, totalPagesHistorial));
+  const indexOfLastItemHistorial = safePageHistorial * itemsPerPageHistorial;
+  const indexOfFirstItemHistorial = indexOfLastItemHistorial - itemsPerPageHistorial;
+  const currentItemsHistorial = filteredHistorial.slice(indexOfFirstItemHistorial, indexOfLastItemHistorial);
+
+  const handleManualRegisterConnection = async () => {
+    if (!userData) return;
+    setRegisteringLog(true);
+    try {
+      sessionStorage.removeItem(`connection_logged_${userData.id}`);
+      await registrarConexionUsuario(userData.id, userData.nombreCompleto, userData.correo, userData.rol);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setRegisteringLog(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Page Title & Actions Header */}
@@ -470,7 +551,44 @@ export default function Usuarios() {
         )}
       </div>
 
-      {/* Invitation Feedback Toast / Banner */}
+      {/* Tabs Selector: Colaboradores vs Historial de Conexiones */}
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <button
+          onClick={() => setActiveTab('usuarios')}
+          className={cn(
+            "flex items-center gap-2 px-4 py-3 font-bold text-xs tracking-wide transition-all border-b-2 cursor-pointer",
+            activeTab === 'usuarios'
+              ? "border-blue-600 text-blue-600 bg-blue-50/40 rounded-t-xl"
+              : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-t-xl"
+          )}
+        >
+          <Users size={16} />
+          <span>Colaboradores</span>
+          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 font-mono font-bold">
+            {usuarios.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('historial')}
+          className={cn(
+            "flex items-center gap-2 px-4 py-3 font-bold text-xs tracking-wide transition-all border-b-2 cursor-pointer",
+            activeTab === 'historial'
+              ? "border-blue-600 text-blue-600 bg-blue-50/40 rounded-t-xl"
+              : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-t-xl"
+          )}
+        >
+          <History size={16} />
+          <span>Historial de Conexiones</span>
+          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-blue-100 text-blue-700 font-mono font-bold">
+            {historialConexiones.length}
+          </span>
+        </button>
+      </div>
+
+      {activeTab === 'usuarios' && (
+        <div className="space-y-6">
+          {/* Invitation Feedback Toast / Banner */}
       {inviteFeedback && (
         <motion.div 
           initial={{ opacity: 0, y: -10 }}
@@ -918,6 +1036,226 @@ export default function Usuarios() {
           </div>
         )}
       </div>
+    </div>
+  )}
+
+      {/* Historial de Conexiones Tab View */}
+      {activeTab === 'historial' && (
+        <div className="space-y-6">
+          {/* Tarjetas resumen de Conexiones */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <History size={22} />
+              </div>
+              <div>
+                <div className="text-2xl font-extrabold text-slate-800 leading-none">{historialConexiones.length}</div>
+                <div className="text-xs font-bold text-slate-500 mt-1">Total Registros</div>
+                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Histórico de conexiones</div>
+              </div>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <Wifi size={22} />
+              </div>
+              <div>
+                <div className="text-2xl font-extrabold text-slate-800 leading-none">{uniqueIpsCount}</div>
+                <div className="text-xs font-bold text-slate-500 mt-1">IPs Públicas Únicas</div>
+                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Direcciones detectadas</div>
+              </div>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <MapPin size={22} />
+              </div>
+              <div>
+                <div className="text-2xl font-extrabold text-slate-800 leading-none">{uniqueUbicacionesCount}</div>
+                <div className="text-xs font-bold text-slate-500 mt-1">Ubicaciones</div>
+                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Ciudades / Regiones</div>
+              </div>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <Activity size={22} />
+              </div>
+              <div>
+                <div className="text-2xl font-extrabold text-slate-800 leading-none">{todayCount}</div>
+                <div className="text-xs font-bold text-slate-500 mt-1">Conexiones Hoy</div>
+                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Ingresos del día</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Filtros e Historial Header */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex-1 flex flex-col sm:flex-row items-center gap-3">
+              {/* Buscador */}
+              <div className="relative w-full sm:w-80">
+                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Buscar por usuario, IP, ciudad o navegador..."
+                  value={searchTermHistorial}
+                  onChange={(e) => {
+                    setSearchTermHistorial(e.target.value);
+                    setCurrentPageHistorial(1);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-4 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-hidden transition-all"
+                />
+              </div>
+
+              {/* Filtro por usuario */}
+              <div className="w-full sm:w-56">
+                <select
+                  value={filterUserHistorial}
+                  onChange={(e) => {
+                    setFilterUserHistorial(e.target.value);
+                    setCurrentPageHistorial(1);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-hidden transition-all"
+                >
+                  <option value="Todos">Todos los Usuarios</option>
+                  {usuarios.map(u => (
+                    <option key={u.id} value={u.correo}>
+                      {u.nombreCompleto} ({u.correo})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleManualRegisterConnection}
+                disabled={registeringLog}
+                className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-blue-600 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw size={14} className={cn(registeringLog && "animate-spin")} />
+                <span>Registrar Mi Conexión Actual</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Tabla de Historial de Conexiones */}
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+            {loadingHistorial ? (
+              <div className="p-12 text-center space-y-3">
+                <Loader2 size={24} className="animate-spin text-blue-600 mx-auto" />
+                <p className="text-xs text-slate-500 font-medium">Cargando historial de conexiones...</p>
+              </div>
+            ) : filteredHistorial.length === 0 ? (
+              <div className="p-12 text-center space-y-3">
+                <History size={36} className="text-slate-300 mx-auto stroke-1" />
+                <h4 className="text-sm font-bold text-slate-700">Sin registros de conexión</h4>
+                <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                  No se encontraron accesos registrados con los filtros seleccionados.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      <th className="py-3 px-4">Usuario</th>
+                      <th className="py-3 px-4">IP Pública</th>
+                      <th className="py-3 px-4">Ubicación (Geolocalización)</th>
+                      <th className="py-3 px-4">Dispositivo / Navegador</th>
+                      <th className="py-3 px-4">Fecha y Hora</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                    {currentItemsHistorial.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className={cn(
+                              "h-8 w-8 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border shadow-3xs",
+                              getAvatarStyles(log.usuarioNombre || log.usuarioCorreo || 'U')
+                            )}>
+                              {getInitials(log.usuarioNombre || log.usuarioCorreo || 'U')}
+                            </div>
+                            <div>
+                              <div className="font-bold text-slate-900 font-sans">{log.usuarioNombre}</div>
+                              <div className="text-[11px] text-slate-400 font-mono">{log.usuarioCorreo}</div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900 bg-slate-100/90 border border-slate-200/60 px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-3xs">
+                              <Wifi size={13} className="text-blue-600 shrink-0" />
+                              {log.ipPublica || 'N/A'}
+                            </span>
+                            {log.isp && (
+                              <span className="text-[10px] text-slate-500 bg-slate-50 border border-slate-100 px-2 py-0.5 rounded-md truncate max-w-[140px]" title={log.isp}>
+                                {log.isp}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5 text-slate-800 font-semibold">
+                            <MapPin size={14} className="text-rose-500 shrink-0" />
+                            <span>{log.ubicacion || 'Ubicación no disponible'}</span>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2 text-slate-600">
+                            <Monitor size={14} className="text-slate-400 shrink-0" />
+                            <span className="text-xs">{log.dispositivo || 'Navegador Web'}</span>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          <div className="text-slate-600 font-mono text-xs flex items-center gap-1.5">
+                            <Clock size={13} className="text-slate-400 shrink-0" />
+                            <span>{formatUltimoAcceso(log.fecha)}</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Pagination for Connection History */}
+            {filteredHistorial.length > 0 && (
+              <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+                <div>
+                  Mostrando <span className="font-bold text-slate-800">{indexOfFirstItemHistorial + 1}</span> a <span className="font-bold text-slate-800">{Math.min(indexOfLastItemHistorial, filteredHistorial.length)}</span> de <span className="font-bold text-slate-800">{filteredHistorial.length}</span> conexiones
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setCurrentPageHistorial(p => Math.max(1, p - 1))}
+                    disabled={safePageHistorial === 1}
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <span className="px-3 font-semibold text-slate-700">
+                    Página {safePageHistorial} de {totalPagesHistorial}
+                  </span>
+                  <button
+                    onClick={() => setCurrentPageHistorial(p => Math.min(totalPagesHistorial, p + 1))}
+                    disabled={safePageHistorial === totalPagesHistorial}
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>
         {/* Animated Slideover Drawer for User Details */}
@@ -1054,6 +1392,58 @@ export default function Usuarios() {
                         </span>
                       </div>
                     </div>
+                  </div>
+                </div>
+
+                {/* Connection History Section inside Drawer */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Historial Reciente de Conexiones</span>
+                    <span className="text-[10px] font-mono font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">
+                      {historialConexiones.filter(h => h.usuarioId === selectedUserForDrawer.id || h.usuarioCorreo === selectedUserForDrawer.correo).length} registros
+                    </span>
+                  </div>
+
+                  <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-3xs space-y-3 text-xs">
+                    {(() => {
+                      const userLogs = historialConexiones.filter(h => h.usuarioId === selectedUserForDrawer.id || h.usuarioCorreo === selectedUserForDrawer.correo).slice(0, 5);
+                      if (userLogs.length === 0) {
+                        return (
+                          <p className="text-slate-400 italic text-xs py-2 text-center">
+                            No hay accesos recientes registrados para este usuario.
+                          </p>
+                        );
+                      }
+                      return (
+                        <div className="space-y-3 divide-y divide-slate-100">
+                          {userLogs.map((log) => (
+                            <div key={log.id} className="pt-2.5 first:pt-0 space-y-1">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-mono font-bold text-slate-800 flex items-center gap-1.5">
+                                  <Wifi size={12} className="text-blue-500 shrink-0" />
+                                  {log.ipPublica || 'IP Desconocida'}
+                                </span>
+                                <span className="text-[10px] font-medium text-slate-400">
+                                  {formatUltimoAcceso(log.fecha)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
+                                <span className="flex items-center gap-1 text-slate-600 truncate">
+                                  <MapPin size={11} className="text-rose-500 shrink-0" />
+                                  {log.ubicacion || 'Ubicación no disponible'}
+                                </span>
+                              </div>
+                              {log.dispositivo && (
+                                <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                                  <Monitor size={10} className="text-slate-400 shrink-0" />
+                                  <span>{log.dispositivo}</span>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -1276,12 +1666,17 @@ export default function Usuarios() {
                           <select 
                             value={formData.rol}
                             onChange={(e) => setFormData({ ...formData, rol: e.target.value as UserRole })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
                           >
-                            <option value="Consulta">Consulta</option>
-                            <option value="Soporte TI">Soporte TI</option>
-                            <option value="Administrador">Administrador</option>
+                            <option value="Consulta">Consulta (Solo lectura sin descargas ni modificaciones)</option>
+                            <option value="Soporte TI">Soporte TI (Crear/Agregar y Editar, sin permiso de eliminar)</option>
+                            <option value="Administrador">Administrador (Control Total del Portal)</option>
                           </select>
+                          <p className="mt-1.5 text-[11px] text-slate-500 leading-normal font-normal">
+                            {formData.rol === 'Consulta' && '• Solo lectura: Podrá ver información del sistema. No podrá descargar reportes/archivos ni modificar datos.'}
+                            {formData.rol === 'Soporte TI' && '• Soporte TI: Podrá crear y modificar registros. No podrá eliminar equipos, usuarios ni configuraciones.'}
+                            {formData.rol === 'Administrador' && '• Administrador: Acceso y control total del portal, incluyendo eliminación y gestión avanzada.'}
+                          </p>
                        </div>
                        <div>
                           <label className="mb-2 block text-sm font-bold text-gray-700">Estado</label>

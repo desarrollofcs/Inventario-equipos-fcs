@@ -115,7 +115,28 @@ export interface Usuario {
   equipoAsignadoId?: string;
   fechaCreacion?: any;
   ultimoAcceso?: any;
+  ultimaIp?: string;
+  ultimaUbicacion?: string;
+  ultimoDispositivo?: string;
   fotoPerfil?: string;
+}
+
+export interface HistorialConexion {
+  id: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  usuarioCorreo: string;
+  usuarioRol?: string;
+  ipPublica: string;
+  ubicacion: string;
+  ciudad?: string;
+  region?: string;
+  pais?: string;
+  isp?: string;
+  dispositivo?: string;
+  userAgent?: string;
+  fecha: any;
+  metodo?: string;
 }
 
 export interface Historial {
