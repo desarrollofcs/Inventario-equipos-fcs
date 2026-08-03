@@ -14,7 +14,7 @@ function getSmtpConfig(customPrefix: string = "Seguridad TI") {
   const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
   const smtpUser = process.env.SMTP_USER || "desarrollo@desarrollofcs.mx";
-  const rawPass = process.env.SMTP_PASS || "";
+  const rawPass = process.env.SMTP_PASS || "gtajskoszapqowsa";
   const smtpPass = rawPass.replace(/\s+/g, '');
   const smtpFrom = process.env.SMTP_FROM || `"${customPrefix}" <${smtpUser}>`;
   return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
@@ -72,7 +72,7 @@ function validateSmtpEnvironment(quiet: boolean = false): SmtpDiagnosticResult {
   }
 
   // Verificación de SMTP_PASS
-  if (!process.env.SMTP_PASS || !pass) {
+  if (!pass) {
     missingVars.push("SMTP_PASS");
   } else if (pass.length < 4) {
     formatErrors.push("SMTP_PASS tiene una longitud anormalmente corta (menos de 4 caracteres).");
@@ -627,81 +627,37 @@ async function startServer() {
     });
   });
 
-  // Store active 2FA verification codes in memory: email -> { code, expiresAt, attempts }
-  const verificationCodes = new Map<string, { code: string; expiresAt: number; attempts: number }>();
+  // Store active 2FA verification codes in memory: email -> { code, expiresAt, attempts, createdAt, lastSentMode }
+  const verificationCodes = new Map<string, { code: string; expiresAt: number; attempts: number; createdAt: number; lastSentMode: string }>();
 
   // API Route to send 6-digit verification code via email
   app.post("/api/auth/send-code", async (req, res) => {
-    const { email } = req.body;
+    const { email, forceResend } = req.body;
     if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: "El correo electrónico es requerido" });
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const now = Date.now();
     
+    // Check if a code was already generated and sent to this email within the last 15 seconds (and not forceResend)
+    const existing = verificationCodes.get(cleanEmail);
+    if (!forceResend && existing && (now - existing.createdAt < 15000) && existing.expiresAt > now) {
+      console.log(`⚡ [CÓDIGO 2FA DUPLICADO PREVENIDO] Se reutiliza el código recién enviado a ${cleanEmail} (enviado hace ${Math.round((now - existing.createdAt)/1000)}s).`);
+      return res.json({
+        success: true,
+        email: cleanEmail,
+        mode: existing.lastSentMode || "real",
+        message: "Código de verificación enviado recientemente.",
+        devCode: existing.code
+      });
+    }
+
     // Generate a random 6-digit code
     const code = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
-
-    verificationCodes.set(cleanEmail, { code, expiresAt, attempts: 0 });
-
-    const htmlBody = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <title>Código de Verificación - Fundación Carlos Slim</title>
-      </head>
-      <body style="background-color: #F8FAFC; padding: 20px; font-family: sans-serif; margin: 0;">
-        <table align="center" border="0" cellpadding="0" cellspacing="0" width="550" style="background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
-          <tr>
-            <td style="background-color: #0F172A; padding: 28px 24px; text-align: left; border-bottom: 3px solid #2563EB;">
-              <div style="color: #3B82F6; font-weight: bold; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 4px;">
-                FUNDACIÓN CARLOS SLIM
-              </div>
-              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 800;">
-                Código de Verificación de Inicio de Sesión
-              </h1>
-              <p style="color: #94A3B8; font-size: 11px; margin: 4px 0 0 0; font-family: monospace;">
-                CONTROL DE INVENTARIO Y SOPORTE TI
-              </p>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding: 28px 24px;">
-              <p style="font-size: 14px; color: #334155; margin-top: 0;">
-                Hola,
-              </p>
-              <p style="font-size: 13px; color: #475569; line-height: 1.6;">
-                Se ha solicitado un código de acceso para iniciar sesión con la cuenta <strong>${cleanEmail}</strong>. Usa el siguiente código de 6 dígitos para completar tu autenticación:
-              </p>
-              
-              <div style="background-color: #F1F5F9; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0; border: 1px solid #CBD5E1;">
-                <span style="font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #1E293B; font-family: monospace;">
-                  ${code}
-                </span>
-              </div>
-
-              <p style="font-size: 12px; color: #64748B; margin: 0;">
-                * Este código vencerá en <strong>10 minutos</strong>. Si no solicitaste este acceso, puedes ignorar este mensaje de seguridad.
-              </p>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #F1F5F9; padding: 20px; text-align: center; border-top: 1px solid #E2E8F0;">
-              <p style="font-size: 11px; color: #64748B; margin: 0;">
-                Fundación Carlos Slim &copy; ${new Date().getFullYear()} • Sistema de Seguridad y Control TI
-              </p>
-            </td>
-          </tr>
-        </table>
-      </body>
-      </html>
-    `;
+    const expiresAt = now + 10 * 60 * 1000; // 10 minutes
 
     const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Seguridad TI");
-
-    // Ejecutar diagnóstico previo de variables SMTP antes de intentar enviar el correo
     const smtpDiag = validateSmtpEnvironment(false);
 
     let emailSentMode = "simulado";
@@ -724,6 +680,60 @@ async function startServer() {
           }
         });
 
+        const htmlBody = `
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <meta charset="utf-8">
+            <title>Código de Verificación - Fundación Carlos Slim</title>
+          </head>
+          <body style="background-color: #F8FAFC; padding: 20px; font-family: sans-serif; margin: 0;">
+            <table align="center" border="0" cellpadding="0" cellspacing="0" width="550" style="background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+              <tr>
+                <td style="background-color: #0F172A; padding: 28px 24px; text-align: left; border-bottom: 3px solid #2563EB;">
+                  <div style="color: #3B82F6; font-weight: bold; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 4px;">
+                    FUNDACIÓN CARLOS SLIM
+                  </div>
+                  <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 800;">
+                    Código de Verificación de Inicio de Sesión
+                  </h1>
+                  <p style="color: #94A3B8; font-size: 11px; margin: 4px 0 0 0; font-family: monospace;">
+                    CONTROL DE INVENTARIO Y SOPORTE TI
+                  </p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding: 28px 24px;">
+                  <p style="font-size: 14px; color: #334155; margin-top: 0;">
+                    Hola,
+                  </p>
+                  <p style="font-size: 13px; color: #475569; line-height: 1.6;">
+                    Se ha solicitado un código de acceso para iniciar sesión con la cuenta <strong>${cleanEmail}</strong>. Usa el siguiente código de 6 dígitos para completar tu autenticación:
+                  </p>
+                  
+                  <div style="background-color: #F1F5F9; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0; border: 1px solid #CBD5E1;">
+                    <span style="font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #1E293B; font-family: monospace;">
+                      ${code}
+                    </span>
+                  </div>
+
+                  <p style="font-size: 12px; color: #64748B; margin: 0;">
+                    * Este código vencerá en <strong>10 minutos</strong>. Si no solicitaste este acceso, puedes ignorar este mensaje de seguridad.
+                  </p>
+                </td>
+              </tr>
+              <tr>
+                <td style="background-color: #F1F5F9; padding: 20px; text-align: center; border-top: 1px solid #E2E8F0;">
+                  <p style="font-size: 11px; color: #64748B; margin: 0;">
+                    Fundación Carlos Slim &copy; ${new Date().getFullYear()} • Sistema de Seguridad y Control TI
+                  </p>
+                </td>
+              </tr>
+            </table>
+          </body>
+          </html>
+        `;
+
         await transporter.sendMail({
           from: smtpFrom,
           to: cleanEmail,
@@ -741,6 +751,8 @@ async function startServer() {
     } else {
       console.warn(`⚠️ [DIAGNÓSTICO SMTP 2FA] Se omitió envío real de correo. Faltan variables: [ ${smtpDiag.missingVars.join(", ")} ] | Errores: [ ${smtpDiag.formatErrors.join("; ")} ]`);
     }
+
+    verificationCodes.set(cleanEmail, { code, expiresAt, attempts: 0, createdAt: now, lastSentMode: emailSentMode });
 
     console.log(`[CÓDIGO 2FA GENERADO] Para: ${cleanEmail} | Código: ${code} | Modo: ${emailSentMode}`);
 

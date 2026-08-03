@@ -79,10 +79,11 @@ export default function Home() {
 
   const navigate = useNavigate();
   const { loginLocally, verify2FA, user, is2FAVerified } = useAuth();
+  const isSending2FACodeRef = React.useRef(false);
 
   // Auto-launch 2FA if user is authenticated in Firebase/local state but has not completed 2FA verification
   React.useEffect(() => {
-    if (user && !is2FAVerified && user.email && !is2FAStep && !loading) {
+    if (user && !is2FAVerified && user.email && !is2FAStep && !loading && !isSending2FACodeRef.current) {
       setIsLoginModalOpen(true);
       initiate2FA(user.email, async () => {
         verify2FA();
@@ -119,6 +120,9 @@ export default function Home() {
   }, []);
 
   const initiate2FA = async (userEmail: string, onVerified: () => Promise<void> | void) => {
+    if (isSending2FACodeRef.current) return;
+    isSending2FACodeRef.current = true;
+
     setTwoFactorEmail(userEmail);
     setTwoFactorCode(['', '', '', '', '', '']);
     setTwoFactorError('');
@@ -146,6 +150,7 @@ export default function Home() {
     } finally {
       setTwoFactorLoading(false);
       setLoading(false);
+      isSending2FACodeRef.current = false;
     }
   };
 
@@ -251,7 +256,7 @@ export default function Home() {
       const res = await fetch('/api/auth/send-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: twoFactorEmail })
+        body: JSON.stringify({ email: twoFactorEmail, forceResend: true })
       });
       const data = await res.json();
       setSmtpMode(data.mode || 'simulado');
@@ -973,18 +978,63 @@ export default function Home() {
                     </button>
                   </div>
 
-                  {/* Clean notice informing user the code was sent to their email */}
-                  <div className="bg-blue-50/80 border border-blue-100 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-blue-900 text-left">
-                    <Mail size={18} className="text-blue-600 shrink-0 mt-0.5" />
-                    <div className="space-y-0.5 min-w-0 flex-1">
-                      <p className="font-extrabold text-[11px] text-blue-950 uppercase tracking-wide">
-                        Código Enviado a Tu Correo
-                      </p>
-                      <p className="text-[10.5px] font-medium leading-relaxed text-blue-800">
-                        Hemos enviado un correo con el código de 6 dígitos a <strong className="font-bold text-slate-900">{twoFactorEmail}</strong>. Revisa tu bandeja de entrada o la carpeta de Correo No Deseado (Spam).
-                      </p>
+                  {/* Notice depending on SMTP mode */}
+                  {smtpMode === 'real' ? (
+                    <div className="bg-emerald-50/90 border border-emerald-200/90 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-emerald-950 text-left">
+                      <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5 min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-extrabold text-[11px] text-emerald-950 uppercase tracking-wide">
+                            Código Enviado a Tu Correo Real
+                          </p>
+                          <span className="text-[9px] bg-emerald-200/80 text-emerald-900 px-1.5 py-0.5 rounded font-bold shrink-0">
+                            SMTP Envia
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] font-medium leading-relaxed text-emerald-800">
+                          Hemos enviado un correo con el código de 6 dígitos a <strong className="font-bold text-slate-900">{twoFactorEmail}</strong>. Revisa tu bandeja de entrada o Spam.
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="bg-amber-50/90 border border-amber-200/90 rounded-2xl p-3.5 space-y-2 text-amber-950 text-left">
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-extrabold text-[11px] text-amber-900 uppercase tracking-wide">
+                              Entorno de Pruebas (Sin SMTP_PASS)
+                            </p>
+                            <span className="text-[9px] bg-amber-200/80 text-amber-900 px-1.5 py-0.5 rounded font-bold shrink-0">
+                              Simulación
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] font-medium leading-relaxed text-amber-800 mt-0.5">
+                            El servidor no tiene configurada la contraseña <code className="bg-amber-100 px-1 rounded font-mono text-[10px]">SMTP_PASS</code> en las Variables de Entorno para realizar envíos externos a <strong className="font-bold text-amber-950">{twoFactorEmail}</strong>.
+                          </p>
+                        </div>
+                      </div>
+
+                      {devPreviewCode && (
+                        <div className="pt-2 border-t border-amber-200/80 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Key size={14} className="text-amber-700 shrink-0" />
+                            <span className="text-[11px] font-black text-amber-950 font-mono tracking-widest bg-amber-100/90 px-2 py-0.5 rounded-lg border border-amber-200/80">
+                              {devPreviewCode}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickFillDevCode(devPreviewCode)}
+                            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-extrabold text-[10.5px] uppercase tracking-wider rounded-xl transition-all shadow-xs shrink-0 cursor-pointer flex items-center gap-1.5"
+                          >
+                            {copiedCode ? <Check size={13} /> : <CheckCircle2 size={13} />}
+                            <span>{copiedCode ? 'Código Ingresado' : 'Auto-Ingresar Código'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* 6 Digit PIN Inputs */}
                   <div>
@@ -1040,32 +1090,18 @@ export default function Home() {
                   </button>
 
                   {/* Resend code option */}
-                  <div className="text-center pt-1 space-y-1">
-                    <div>
-                      <button
-                        type="button"
-                        disabled={resendCooldown > 0 || twoFactorLoading}
-                        onClick={handleResend2FACode}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 disabled:text-slate-400 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <RotateCw size={12} className={twoFactorLoading ? 'animate-spin' : ''} />
-                        <span>
-                          {resendCooldown > 0 ? `Reenviar código en ${resendCooldown}s` : '¿No recibiste el código? Reenviar'}
-                        </span>
-                      </button>
-                    </div>
-
-                    {devPreviewCode && (
-                      <div>
-                        <button
-                          type="button"
-                          onClick={() => handleQuickFillDevCode(devPreviewCode)}
-                          className="text-[10px] text-slate-400 hover:text-slate-600 font-medium underline cursor-pointer"
-                        >
-                          ¿Entorno de pruebas? Auto-completar código
-                        </button>
-                      </div>
-                    )}
+                  <div className="text-center pt-1">
+                    <button
+                      type="button"
+                      disabled={resendCooldown > 0 || twoFactorLoading}
+                      onClick={handleResend2FACode}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 disabled:text-slate-400 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <RotateCw size={12} className={twoFactorLoading ? 'animate-spin' : ''} />
+                      <span>
+                        {resendCooldown > 0 ? `Reenviar código en ${resendCooldown}s` : '¿No recibiste el código? Reenviar'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               ) : (
