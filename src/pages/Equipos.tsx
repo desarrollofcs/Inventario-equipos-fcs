@@ -181,7 +181,7 @@ export default function Equipos() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importPreviewData, setImportPreviewData] = useState<any[]>([]);
   const [isImporting, setIsImporting] = useState(false);
-  const [importResult, setImportResult] = useState<{ successCount: number; failedCount: number; errors: string[] } | null>(null);
+  const [importResult, setImportResult] = useState<{ successCount: number; updatedCount: number; failedCount: number; errors: string[] } | null>(null);
   const importFileRef = useRef<HTMLInputElement>(null);
 
   const resetImportState = () => {
@@ -421,6 +421,7 @@ export default function Equipos() {
     setImportResult(null);
 
     let success = 0;
+    let updated = 0;
     let failed = 0;
     const errors: string[] = [];
 
@@ -446,14 +447,149 @@ export default function Equipos() {
 
       const sTag = (row.serviceTag || row.numeroSerie || '').trim();
 
-      // Validación contra duplicados en base de datos local
-      const duplicated = equipos.some(eq => eq.serviceTag?.toLowerCase() === sTag.toLowerCase() || eq.numeroSerie?.toLowerCase() === sTag.toLowerCase());
-      if (duplicated) {
-        failed++;
-        errors.push(`Fila ${i + 1} (${sTag}): Ya existe un equipo con este Service Tag o Número de Serie en el inventario.`);
+      // Búsqueda de equipo existente por Service Tag o Serie
+      const existingEquipo = equipos.find(eq => 
+        (sTag && (eq.serviceTag?.toLowerCase() === sTag.toLowerCase() || eq.numeroSerie?.toLowerCase() === sTag.toLowerCase())) ||
+        (row.numeroSerie && (eq.serviceTag?.toLowerCase() === row.numeroSerie.trim().toLowerCase() || eq.numeroSerie?.toLowerCase() === row.numeroSerie.trim().toLowerCase()))
+      );
+
+      if (existingEquipo) {
+        // --- LÓGICA DE ACTUALIZACIÓN MASIVA PARA REGISTROS DUPLICADOS / EXISTENTES ---
+        try {
+          const updatesToApply: Record<string, any> = {};
+          const changedFieldsList: string[] = [];
+
+          // Helper para evaluar y recolectar cambios
+          const checkAndStage = (fieldKey: keyof Equipo, newRawVal: any, fieldLabel: string) => {
+            if (newRawVal === undefined || newRawVal === null) return;
+            const strNewVal = String(newRawVal).trim();
+            if (strNewVal === '' || strNewVal === 'undefined' || strNewVal === 'null') return;
+
+            const strOldVal = String(existingEquipo[fieldKey] ?? '').trim();
+            if (strNewVal !== strOldVal) {
+              updatesToApply[fieldKey] = typeof existingEquipo[fieldKey] === 'number' ? Number(strNewVal) : strNewVal;
+              changedFieldsList.push(`${fieldLabel}: "${strOldVal || 'Vacío'}" ➔ "${strNewVal}"`);
+            }
+          };
+
+          // Comparación de campos
+          if (row.nombreEquipo && String(row.nombreEquipo).trim() !== '' && String(row.nombreEquipo).trim() !== (existingEquipo.nombreEquipo || '').trim()) {
+            checkAndStage('nombreEquipo', row.nombreEquipo, 'Nombre de Equipo');
+          }
+          checkAndStage('marca', row.marca, 'Marca');
+          checkAndStage('modelo', row.modelo, 'Modelo');
+          checkAndStage('procesador', row.procesador, 'Procesador');
+          checkAndStage('procesadorMarca', row.procesadorMarca, 'Procesador Marca');
+          checkAndStage('procesadorFamilia', row.procesadorFamilia, 'Procesador Familia');
+          checkAndStage('procesadorVelocidad', row.procesadorVelocidad, 'Procesador Velocidad');
+          checkAndStage('ram', row.ram, 'RAM');
+          checkAndStage('ramTipo', row.ramTipo, 'Tipo RAM');
+          checkAndStage('tipoAlmacenamiento', row.tipoAlmacenamiento, 'Tipo Almacenamiento');
+          checkAndStage('capacidadAlmacenamiento', row.capacidadAlmacenamiento, 'Capacidad Almacenamiento');
+          checkAndStage('tamanoPantalla', row.tamanoPantalla, 'Tamaño Pantalla');
+          checkAndStage('sistemaOperativo', row.sistemaOperativo, 'Sistema Operativo');
+
+          // Estado y Operatividad
+          if (row.estado && ['En uso', 'Disponible', 'En reparación', 'Dado de baja'].includes(row.estado) && row.estado !== existingEquipo.estado) {
+            updatesToApply.estado = row.estado;
+            changedFieldsList.push(`Estado: "${existingEquipo.estado || 'Vacío'}" ➔ "${row.estado}"`);
+          }
+          if (row.operatividad && ['Operativo', 'No Operativo'].includes(row.operatividad) && row.operatividad !== existingEquipo.operatividad) {
+            updatesToApply.operatividad = row.operatividad;
+            changedFieldsList.push(`Operatividad: "${existingEquipo.operatividad || 'Vacío'}" ➔ "${row.operatividad}"`);
+          }
+
+          // Garantías y Compras
+          checkAndStage('fechaCompra', row.fechaCompra, 'Fecha Compra');
+          checkAndStage('fechaInicioGarantia', row.fechaInicioGarantia, 'Inicio Garantía');
+          checkAndStage('fechaVencimientoGarantia', row.fechaVencimientoGarantia, 'Fin Garantía');
+          checkAndStage('tipoGarantia', row.tipoGarantia, 'Tipo Garantía');
+          checkAndStage('proveedorGarantia', row.proveedorGarantia, 'Proveedor Garantía');
+          checkAndStage('numeroFactura', row.numeroFactura, 'No. Factura');
+          checkAndStage('fechaFactura', row.fechaFactura, 'Fecha Factura');
+          checkAndStage('proveedor', row.proveedor, 'Proveedor');
+          if (row.costo !== undefined && row.costo !== null && Number(row.costo) > 0 && Number(row.costo) !== Number(existingEquipo.costo || 0)) {
+            updatesToApply.costo = Number(row.costo);
+            changedFieldsList.push(`Costo: "$${existingEquipo.costo || 0}" ➔ "$${Number(row.costo)}"`);
+          }
+          checkAndStage('moneda', row.moneda, 'Moneda');
+
+          // Pólizas de Seguro
+          checkAndStage('numeroPoliza', row.numeroPoliza, 'Número Póliza');
+          checkAndStage('aseguradora', row.aseguradora, 'Aseguradora');
+          checkAndStage('vigenciaPolizaInicio', row.vigenciaPolizaInicio, 'Vigencia Póliza Inicio');
+          checkAndStage('vigenciaPolizaFin', row.vigenciaPolizaFin, 'Vigencia Póliza Fin');
+
+          // Antivirus
+          if (row.tieneAntivirus !== undefined && row.tieneAntivirus !== null) {
+            const hasAVBool = Boolean(row.tieneAntivirus);
+            if (hasAVBool !== Boolean(existingEquipo.tieneAntivirus)) {
+              updatesToApply.tieneAntivirus = hasAVBool;
+              changedFieldsList.push(`Protección Antivirus: "${existingEquipo.tieneAntivirus ? 'Sí' : 'No'}" ➔ "${hasAVBool ? 'Sí' : 'No'}"`);
+            }
+          }
+          checkAndStage('antivirusMarca', row.antivirusMarca, 'Marca Antivirus');
+          checkAndStage('antivirusAplicativo', row.antivirusAplicativo, 'Aplicativo Antivirus');
+          checkAndStage('antivirusVigencia', row.antivirusVigencia, 'Vigencia Antivirus');
+          if ((row.antivirusMarca || row.antivirusAplicativo) && !existingEquipo.tieneAntivirus && !updatesToApply.hasOwnProperty('tieneAntivirus')) {
+            updatesToApply.tieneAntivirus = true;
+          }
+
+          // Ubicación, Asignación y Área
+          checkAndStage('usuarioAsignadoNombre', row.usuarioAsignadoNombre, 'Usuario Asignado');
+          checkAndStage('area', row.area, 'Área');
+          checkAndStage('ubicacion', row.ubicacion, 'Ubicación');
+          checkAndStage('observaciones', row.observaciones, 'Observaciones');
+
+          // Si se encontraron campos para actualizar:
+          if (Object.keys(updatesToApply).length > 0) {
+            await updateDoc(doc(db, 'equipos', existingEquipo.id), {
+              ...updatesToApply,
+              actualizadoEn: serverTimestamp()
+            });
+
+            // Registrar en la bitácora
+            await addDoc(collection(db, 'historial'), {
+              equipoId: existingEquipo.id,
+              accion: 'Actualización Masiva Excel',
+              usuarioAsignado: updatesToApply.usuarioAsignadoNombre || existingEquipo.usuarioAsignadoNombre || 'Disponible',
+              descripcion: `Actualización masiva vía Excel (${changedFieldsList.length} campo(s) modificados: ${changedFieldsList.join(', ')}).`,
+              usuarioResponsable: user?.displayName || user?.email || 'Sistema de Importación',
+              fecha: serverTimestamp()
+            });
+
+            if (updatesToApply.usuarioAsignadoNombre) {
+              await addDoc(collection(db, 'historial'), {
+                equipoId: existingEquipo.id,
+                accion: 'Asignación',
+                usuarioAsignado: updatesToApply.usuarioAsignadoNombre,
+                descripcion: `Reasignación masiva de equipo vía Excel a ${updatesToApply.usuarioAsignadoNombre}.`,
+                usuarioResponsable: user?.displayName || user?.email || 'Sistema de Importación',
+                fecha: serverTimestamp(),
+                fechaInicioAsignacion: new Date().toISOString().split('T')[0],
+                fechaFinAsignacion: '',
+                usuarioAsignadoPuesto: updatesToApply.area || existingEquipo.area || '',
+                usuarioAsignadoDireccion: updatesToApply.ubicacion || existingEquipo.ubicacion || '',
+                usuarioAsignadoTipo: 'Interno',
+                usuarioAsignadoNoEmpleado: ''
+              });
+            }
+
+            updated++;
+            errors.push(`Fila ${i + 1} (${sTag}): ¡Equipo actualizado masivamente! Se modificaron ${changedFieldsList.length} campo(s).`);
+          } else {
+            failed++;
+            errors.push(`Fila ${i + 1} (${sTag}): El equipo ya existe y los datos en Excel son idénticos a los actuales.`);
+          }
+        } catch (updateErr: any) {
+          failed++;
+          errors.push(`Fila ${i + 1} (${sTag}): Error al actualizar equipo en Firebase - ${updateErr.message}`);
+        }
+
         continue;
       }
 
+      // --- LÓGICA DE CREACIÓN PARA EQUIPOS NUEVOS ---
       try {
         const estadoValido = ['En uso', 'Disponible', 'En reparación', 'Dado de baja'].includes(row.estado) 
           ? row.estado 
@@ -494,6 +630,10 @@ export default function Equipos() {
           aseguradora: row.aseguradora || '',
           vigenciaPolizaInicio: row.vigenciaPolizaInicio || '',
           vigenciaPolizaFin: row.vigenciaPolizaFin || '',
+          tieneAntivirus: Boolean(row.tieneAntivirus || row.antivirusMarca || row.antivirusAplicativo),
+          antivirusMarca: row.antivirusMarca || '',
+          antivirusAplicativo: row.antivirusAplicativo || '',
+          antivirusVigencia: row.antivirusVigencia || '',
           usuarioAsignadoNombre: row.usuarioAsignadoNombre || '',
           area: row.area || '',
           ubicacion: row.ubicacion || '',
@@ -541,6 +681,7 @@ export default function Equipos() {
 
     setImportResult({
       successCount: success,
+      updatedCount: updated,
       failedCount: failed,
       errors
     });
@@ -3825,8 +3966,8 @@ export default function Equipos() {
                   <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4 flex gap-3 text-xs text-blue-800">
                     <Info className="text-blue-500 shrink-0 mt-0.5" size={16} />
                     <div>
-                      <span className="font-extrabold block mb-1">Pautas para una importación correcta</span>
-                      <p className="leading-relaxed">El importador asocia de forma dinámica los encabezados. Para garantizar el éxito, se sugiere que use la plantilla oficial y que rellene de manera obligatoria las columnas: <span className="font-bold underline">Service Tag</span>, <span className="font-bold underline">Marca</span> y <span className="font-bold underline">Modelo</span>. Los equipos con Service Tags duplicados serán omitidos automáticamente para resguardar la unicidad del inventario.</p>
+                      <span className="font-extrabold block mb-1">Pautas para la importación y actualización masiva</span>
+                      <p className="leading-relaxed">El importador asocia de forma dinámica los encabezados. Rellene de manera obligatoria las columnas: <span className="font-bold underline">Service Tag / Serie</span>, <span className="font-bold underline">Marca</span> y <span className="font-bold underline">Modelo</span>. Si un equipo ya existe en el inventario, el sistema verificará si hay datos nuevos (Póliza, Ubicación, Antivirus, Usuario, etc.) y actualizará el registro masivamente.</p>
                       <button
                         onClick={handleDescargarPlantilla}
                         className="mt-2.5 inline-flex items-center gap-1.5 font-bold text-blue-600 hover:text-blue-700 cursor-pointer transition-colors underline"
@@ -3842,17 +3983,21 @@ export default function Equipos() {
                   <div className="space-y-4">
                     <div className="p-6 rounded-2xl border bg-emerald-50 border-emerald-100 text-emerald-900 flex flex-col md:flex-row items-center justify-between gap-4">
                       <div>
-                        <h4 className="text-base font-bold mb-1">¡Proceso de Importación Finalizado!</h4>
-                        <p className="text-xs opacity-90 leading-relaxed">Se ha completado el análisis y registro de los equipos descritos en el archivo provisto.</p>
+                        <h4 className="text-base font-bold mb-1">¡Proceso de Importación y Actualización Finalizado!</h4>
+                        <p className="text-xs opacity-90 leading-relaxed">Se ha completado el procesamiento y la actualización masiva de los equipos descritos en el archivo.</p>
                       </div>
-                      <div className="flex gap-4 shrink-0">
+                      <div className="flex gap-3 shrink-0 flex-wrap">
                         <div className="bg-white rounded-xl px-4 py-2 border border-emerald-200 text-center shadow-sm">
                           <span className="block text-2xl font-black text-emerald-600">{importResult.successCount}</span>
                           <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Creados</span>
                         </div>
+                        <div className="bg-white rounded-xl px-4 py-2 border border-blue-200 text-center shadow-sm">
+                          <span className="block text-2xl font-black text-blue-600">{importResult.updatedCount || 0}</span>
+                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Actualizados</span>
+                        </div>
                         <div className="bg-white rounded-xl px-4 py-2 border border-orange-200 text-center shadow-sm">
                           <span className="block text-2xl font-black text-orange-600">{importResult.failedCount}</span>
-                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Ignorados</span>
+                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Sin Cambios / Alerta</span>
                         </div>
                       </div>
                     </div>
@@ -3860,13 +4005,13 @@ export default function Equipos() {
                     {importResult.errors.length > 0 && (
                       <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50">
                         <div className="px-5 py-3 border-b border-slate-200 bg-slate-100/60 flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-700">Detalles de Registros Ignorados o con Alertas ({importResult.failedCount})</span>
+                          <span className="text-xs font-bold text-slate-700">Detalles de Registros Procesados ({importResult.errors.length})</span>
                           <span className="text-[10px] bg-slate-200 text-slate-600 px-2.5 py-0.5 rounded-full font-bold">Bitácora</span>
                         </div>
-                        <div className="p-4 max-h-[160px] overflow-y-auto font-mono text-[11px] text-slate-600 space-y-1.5 animate-pulse bg-white/50">
+                        <div className="p-4 max-h-[160px] overflow-y-auto font-mono text-[11px] text-slate-600 space-y-1.5 bg-white/50">
                           {importResult.errors.map((err, idx) => (
                             <div key={idx} className="flex gap-2 items-start py-1 border-b border-slate-100 last:border-0">
-                              <span className="text-orange-500 font-extrabold select-none shrink-0">⚠</span>
+                              <span className="text-blue-500 font-extrabold select-none shrink-0">ℹ</span>
                               <p className="leading-relaxed">{err}</p>
                             </div>
                           ))}
@@ -3963,7 +4108,7 @@ export default function Equipos() {
                                     {!hasRequired ? (
                                       <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-red-100 text-red-700">Incompleto</span>
                                     ) : isDuplicated ? (
-                                      <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-orange-100 text-orange-700">Omitir (Duplicado)</span>
+                                      <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-blue-100 text-blue-700">Actualizar (Duplicado)</span>
                                     ) : (
                                       <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-emerald-100 text-emerald-700">Listo</span>
                                     )}
@@ -3983,7 +4128,7 @@ export default function Equipos() {
                 <div>
                   {!importResult && importPreviewData.length > 0 && (
                     <span className="text-xs text-slate-500 font-bold">
-                      Se importarán los registros marcados como <span className="text-emerald-600 font-bold">Listo</span>.
+                      Se registrarán los equipos nuevos y se actualizarán los existentes que contengan datos diferentes.
                     </span>
                   )}
                 </div>

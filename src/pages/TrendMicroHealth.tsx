@@ -27,11 +27,18 @@ import {
   Info,
   Database,
   ArrowUpRight,
-  PieChart as PieChartIcon
+  PieChart as PieChartIcon,
+  Bell,
+  AlertTriangle,
+  CheckCircle,
+  Wrench,
+  Sparkles,
+  Trash2
 } from 'lucide-react';
-import { collection, onSnapshot, query, doc, updateDoc } from 'firebase/firestore';
+import { collection, onSnapshot, query, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { Equipo } from '../types';
+import { Equipo, Alerta } from '../types';
+import { syncAlerts } from '../lib/alerts';
 import { cn, formatDate } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -44,10 +51,12 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, L
 
 export default function TrendMicroHealth() {
   const [equipos, setEquipos] = useState<Equipo[]>([]);
+  const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [syncingAlertsState, setSyncingAlertsState] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterHealth, setFilterHealth] = useState<'all' | 'protected' | 'warning' | 'unprotected'>('all');
+  const [filterHealth, setFilterHealth] = useState<'all' | 'protected' | 'warning' | 'unprotected' | 'alerts'>('all');
   
   // Custom API Key input
   const [apiKeyInput, setApiKeyInput] = useState(DEFAULT_TRENDMICRO_API_KEY);
@@ -56,6 +65,7 @@ export default function TrendMicroHealth() {
 
   // Sync result feedback
   const [syncFeedback, setSyncFeedback] = useState<FetchTrendMicroResult | null>(null);
+  const [alertSyncFeedback, setAlertSyncFeedback] = useState<string | null>(null);
 
   // Selected equipo for health modal drawer
   const [selectedEquipo, setSelectedEquipo] = useState<Equipo | null>(null);
@@ -78,6 +88,22 @@ export default function TrendMicroHealth() {
     return () => unsubscribe();
   }, []);
 
+  // Load active alerts from Firestore
+  useEffect(() => {
+    const qAlerts = query(collection(db, 'alertas'));
+    const unsubscribeAlerts = onSnapshot(qAlerts, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      } as Alerta));
+      setAlertas(data);
+    }, (err) => {
+      console.error("Error loading alertas for TrendMicro view:", err);
+    });
+
+    return () => unsubscribeAlerts();
+  }, []);
+
   // Handle live sync with Trend Micro Vision One API
   const handleSyncTrendMicro = async () => {
     setSyncing(true);
@@ -86,6 +112,22 @@ export default function TrendMicroHealth() {
     const result = await fetchTrendMicroDevices(apiKeyInput);
     setSyncFeedback(result);
     setSyncing(false);
+  };
+
+  // Handle global alert sync trigger
+  const handleSyncGlobalAlerts = async () => {
+    setSyncingAlertsState(true);
+    setAlertSyncFeedback(null);
+    try {
+      const res = await syncAlerts(false);
+      setAlertSyncFeedback(`Sincronización de alertas completada. Total activas: ${res.count}`);
+      setTimeout(() => setAlertSyncFeedback(null), 5000);
+    } catch (err) {
+      console.error("Error syncing alerts:", err);
+      setAlertSyncFeedback("Error al sincronizar alertas.");
+    } finally {
+      setSyncingAlertsState(false);
+    }
   };
 
   const handleCopyKey = () => {
@@ -105,9 +147,82 @@ export default function TrendMicroHealth() {
         antivirusVigencia: tieneAntivirus ? 'Vigente (Protección Activa)' : '',
         actualizadoEn: new Date().toISOString()
       });
+
+      // Update selected equipo local reference if drawer is open
+      if (selectedEquipo && selectedEquipo.id === equipoId) {
+        setSelectedEquipo(prev => prev ? {
+          ...prev,
+          tieneAntivirus: tieneAntivirus,
+          antivirusMarca: tieneAntivirus ? 'Trend Micro' : '',
+          antivirusAplicativo: tieneAntivirus ? 'Trend Micro Vision One Endpoint Security' : '',
+          antivirusVigencia: tieneAntivirus ? 'Vigente (Protección Activa)' : ''
+        } : null);
+      }
     } catch (err) {
       console.error("Error updating antivirus status in Firestore:", err);
     }
+  };
+
+  // Helper function to resolve/remove an alert
+  const handleResolveAlert = async (alertId: string, equipoId?: string) => {
+    try {
+      if (alertId.startsWith('tm-synthetic-')) {
+        if (equipoId) {
+          await handleUpdateAntivirusStatus(equipoId, true);
+        }
+      } else {
+        await deleteDoc(doc(db, 'alertas', alertId));
+      }
+    } catch (err) {
+      console.error("Error resolving alert:", err);
+    }
+  };
+
+  // Helper to compute both real Firestore alerts & synthetic Trend Micro security alerts for an equipo
+  const getAlertasPorEquipo = (equipo: Equipo): Alerta[] => {
+    const realAlerts = alertas.filter(a => 
+      (a.equipoId === equipo.id || a.equipoId === equipo.serviceTag || a.equipoId === equipo.numeroSerie) &&
+      a.estado !== 'Resuelta'
+    );
+
+    const syntheticAlerts: Alerta[] = [];
+
+    // Check if team lacks antivirus protection
+    if (!equipo.tieneAntivirus) {
+      syntheticAlerts.push({
+        id: `tm-synthetic-noav-${equipo.id}`,
+        equipoId: equipo.id,
+        tipoAlerta: 'Sin Proteccion Trend Micro',
+        nivelAlerta: 'Alta',
+        mensaje: 'El equipo no cuenta con protección antivirus activa. Se requiere el despliegue del agente Trend Micro Vision One.',
+        estado: 'Activa',
+        creadaEn: equipo.actualizadoEn || new Date().toISOString()
+      });
+    } else if (!equipo.antivirusMarca?.toLowerCase().includes('trend')) {
+      syntheticAlerts.push({
+        id: `tm-synthetic-otherav-${equipo.id}`,
+        equipoId: equipo.id,
+        tipoAlerta: 'Antivirus No Estandarizado',
+        nivelAlerta: 'Media',
+        mensaje: `El equipo cuenta con ${equipo.antivirusMarca || 'un antivirus secundario'}, pero requiere migrar al estándar corporativo Trend Micro.`,
+        estado: 'Activa',
+        creadaEn: equipo.actualizadoEn || new Date().toISOString()
+      });
+    }
+
+    if (equipo.antivirusVigencia && equipo.antivirusVigencia.toLowerCase().includes('vencid')) {
+      syntheticAlerts.push({
+        id: `tm-synthetic-exp-${equipo.id}`,
+        equipoId: equipo.id,
+        tipoAlerta: 'Licencia Antivirus Vencida',
+        nivelAlerta: 'Alta',
+        mensaje: 'La vigencia o licencia del aplicativo antivirus se encuentra vencida o caducada.',
+        estado: 'Activa',
+        creadaEn: equipo.actualizadoEn || new Date().toISOString()
+      });
+    }
+
+    return [...realAlerts, ...syntheticAlerts];
   };
 
   // Metrics calculations
@@ -116,6 +231,12 @@ export default function TrendMicroHealth() {
   const genericProtected = equipos.filter(e => Boolean(e?.tieneAntivirus) && !e?.antivirusMarca?.toLowerCase().includes('trend')).length;
   const unprotectedEquipos = equipos.filter(e => !e?.tieneAntivirus).length;
   const activePercent = totalEquipos > 0 ? Math.round(((protectedEquipos + genericProtected) / totalEquipos) * 100) : 0;
+
+  // Total Equipos with active alerts
+  const equiposConAlertas = equipos.filter(e => getAlertasPorEquipo(e).length > 0);
+  const totalAlertasCriticas = equipos.reduce((acc, e) => {
+    return acc + getAlertasPorEquipo(e).filter(a => a.nivelAlerta === 'Alta').length;
+  }, 0);
 
   // Data for Recharts Pie Chart (Distribución de Salud del Antivirus)
   const pieChartData = [
@@ -151,7 +272,6 @@ export default function TrendMicroHealth() {
               <span className="font-bold font-mono text-white text-sm">{val} <span className="text-[11px] font-normal text-slate-400">/ {totalEquipos}</span></span>
             </div>
 
-            {/* Micro visual progress bar in tooltip */}
             <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
               <div 
                 className="h-full rounded-full transition-all duration-300" 
@@ -190,6 +310,7 @@ export default function TrendMicroHealth() {
     if (filterHealth === 'protected') return Boolean(e?.tieneAntivirus) && Boolean(e?.antivirusMarca?.toLowerCase().includes('trend'));
     if (filterHealth === 'warning') return Boolean(e?.tieneAntivirus) && !e?.antivirusMarca?.toLowerCase().includes('trend');
     if (filterHealth === 'unprotected') return !e?.tieneAntivirus;
+    if (filterHealth === 'alerts') return getAlertasPorEquipo(e).length > 0;
 
     return true;
   });
@@ -208,14 +329,23 @@ export default function TrendMicroHealth() {
               <span>Conexión Trend Micro Vision One API</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white font-sans">
-              Salud y Conexión de Antivirus
+              Salud y Alertas de Antivirus
             </h1>
             <p className="text-xs md:text-sm text-slate-300 leading-relaxed font-sans">
-              Monitoreo centralizado del estado de protección, licenciamiento y comunicación de agentes de la consola <strong>Trend Micro</strong> en la infraestructura de la Fundación Carlos Slim.
+              Monitoreo centralizado de la salud, licenciamiento, agentes y <strong>alertas de seguridad por equipo</strong> en la infraestructura de la Fundación Carlos Slim.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              onClick={handleSyncGlobalAlerts}
+              disabled={syncingAlertsState}
+              className="flex items-center gap-2 rounded-2xl bg-slate-800 border border-slate-700 px-4 py-3 text-xs font-bold text-slate-200 shadow-md hover:bg-slate-700 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <Bell size={15} className={cn("shrink-0 text-amber-400", syncingAlertsState && "animate-spin")} />
+              <span>{syncingAlertsState ? 'Actualizando Alertas...' : 'Sincronizar Alertas'}</span>
+            </button>
+
             <button
               onClick={handleSyncTrendMicro}
               disabled={syncing}
@@ -226,16 +356,23 @@ export default function TrendMicroHealth() {
             </button>
           </div>
         </div>
+
+        {alertSyncFeedback && (
+          <div className="mt-4 p-3 rounded-2xl bg-slate-800/80 border border-slate-700 text-xs text-amber-300 flex items-center gap-2">
+            <Bell size={14} />
+            <span>{alertSyncFeedback}</span>
+          </div>
+        )}
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Equipos */}
         <div className="rounded-2xl bg-white dark:bg-slate-900 p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Total Activos TI</span>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Total Activos</span>
             <div className="text-2xl font-black text-slate-900 dark:text-white font-sans">{totalEquipos}</div>
-            <span className="text-[11px] text-slate-500 mt-1 block">Inventariados en Firestore</span>
+            <span className="text-[11px] text-slate-500 mt-1 block">Inventario de equipos</span>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
             <Laptop size={22} />
@@ -247,7 +384,7 @@ export default function TrendMicroHealth() {
           <div>
             <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block mb-1">Con Trend Micro</span>
             <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-sans">{protectedEquipos}</div>
-            <span className="text-[11px] text-emerald-600/80 font-medium mt-1 block">Protección activa comprobada</span>
+            <span className="text-[11px] text-emerald-600/80 font-medium mt-1 block">Protección activa</span>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <ShieldCheck size={22} />
@@ -259,7 +396,7 @@ export default function TrendMicroHealth() {
           <div>
             <span className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider block mb-1">Índice de Salud</span>
             <div className="text-2xl font-black text-blue-600 dark:text-blue-400 font-sans">{activePercent}%</div>
-            <span className="text-[11px] text-blue-600/80 font-medium mt-1 block">Equipos con antivirus activo</span>
+            <span className="text-[11px] text-blue-600/80 font-medium mt-1 block">Cobertura de antivirus</span>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Activity size={22} />
@@ -271,10 +408,35 @@ export default function TrendMicroHealth() {
           <div>
             <span className="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider block mb-1">Sin Protección</span>
             <div className="text-2xl font-black text-rose-600 dark:text-rose-400 font-sans">{unprotectedEquipos}</div>
-            <span className="text-[11px] text-rose-600/80 font-medium mt-1 block">Requieren instalar agente</span>
+            <span className="text-[11px] text-rose-600/80 font-medium mt-1 block">Sin agente instalado</span>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
             <ShieldAlert size={22} />
+          </div>
+        </div>
+
+        {/* Total Alertas de Seguridad */}
+        <div 
+          onClick={() => setFilterHealth(filterHealth === 'alerts' ? 'all' : 'alerts')}
+          className={cn(
+            "rounded-2xl p-5 border shadow-xs flex items-center justify-between transition-all cursor-pointer",
+            filterHealth === 'alerts'
+              ? "bg-amber-100 dark:bg-amber-950/80 border-amber-400 dark:border-amber-700 ring-2 ring-amber-400/50"
+              : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:bg-amber-50/50"
+          )}
+        >
+          <div>
+            <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider block mb-1">Alertas Activas</span>
+            <div className="text-2xl font-black text-amber-600 dark:text-amber-400 font-sans flex items-center gap-1.5">
+              <span>{equiposConAlertas.length}</span>
+              <span className="text-xs font-medium text-slate-400">equipos</span>
+            </div>
+            <span className="text-[11px] text-amber-600/90 font-medium mt-1 block">
+              {totalAlertasCriticas > 0 ? `${totalAlertasCriticas} Críticas` : 'Ver detalle de alertas'}
+            </span>
+          </div>
+          <div className="h-12 w-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <AlertTriangle size={22} />
           </div>
         </div>
       </div>
@@ -553,6 +715,18 @@ export default function TrendMicroHealth() {
               <ShieldAlert size={13} />
               <span>Sin Antivirus ({unprotectedEquipos})</span>
             </button>
+            <button
+              onClick={() => setFilterHealth('alerts')}
+              className={cn(
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5",
+                filterHealth === 'alerts'
+                  ? "bg-amber-600 text-white shadow-xs"
+                  : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400 hover:bg-amber-100"
+              )}
+            >
+              <AlertTriangle size={13} />
+              <span>Con Alertas ({equiposConAlertas.length})</span>
+            </button>
           </div>
         </div>
 
@@ -577,7 +751,7 @@ export default function TrendMicroHealth() {
                   <th className="py-3.5">Equipo & Identificadores</th>
                   <th className="py-3.5">Usuario & Área</th>
                   <th className="py-3.5">Aplicativo Antivirus</th>
-                  <th className="py-3.5">Vigencia / Estado</th>
+                  <th className="py-3.5">Alertas de Seguridad</th>
                   <th className="pr-6 py-3.5 text-right">Acciones</th>
                 </tr>
               </thead>
@@ -585,11 +759,18 @@ export default function TrendMicroHealth() {
                 {filteredEquipos.map((equipo) => {
                   const isTrend = equipo.tieneAntivirus && equipo.antivirusMarca?.toLowerCase().includes('trend');
                   const hasAV = equipo.tieneAntivirus;
+                  const equipoAlertas = getAlertasPorEquipo(equipo);
+                  const tieneAlertasCriticas = equipoAlertas.some(a => a.nivelAlerta === 'Alta');
 
                   return (
                     <tr 
                       key={equipo.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors group cursor-pointer"
+                      className={cn(
+                        "transition-colors group cursor-pointer",
+                        tieneAlertasCriticas 
+                          ? "bg-rose-50/20 hover:bg-rose-50/40 dark:bg-rose-950/10 dark:hover:bg-rose-950/20" 
+                          : "hover:bg-slate-50/80 dark:hover:bg-slate-800/50"
+                      )}
                       onClick={() => setSelectedEquipo(equipo)}
                     >
                       {/* Salud Badge */}
@@ -649,14 +830,31 @@ export default function TrendMicroHealth() {
                         </div>
                       </td>
 
-                      {/* Vigencia / Estado */}
+                      {/* Alertas de Seguridad Column */}
                       <td className="py-4">
-                        <span className={cn(
-                          "text-[11px] font-medium",
-                          equipo.tieneAntivirus ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
-                        )}>
-                          {equipo.antivirusVigencia || (equipo.tieneAntivirus ? 'Vigente' : 'Inactivo')}
-                        </span>
+                        {equipoAlertas.length > 0 ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className={cn(
+                              "inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold border",
+                              tieneAlertasCriticas
+                                ? "bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/80 dark:text-rose-300 dark:border-rose-800"
+                                : "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-800"
+                            )}>
+                              <AlertTriangle size={13} className="shrink-0" />
+                              <span>
+                                {equipoAlertas.length} {equipoAlertas.length === 1 ? 'Alerta' : 'Alertas'}
+                              </span>
+                            </span>
+                            <span className="text-[10px] text-slate-400 truncate max-w-[140px] font-mono">
+                              ({equipoAlertas[0].tipoAlerta})
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            <CheckCircle2 size={13} />
+                            <span>Sin Alertas (OK)</span>
+                          </span>
+                        )}
                       </td>
 
                       {/* Acciones */}
@@ -688,124 +886,215 @@ export default function TrendMicroHealth() {
 
       {/* Detail Drawer Modal for Selected Equipo */}
       <AnimatePresence>
-        {selectedEquipo && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs">
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="w-full max-w-lg bg-white dark:bg-slate-900 h-full shadow-2xl overflow-y-auto flex flex-col border-l border-slate-200 dark:border-slate-800"
-            >
-              {/* Drawer Header */}
-              <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-950/50">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-2xl bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                    <ShieldCheck size={22} />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white font-sans">{selectedEquipo.nombreEquipo}</h3>
-                    <p className="text-xs text-slate-400 font-mono">Service Tag: {selectedEquipo.serviceTag}</p>
-                  </div>
-                </div>
+        {selectedEquipo && (() => {
+          const equipoAlertas = getAlertasPorEquipo(selectedEquipo);
 
-                <button
-                  onClick={() => setSelectedEquipo(null)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Drawer Content Body */}
-              <div className="p-6 space-y-6 flex-1">
-                {/* Antivirus Status Badge Card */}
-                <div className={cn(
-                  "rounded-2xl p-4 border flex items-center justify-between gap-4",
-                  selectedEquipo.tieneAntivirus 
-                    ? "bg-emerald-50/80 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800"
-                    : "bg-rose-50/80 border-rose-200 dark:bg-rose-950/30 dark:border-rose-800"
-                )}>
+          return (
+            <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs">
+              <motion.div
+                initial={{ x: '100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '100%' }}
+                transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                className="w-full max-w-lg bg-white dark:bg-slate-900 h-full shadow-2xl overflow-y-auto flex flex-col border-l border-slate-200 dark:border-slate-800"
+              >
+                {/* Drawer Header */}
+                <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-950/50">
                   <div className="flex items-center gap-3">
-                    {selectedEquipo.tieneAntivirus ? (
-                      <CheckCircle2 size={24} className="text-emerald-600 shrink-0" />
-                    ) : (
-                      <AlertCircle size={24} className="text-rose-600 shrink-0" />
-                    )}
+                    <div className="h-10 w-10 rounded-2xl bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                      <ShieldCheck size={22} />
+                    </div>
                     <div>
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider font-sans">
-                        {selectedEquipo.tieneAntivirus ? 'Protección Activa Trend Micro' : 'Agente Inactivo / Sin Antivirus'}
-                      </h4>
-                      <p className="text-xs opacity-80 mt-0.5">
-                        {selectedEquipo.antivirusVigencia || (selectedEquipo.tieneAntivirus ? 'Estado Saludable' : 'Se sugiere vincular con la consola Vision One')}
-                      </p>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white font-sans">{selectedEquipo.nombreEquipo}</h3>
+                      <p className="text-xs text-slate-400 font-mono">Service Tag: {selectedEquipo.serviceTag}</p>
                     </div>
                   </div>
 
                   <button
-                    onClick={() => handleUpdateAntivirusStatus(selectedEquipo.id, !selectedEquipo.tieneAntivirus)}
-                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold shadow-2xs hover:bg-slate-50 transition-all cursor-pointer shrink-0"
+                    onClick={() => setSelectedEquipo(null)}
+                    className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                   >
-                    {selectedEquipo.tieneAntivirus ? 'Desactivar' : 'Activar'}
+                    <X size={18} />
                   </button>
                 </div>
 
-                {/* Technical Specs */}
-                <div className="space-y-3">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block font-sans">Especificaciones del Hardware</span>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
-                      <span className="text-slate-400 text-[10px] block">Marca y Modelo</span>
-                      <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.marca} {selectedEquipo.modelo}</p>
+                {/* Drawer Content Body */}
+                <div className="p-6 space-y-6 flex-1">
+                  {/* Antivirus Status Badge Card */}
+                  <div className={cn(
+                    "rounded-2xl p-4 border flex items-center justify-between gap-4",
+                    selectedEquipo.tieneAntivirus 
+                      ? "bg-emerald-50/80 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800"
+                      : "bg-rose-50/80 border-rose-200 dark:bg-rose-950/30 dark:border-rose-800"
+                  )}>
+                    <div className="flex items-center gap-3">
+                      {selectedEquipo.tieneAntivirus ? (
+                        <CheckCircle2 size={24} className="text-emerald-600 shrink-0" />
+                      ) : (
+                        <AlertCircle size={24} className="text-rose-600 shrink-0" />
+                      )}
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider font-sans">
+                          {selectedEquipo.tieneAntivirus ? 'Protección Activa Trend Micro' : 'Agente Inactivo / Sin Antivirus'}
+                        </h4>
+                        <p className="text-xs opacity-80 mt-0.5">
+                          {selectedEquipo.antivirusVigencia || (selectedEquipo.tieneAntivirus ? 'Estado Saludable' : 'Se sugiere vincular con la consola Vision One')}
+                        </p>
+                      </div>
                     </div>
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
-                      <span className="text-slate-400 text-[10px] block">Sistema Operativo</span>
-                      <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.sistemaOperativo || 'Windows 11'}</p>
-                    </div>
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
-                      <span className="text-slate-400 text-[10px] block">Procesador & RAM</span>
-                      <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.procesador || 'Intel Core i5'} ({selectedEquipo.ram || '16GB'})</p>
-                    </div>
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
-                      <span className="text-slate-400 text-[10px] block">Almacenamiento</span>
-                      <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.tipoAlmacenamiento || 'SSD'} {selectedEquipo.capacidadAlmacenamiento || '512GB'}</p>
-                    </div>
-                  </div>
-                </div>
 
-                {/* Assignment & Location */}
-                <div className="space-y-3">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block font-sans">Asignación de Usuario</span>
-                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Responsable:</span>
-                      <span className="font-bold text-slate-900 dark:text-white">{selectedEquipo.usuarioAsignadoNombre || 'No asignado'}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Área:</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-300">{selectedEquipo.area || 'FCS'}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Ubicación / Red:</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-300">{selectedEquipo.ubicacion || 'Sede Central'}</span>
-                    </div>
+                    <button
+                      onClick={() => handleUpdateAntivirusStatus(selectedEquipo.id, !selectedEquipo.tieneAntivirus)}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold shadow-2xs hover:bg-slate-50 transition-all cursor-pointer shrink-0"
+                    >
+                      {selectedEquipo.tieneAntivirus ? 'Desactivar' : 'Activar'}
+                    </button>
                   </div>
-                </div>
 
-                {/* Antivirus Audit & Logs */}
-                <div className="space-y-3">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block font-sans">Registro de Auditoría de Antivirus</span>
-                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
-                    <p><strong>Aplicativo:</strong> {selectedEquipo.antivirusAplicativo || 'Trend Micro Vision One'}</p>
-                    <p><strong>Observaciones:</strong> {selectedEquipo.observaciones || 'Agente de protección activo en el equipo.'}</p>
-                    <p className="text-[11px] text-slate-400"><strong>Última actualización:</strong> {formatDate(selectedEquipo.actualizadoEn || new Date().toISOString())}</p>
+                  {/* NUEVA SECCIÓN DEDICADA: Alertas y Eventos de Seguridad del Equipo */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block font-sans flex items-center gap-1.5">
+                        <AlertTriangle size={14} className="text-amber-500" />
+                        <span>Alertas y Eventos de Seguridad ({equipoAlertas.length})</span>
+                      </span>
+
+                      {equipoAlertas.length > 0 && (
+                        <span className="text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 px-2 py-0.5 rounded-full">
+                          Atención Requerida
+                        </span>
+                      )}
+                    </div>
+
+                    {equipoAlertas.length === 0 ? (
+                      <div className="p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2.5">
+                        <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                        <div>
+                          <p className="font-bold">Sin alertas detectadas</p>
+                          <p className="text-[11px] opacity-80">El equipo cumple con los estándares de antivirus y pólizas.</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {equipoAlertas.map((alerta) => (
+                          <div 
+                            key={alerta.id}
+                            className={cn(
+                              "p-3.5 rounded-2xl border text-xs space-y-2 relative transition-all",
+                              alerta.nivelAlerta === 'Alta' 
+                                ? "bg-rose-50/80 border-rose-200 dark:bg-rose-950/40 dark:border-rose-900/60" 
+                                : alerta.nivelAlerta === 'Media'
+                                ? "bg-amber-50/80 border-amber-200 dark:bg-amber-950/40 dark:border-amber-900/60"
+                                : "bg-blue-50/80 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900/60"
+                            )}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className={cn(
+                                  "px-2 py-0.5 rounded-md text-[10px] font-bold uppercase font-mono",
+                                  alerta.nivelAlerta === 'Alta' 
+                                    ? "bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-100" 
+                                    : alerta.nivelAlerta === 'Media'
+                                    ? "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+                                    : "bg-blue-200 text-blue-900 dark:bg-blue-900 dark:text-blue-100"
+                                )}>
+                                  Prioridad {alerta.nivelAlerta}
+                                </span>
+                                <span className="font-bold text-slate-900 dark:text-white font-sans text-xs">
+                                  {alerta.tipoAlerta}
+                                </span>
+                              </div>
+
+                              <button
+                                onClick={() => handleResolveAlert(alerta.id, selectedEquipo.id)}
+                                title="Resolver / Eliminar alerta"
+                                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer"
+                              >
+                                <Check size={14} />
+                              </button>
+                            </div>
+
+                            <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[11px]">
+                              {alerta.mensaje}
+                            </p>
+
+                            <div className="pt-1 flex items-center justify-between border-t border-black/5 dark:border-white/5 text-[10px] text-slate-400 font-mono">
+                              <span>Generada: {formatDate(alerta.creadaEn)}</span>
+
+                              {!selectedEquipo.tieneAntivirus && (
+                                <button
+                                  onClick={() => handleUpdateAntivirusStatus(selectedEquipo.id, true)}
+                                  className="text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer flex items-center gap-1"
+                                >
+                                  <ShieldCheck size={12} />
+                                  <span>Asignar Trend Micro</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Technical Specs */}
+                  <div className="space-y-3">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block font-sans">Especificaciones del Hardware</span>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
+                        <span className="text-slate-400 text-[10px] block">Marca y Modelo</span>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.marca} {selectedEquipo.modelo}</p>
+                      </div>
+                      <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
+                        <span className="text-slate-400 text-[10px] block">Sistema Operativo</span>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.sistemaOperativo || 'Windows 11'}</p>
+                      </div>
+                      <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
+                        <span className="text-slate-400 text-[10px] block">Procesador & RAM</span>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.procesador || 'Intel Core i5'} ({selectedEquipo.ram || '16GB'})</p>
+                      </div>
+                      <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-1">
+                        <span className="text-slate-400 text-[10px] block">Almacenamiento</span>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">{selectedEquipo.tipoAlmacenamiento || 'SSD'} {selectedEquipo.capacidadAlmacenamiento || '512GB'}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Assignment & Location */}
+                  <div className="space-y-3">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block font-sans">Asignación de Usuario</span>
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Responsable:</span>
+                        <span className="font-bold text-slate-900 dark:text-white">{selectedEquipo.usuarioAsignadoNombre || 'No asignado'}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Área:</span>
+                        <span className="font-medium text-slate-700 dark:text-slate-300">{selectedEquipo.area || 'FCS'}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">Ubicación / Red:</span>
+                        <span className="font-medium text-slate-700 dark:text-slate-300">{selectedEquipo.ubicacion || 'Sede Central'}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Antivirus Audit & Logs */}
+                  <div className="space-y-3">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block font-sans">Registro de Auditoría de Antivirus</span>
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                      <p><strong>Aplicativo:</strong> {selectedEquipo.antivirusAplicativo || 'Trend Micro Vision One'}</p>
+                      <p><strong>Observaciones:</strong> {selectedEquipo.observaciones || 'Agente de protección activo en el equipo.'}</p>
+                      <p className="text-[11px] text-slate-400"><strong>Última actualización:</strong> {formatDate(selectedEquipo.actualizadoEn || new Date().toISOString())}</p>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
+              </motion.div>
+            </div>
+          );
+        })()}
       </AnimatePresence>
     </div>
   );
 }
+
