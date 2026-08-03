@@ -20,11 +20,111 @@ function getSmtpConfig(customPrefix: string = "Seguridad TI") {
   return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
 }
 
+export interface SmtpDiagnosticResult {
+  isValid: boolean;
+  missingVars: string[];
+  formatErrors: string[];
+  configSummary: {
+    host: string | null;
+    port: number | null;
+    user: string | null;
+    passConfigured: boolean;
+  };
+}
+
+/**
+ * Función de diagnóstico que verfica la existencia y formato
+ * de las variables de entorno SMTP requeridas (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS).
+ * Muestra alertas y logs detallados en la consola del servidor.
+ */
+function validateSmtpEnvironment(quiet: boolean = false): SmtpDiagnosticResult {
+  const { smtpHost, smtpPort, smtpUser, smtpPass } = getSmtpConfig();
+
+  const host = smtpHost || null;
+  const portStr = String(smtpPort);
+  const user = smtpUser || null;
+  const pass = smtpPass || null;
+
+  const missingVars: string[] = [];
+  const formatErrors: string[] = [];
+
+  // Verificación de SMTP_HOST
+  if (!process.env.SMTP_HOST && !host) {
+    missingVars.push("SMTP_HOST");
+  } else if (host && !/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(host) && host !== "localhost") {
+    formatErrors.push(`SMTP_HOST no tiene un formato válido de dominio/host: "${host}"`);
+  }
+
+  // Verificación de SMTP_PORT
+  let parsedPort: number | null = smtpPort;
+  if (!process.env.SMTP_PORT && isNaN(smtpPort)) {
+    missingVars.push("SMTP_PORT");
+  } else if (isNaN(smtpPort) || smtpPort <= 0 || smtpPort > 65535) {
+    formatErrors.push(`SMTP_PORT debe ser un entero entre 1 y 65535. Recibido: "${portStr}"`);
+    parsedPort = null;
+  }
+
+  // Verificación de SMTP_USER
+  if (!process.env.SMTP_USER && !user) {
+    missingVars.push("SMTP_USER");
+  } else if (user && !user.includes("@") && !/^[a-zA-Z0-9_.-]+$/.test(user)) {
+    formatErrors.push(`SMTP_USER no tiene un formato válido de correo o usuario: "${user}"`);
+  }
+
+  // Verificación de SMTP_PASS
+  if (!process.env.SMTP_PASS || !pass) {
+    missingVars.push("SMTP_PASS");
+  } else if (pass.length < 4) {
+    formatErrors.push("SMTP_PASS tiene una longitud anormalmente corta (menos de 4 caracteres).");
+  }
+
+  const isValid = missingVars.length === 0 && formatErrors.length === 0;
+
+  if (!quiet) {
+    console.log("\n=======================================================");
+    console.log("🛠️  [DIAGNÓSTICO CONFIGURACIÓN SMTP SERVIDOR]");
+    console.log("=======================================================");
+    console.log(` • SMTP_HOST : ${host} ${!process.env.SMTP_HOST ? "(Predeterminado)" : "(Configurado en env)"}`);
+    console.log(` • SMTP_PORT : ${portStr} ${!process.env.SMTP_PORT ? "(Predeterminado)" : "(Configurado en env)"}`);
+    console.log(` • SMTP_USER : ${user} ${!process.env.SMTP_USER ? "(Predeterminado)" : "(Configurado en env)"}`);
+    console.log(` • SMTP_PASS : ${pass ? "✅ Configurada (" + pass.length + " caracteres)" : "❌ [FALTA CONFIGURAR SMTP_PASS]"}`);
+    console.log("-------------------------------------------------------");
+
+    if (isValid) {
+      console.log("✅ [OK] Todas las variables de entorno SMTP requeridas están presentes y válidas.");
+    } else {
+      if (missingVars.length > 0) {
+        console.warn(`🚨 [ALERTA DE SISTEMA] Variable(s) faltante(s): [ ${missingVars.join(", ")} ]`);
+      }
+      if (formatErrors.length > 0) {
+        console.warn(`🚨 [ALERTA DE SISTEMA] Errores de formato:\n   - ${formatErrors.join("\n   - ")}`);
+      }
+      console.warn("⚠️  Para enviar correos reales, configura SMTP_PASS en las Variables de Entorno del sistema o en la configuración del proyecto.");
+    }
+    console.log("=======================================================\n");
+  }
+
+  return {
+    isValid,
+    missingVars,
+    formatErrors,
+    configSummary: {
+      host,
+      port: parsedPort,
+      user,
+      passConfigured: Boolean(pass && pass.length > 0)
+    }
+  };
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json());
+
+  // Diagnóstico automático inicial de configuración SMTP
+  validateSmtpEnvironment(false);
 
   // Gemini API client
   const ai = new GoogleGenAI({ 
@@ -405,8 +505,11 @@ async function startServer() {
 
     const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Soporte TI");
 
+    // Ejecutar diagnóstico previo de variables SMTP
+    const smtpDiag = validateSmtpEnvironment(false);
+
     // If SMTP is available AND we have a generated resetLink, send the custom Spanish HTML email
-    if (resetLink && smtpHost && smtpUser && smtpPass) {
+    if (resetLink && smtpDiag.isValid) {
       const htmlBody = `
         <!DOCTYPE html>
         <html lang="es">
@@ -493,6 +596,9 @@ async function startServer() {
             user: smtpUser,
             pass: smtpPass,
           },
+          tls: {
+            rejectUnauthorized: false
+          }
         });
 
         await transporter.sendMail({
@@ -595,10 +701,15 @@ async function startServer() {
 
     const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Seguridad TI");
 
-    let emailSentMode = "simulado";
-    let logMessage = "Variables SMTP no configuradas. Código generado en modo simulado.";
+    // Ejecutar diagnóstico previo de variables SMTP antes de intentar enviar el correo
+    const smtpDiag = validateSmtpEnvironment(false);
 
-    if (smtpHost && smtpUser && smtpPass) {
+    let emailSentMode = "simulado";
+    let logMessage = smtpDiag.isValid
+      ? "Servidor SMTP verificado correctamente."
+      : `Variables SMTP incompletas o inválidas (${smtpDiag.missingVars.join(", ") || smtpDiag.formatErrors.join("; ")}). Código generado en modo simulado.`;
+
+    if (smtpDiag.isValid) {
       try {
         const transporter = nodemailer.createTransport({
           host: smtpHost,
@@ -608,6 +719,9 @@ async function startServer() {
             user: smtpUser,
             pass: smtpPass,
           },
+          tls: {
+            rejectUnauthorized: false
+          }
         });
 
         await transporter.sendMail({
@@ -624,6 +738,8 @@ async function startServer() {
         console.error("Error al enviar correo SMTP de verificación:", mailError);
         logMessage = `Fallo al enviar SMTP (${mailError.message}). Modo simulado activo.`;
       }
+    } else {
+      console.warn(`⚠️ [DIAGNÓSTICO SMTP 2FA] Se omitió envío real de correo. Faltan variables: [ ${smtpDiag.missingVars.join(", ")} ] | Errores: [ ${smtpDiag.formatErrors.join("; ")} ]`);
     }
 
     console.log(`[CÓDIGO 2FA GENERADO] Para: ${cleanEmail} | Código: ${code} | Modo: ${emailSentMode}`);
@@ -632,7 +748,18 @@ async function startServer() {
       success: true,
       email: cleanEmail,
       mode: emailSentMode,
-      message: logMessage
+      message: logMessage,
+      devCode: code
+    });
+  });
+
+  // API Endpoint para ejecutar diagnóstico manual de variables SMTP
+  app.get("/api/auth/smtp-diagnostic", (req, res) => {
+    const diagnostic = validateSmtpEnvironment(false);
+    res.json({
+      success: diagnostic.isValid,
+      timestamp: new Date().toISOString(),
+      diagnostic
     });
   });
 

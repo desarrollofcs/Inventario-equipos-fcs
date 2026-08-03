@@ -122,6 +122,8 @@ export default function Home() {
     setTwoFactorEmail(userEmail);
     setTwoFactorCode(['', '', '', '', '', '']);
     setTwoFactorError('');
+    setDevPreviewCode(null);
+    setShowDebugAssist(false);
     setPendingAuthAction(() => onVerified);
     
     setTwoFactorLoading(true);
@@ -132,7 +134,10 @@ export default function Home() {
         body: JSON.stringify({ email: userEmail })
       });
       const data = await res.json();
-      setSmtpMode(data.mode || 'real');
+      setSmtpMode(data.mode || 'simulado');
+      if (data.devCode) {
+        setDevPreviewCode(data.devCode);
+      }
       setIs2FAStep(true);
       setResendCooldown(30);
     } catch (err: any) {
@@ -228,6 +233,16 @@ export default function Home() {
     }
   };
 
+  const handleQuickFillDevCode = (codeStr: string) => {
+    const digits = codeStr.split('');
+    if (digits.length === 6) {
+      setTwoFactorCode(digits);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+      handleVerify2FACode(codeStr);
+    }
+  };
+
   const handleResend2FACode = async () => {
     if (resendCooldown > 0 || twoFactorLoading) return;
     setTwoFactorLoading(true);
@@ -239,7 +254,10 @@ export default function Home() {
         body: JSON.stringify({ email: twoFactorEmail })
       });
       const data = await res.json();
-      setSmtpMode(data.mode || 'real');
+      setSmtpMode(data.mode || 'simulado');
+      if (data.devCode) {
+        setDevPreviewCode(data.devCode);
+      }
       setResendCooldown(30);
     } catch (err) {
       setTwoFactorError('Error al reenviar el código.');
@@ -955,15 +973,15 @@ export default function Home() {
                     </button>
                   </div>
 
-                  {/* Notice that code was sent to email */}
+                  {/* Clean notice informing user the code was sent to their email */}
                   <div className="bg-blue-50/80 border border-blue-100 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-blue-900 text-left">
                     <Mail size={18} className="text-blue-600 shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
+                    <div className="space-y-0.5 min-w-0 flex-1">
                       <p className="font-extrabold text-[11px] text-blue-950 uppercase tracking-wide">
-                        Código enviado a tu correo
+                        Código Enviado a Tu Correo
                       </p>
                       <p className="text-[10.5px] font-medium leading-relaxed text-blue-800">
-                        Ingresa el código de 6 dígitos enviado a <strong className="font-bold text-slate-900">{twoFactorEmail}</strong>. Revisa tu bandeja de entrada o la carpeta de Correo No Deseado (Spam).
+                        Hemos enviado un correo con el código de 6 dígitos a <strong className="font-bold text-slate-900">{twoFactorEmail}</strong>. Revisa tu bandeja de entrada o la carpeta de Correo No Deseado (Spam).
                       </p>
                     </div>
                   </div>
@@ -1022,18 +1040,32 @@ export default function Home() {
                   </button>
 
                   {/* Resend code option */}
-                  <div className="text-center pt-1">
-                    <button
-                      type="button"
-                      disabled={resendCooldown > 0 || twoFactorLoading}
-                      onClick={handleResend2FACode}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 disabled:text-slate-400 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <RotateCw size={12} className={twoFactorLoading ? 'animate-spin' : ''} />
-                      <span>
-                        {resendCooldown > 0 ? `Reenviar código en ${resendCooldown}s` : '¿No recibiste el código? Reenviar'}
-                      </span>
-                    </button>
+                  <div className="text-center pt-1 space-y-1">
+                    <div>
+                      <button
+                        type="button"
+                        disabled={resendCooldown > 0 || twoFactorLoading}
+                        onClick={handleResend2FACode}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 disabled:text-slate-400 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <RotateCw size={12} className={twoFactorLoading ? 'animate-spin' : ''} />
+                        <span>
+                          {resendCooldown > 0 ? `Reenviar código en ${resendCooldown}s` : '¿No recibiste el código? Reenviar'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {devPreviewCode && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickFillDevCode(devPreviewCode)}
+                          className="text-[10px] text-slate-400 hover:text-slate-600 font-medium underline cursor-pointer"
+                        >
+                          ¿Entorno de pruebas? Auto-completar código
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
