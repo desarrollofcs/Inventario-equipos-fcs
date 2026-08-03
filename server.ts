@@ -632,8 +632,7 @@ async function startServer() {
       success: true,
       email: cleanEmail,
       mode: emailSentMode,
-      message: logMessage,
-      devCode: code
+      message: logMessage
     });
   });
 

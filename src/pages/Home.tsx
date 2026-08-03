@@ -122,8 +122,6 @@ export default function Home() {
     setTwoFactorEmail(userEmail);
     setTwoFactorCode(['', '', '', '', '', '']);
     setTwoFactorError('');
-    setDevPreviewCode(null);
-    setShowDebugAssist(false);
     setPendingAuthAction(() => onVerified);
     
     setTwoFactorLoading(true);
@@ -134,10 +132,7 @@ export default function Home() {
         body: JSON.stringify({ email: userEmail })
       });
       const data = await res.json();
-      setSmtpMode(data.mode || 'simulado');
-      if (data.devCode) {
-        setDevPreviewCode(data.devCode);
-      }
+      setSmtpMode(data.mode || 'real');
       setIs2FAStep(true);
       setResendCooldown(30);
     } catch (err: any) {
@@ -233,14 +228,6 @@ export default function Home() {
     }
   };
 
-  const handleQuickFillDevCode = (codeStr: string) => {
-    const digits = codeStr.split('');
-    setTwoFactorCode(digits);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
-    handleVerify2FACode(codeStr);
-  };
-
   const handleResend2FACode = async () => {
     if (resendCooldown > 0 || twoFactorLoading) return;
     setTwoFactorLoading(true);
@@ -252,9 +239,7 @@ export default function Home() {
         body: JSON.stringify({ email: twoFactorEmail })
       });
       const data = await res.json();
-      if (data.devCode) {
-        setDevPreviewCode(data.devCode);
-      }
+      setSmtpMode(data.mode || 'real');
       setResendCooldown(30);
     } catch (err) {
       setTwoFactorError('Error al reenviar el código.');
@@ -970,53 +955,18 @@ export default function Home() {
                     </button>
                   </div>
 
-                  {/* SMTP Status Notice */}
-                  {smtpMode === 'real' && (
-                    <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-3 flex items-center gap-2 text-xs text-emerald-800">
-                      <Check size={16} className="text-emerald-600 shrink-0" />
-                      <p className="text-[11px] font-semibold leading-tight">
-                        Código enviado exitosamente a tu correo. Revisa tu bandeja de entrada o spam.
+                  {/* Notice that code was sent to email */}
+                  <div className="bg-blue-50/80 border border-blue-100 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-blue-900 text-left">
+                    <Mail size={18} className="text-blue-600 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-extrabold text-[11px] text-blue-950 uppercase tracking-wide">
+                        Código enviado a tu correo
+                      </p>
+                      <p className="text-[10.5px] font-medium leading-relaxed text-blue-800">
+                        Ingresa el código de 6 dígitos enviado a <strong className="font-bold text-slate-900">{twoFactorEmail}</strong>. Revisa tu bandeja de entrada o la carpeta de Correo No Deseado (Spam).
                       </p>
                     </div>
-                  )}
-
-                  {smtpMode === 'simulado' && (
-                    <div className="bg-amber-50/90 border border-amber-200/80 rounded-2xl p-3.5 space-y-2 text-amber-950">
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
-                        <div className="min-w-0 text-left">
-                          <p className="font-bold text-[11px] text-amber-900 uppercase tracking-wide">Servidor SMTP de correo no configurado</p>
-                          <p className="text-[10.5px] font-medium leading-relaxed text-amber-800 mt-0.5">
-                            El servidor no tiene configuradas las credenciales SMTP para enviar correos físicos a buzones externos.
-                            Se requiere configurar <code className="bg-amber-100/80 px-1 rounded font-mono text-[10px]">SMTP_HOST</code>, <code className="bg-amber-100/80 px-1 rounded font-mono text-[10px]">SMTP_USER</code> y <code className="bg-amber-100/80 px-1 rounded font-mono text-[10px]">SMTP_PASS</code> en las variables de entorno.
-                          </p>
-                        </div>
-                      </div>
-
-                      {devPreviewCode && (
-                        <div className="pt-1 border-t border-amber-200/50 flex items-center justify-between text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() => setShowDebugAssist(!showDebugAssist)}
-                            className="font-bold text-amber-900 hover:text-amber-950 underline cursor-pointer text-[10px] uppercase tracking-wider"
-                          >
-                            {showDebugAssist ? 'Ocultar auxilio local' : '¿Usar código de prueba local?'}
-                          </button>
-
-                          {showDebugAssist && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickFillDevCode(devPreviewCode)}
-                              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[10px] uppercase rounded-xl transition-all shadow-xs flex items-center gap-1 cursor-pointer"
-                            >
-                              {copiedCode ? <Check size={12} /> : <Copy size={12} />}
-                              <span>{copiedCode ? 'Aplicado' : 'Auto-rellenar'}</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  </div>
 
                   {/* 6 Digit PIN Inputs */}
                   <div>
