@@ -1,9 +1,87 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Permissive rules for development and preview to prevent permission-denied errors
+    // Helper functions for security checks
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function getUserData() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function isUserActive() {
+      return isSignedIn() && 
+        (
+          request.auth.token.email in ['ejmora@fundacioncarlosslim.org', 'desarrollo@desarrollofcs.mx'] ||
+          (exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && 
+           getUserData().estado == 'activo')
+        );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && 
+        (
+          request.auth.token.email in ['ejmora@fundacioncarlosslim.org', 'desarrollo@desarrollofcs.mx'] ||
+          (exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && 
+           getUserData().rol == 'Administrador' && 
+           getUserData().estado == 'activo')
+        );
+    }
+
+    function isSupportOrAdmin() {
+      return isUserActive() && 
+        (
+          isAdmin() || 
+          getUserData().rol == 'Soporte TI'
+        );
+    }
+
+    // Default deny for unhandled documents
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // Collections rules
+    match /equipos/{equipoId} {
+      allow read: if isUserActive();
+      allow create, update: if isSupportOrAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /usuarios/{usuarioId} {
+      allow read: if isUserActive();
+      allow create, update: if isAdmin() || (isSignedIn() && request.auth.uid == usuarioId);
+      allow delete: if isAdmin();
+    }
+
+    match /historial/{historialId} {
+      allow read: if isUserActive();
+      allow create: if isUserActive();
+      allow update, delete: if isAdmin();
+    }
+
+    match /alertas/{alertaId} {
+      allow read: if isUserActive();
+      allow create, update: if isSupportOrAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /tickets/{ticketId} {
+      allow read: if isUserActive();
+      allow create, update: if isUserActive();
+      allow delete: if isAdmin();
+    }
+
+    match /configuracion/{configId} {
+      allow read: if isUserActive();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /bitacoraConexiones/{conexionId} {
+      allow read: if isAdmin();
+      allow create: if isUserActive();
+      allow update, delete: if isAdmin();
     }
   }
 }
