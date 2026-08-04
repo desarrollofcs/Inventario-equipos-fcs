@@ -61,6 +61,12 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    match /historialConexiones/{conexionId} {
+      allow read: if isUserActive();
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+
     match /alertas/{alertaId} {
       allow read: if isUserActive();
       allow create, update: if isSupportOrAdmin();
@@ -79,8 +85,8 @@ service cloud.firestore {
     }
 
     match /bitacoraConexiones/{conexionId} {
-      allow read: if isAdmin();
-      allow create: if isUserActive();
+      allow read: if isUserActive();
+      allow create: if isSignedIn();
       allow update, delete: if isAdmin();
     }
   }
