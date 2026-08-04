@@ -110,6 +110,7 @@ export interface Usuario {
   telefono?: string;
   area?: string;
   puesto?: string;
+  direccion?: string;
   rol: UserRole;
   estado: 'activo' | 'inactivo';
   equipoAsignadoId?: string;

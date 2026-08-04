@@ -16,6 +16,7 @@ import {
 import { db, storage } from '../lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useAuth } from '../context/AuthContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { 
   Plus, 
   Check,
@@ -119,6 +120,7 @@ const computeFieldDiffs = (oldData: any, newData: any) => {
 
 export default function Equipos() {
   const { isAdmin, isSupport, isConsulta, canModify, canDelete, canExport, user } = useAuth();
+  const confirm = useConfirm();
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [usuarios, setUsuarios] = useState<any[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -1209,7 +1211,14 @@ export default function Equipos() {
   };
 
   const handleRemoveCarta = async (source: 'view' | 'edit') => {
-    if (!confirm("¿Estás seguro de que deseas eliminar la Carta Responsiva?")) return;
+    const confirmed = await confirm({
+      title: 'Eliminar Carta Responsiva',
+      message: '¿Estás seguro de que deseas eliminar la Carta Responsiva de este equipo?',
+      confirmText: 'Eliminar',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     
     try {
       const activeEquipoId = source === 'view' ? viewingEquipo?.id : editingEquipo?.id;
@@ -1285,7 +1294,14 @@ export default function Equipos() {
   };
 
   const handleRemoveFactura = async (source: 'view' | 'edit') => {
-    if (!confirm("¿Estás seguro de que deseas eliminar la Copia de Factura?")) return;
+    const confirmed = await confirm({
+      title: 'Eliminar Copia de Factura',
+      message: '¿Estás seguro de que deseas eliminar la Copia de Factura de este equipo?',
+      confirmText: 'Eliminar',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     
     try {
       const activeEquipoId = source === 'view' ? viewingEquipo?.id : editingEquipo?.id;
@@ -2315,10 +2331,25 @@ export default function Equipos() {
                           </button>
                           {isAdmin && (
                             <button 
-                              onClick={(e) => {
+                              onClick={async (e) => {
                                 e.stopPropagation();
-                                setEquipoToDelete(equipo);
-                                setConfirmDeleteCheckbox(false);
+                                const confirmed = await confirm({
+                                  title: 'Dar de Baja / Eliminar Equipo',
+                                  message: `¿Estás seguro de que deseas eliminar o dar de baja el equipo ${equipo.marca} ${equipo.modelo}? Esta acción eliminará el activo del inventario y no se podrá deshacer.`,
+                                  confirmText: 'Sí, eliminar equipo',
+                                  cancelText: 'Cancelar',
+                                  variant: 'danger',
+                                  requireCheckbox: true,
+                                  checkboxLabel: 'Confirmo que entiendo que este equipo será eliminado permanentemente del inventario.',
+                                  itemDetails: {
+                                    title: `${equipo.marca} ${equipo.modelo}`,
+                                    subtitle: `Service Tag / S.N.: ${equipo.serviceTag || equipo.numeroSerie || 'Sin serie'}`,
+                                    badge: equipo.estado || 'Equipo',
+                                  }
+                                });
+                                if (confirmed) {
+                                  handleDelete(equipo.id);
+                                }
                               }}
                               title="Eliminar equipo"
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
@@ -2548,11 +2579,26 @@ export default function Equipos() {
                   </button>
                   {isAdmin && (
                     <button 
-                      onClick={() => {
-                        if (viewingEquipo) {
-                          setEquipoToDelete(viewingEquipo);
-                          setConfirmDeleteCheckbox(false);
+                      onClick={async () => {
+                        if (!viewingEquipo) return;
+                        const targetEquipo = viewingEquipo;
+                        const confirmed = await confirm({
+                          title: 'Dar de Baja / Eliminar Equipo',
+                          message: `¿Estás seguro de que deseas eliminar o dar de baja el equipo ${targetEquipo.marca} ${targetEquipo.modelo}? Esta acción eliminará el activo del inventario y no se podrá deshacer.`,
+                          confirmText: 'Sí, eliminar equipo',
+                          cancelText: 'Cancelar',
+                          variant: 'danger',
+                          requireCheckbox: true,
+                          checkboxLabel: 'Confirmo que entiendo que este equipo será eliminado permanentemente del inventario.',
+                          itemDetails: {
+                            title: `${targetEquipo.marca} ${targetEquipo.modelo}`,
+                            subtitle: `Service Tag / S.N.: ${targetEquipo.serviceTag || targetEquipo.numeroSerie || 'Sin serie'}`,
+                            badge: targetEquipo.estado || 'Equipo',
+                          }
+                        });
+                        if (confirmed) {
                           setViewingEquipo(null);
+                          handleDelete(targetEquipo.id);
                         }
                       }}
                       className="rounded-xl bg-red-50 p-3 text-red-500 hover:bg-red-100 hover:text-red-600 transition-colors cursor-pointer"
@@ -3133,8 +3179,8 @@ export default function Equipos() {
                             <span className="text-xl font-bold text-slate-900">{viewingEquipo.proveedor || 'Sin especificar'}</span>
                           </div>
                           <div>
-                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Monto Total</span>
-                            <span className="text-2xl font-bold text-blue-600">${viewingEquipo.costo ? viewingEquipo.costo.toLocaleString() : '0'} <span className="text-xs font-bold text-slate-400">{viewingEquipo.moneda || 'MXN'}</span></span>
+                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Monto del Equipo (Pesos Mexicanos)</span>
+                            <span className="text-2xl font-bold text-blue-600">${viewingEquipo.costo ? viewingEquipo.costo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} <span className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md font-sans">MXN (Pesos Mexicanos)</span></span>
                           </div>
                         </div>
                       </div>
@@ -3341,7 +3387,25 @@ export default function Equipos() {
                                   <div className="flex items-center justify-end">
                                     <button
                                       type="button"
-                                      onClick={() => setPolizaToDelete({ id: poliza.id, numeroPoliza: poliza.numeroPoliza || poliza.id, aseguradora: poliza.aseguradora })}
+                                      onClick={async () => {
+                                        const confirmed = await confirm({
+                                          title: 'Eliminar Póliza de Seguro',
+                                          message: `¿Estás seguro de que deseas eliminar la póliza ${poliza.numeroPoliza} (${poliza.aseguradora || 'Aseguradora'}) de la bitácora de este equipo?`,
+                                          confirmText: 'Sí, eliminar póliza',
+                                          cancelText: 'Cancelar',
+                                          variant: 'danger',
+                                          requireCheckbox: true,
+                                          checkboxLabel: 'Confirmo la eliminación de esta póliza de seguro del historial.',
+                                          itemDetails: {
+                                            title: `Póliza ${poliza.numeroPoliza}`,
+                                            subtitle: poliza.aseguradora || 'Póliza de seguro',
+                                            badge: 'Póliza',
+                                          }
+                                        });
+                                        if (confirmed) {
+                                          executeDeletePolizaHistory(poliza.id);
+                                        }
+                                      }}
                                       className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 sm:transition-opacity cursor-pointer"
                                       title="Eliminar de historial"
                                     >
@@ -4578,13 +4642,19 @@ export default function Equipos() {
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Costo (Monto)</label>
-                      <input 
-                        type="number"
-                        value={formData.costo}
-                        onChange={(e) => setFormData({ ...formData, costo: Number(e.target.value) })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Monto del Equipo ($ MXN - Pesos Mexicanos)</label>
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">$</span>
+                        <input 
+                          type="number"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={formData.costo || ''}
+                          onChange={(e) => setFormData({ ...formData, costo: Number(e.target.value), moneda: 'MXN' })}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-16 py-3 text-sm focus:border-blue-600 font-mono font-bold"
+                        />
+                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded font-mono">MXN</span>
+                      </div>
                     </div>
 
                     {/* Copia digital de la Factura (PDF) */}
@@ -4613,8 +4683,15 @@ export default function Equipos() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              if (confirm("¿Estás seguro de que deseas quitar la factura cargada? Deberás guardar los cambios para confirmar.")) {
+                            onClick={async () => {
+                              const confirmed = await confirm({
+                                title: 'Desasociar Factura',
+                                message: '¿Estás seguro de que deseas quitar la factura cargada? Deberás guardar los cambios para confirmar.',
+                                confirmText: 'Quitar Factura',
+                                cancelText: 'Cancelar',
+                                variant: 'warning',
+                              });
+                              if (confirmed) {
                                 setFormData(prev => ({ ...prev, urlFactura: '', nombreFactura: '' }));
                               }
                             }}

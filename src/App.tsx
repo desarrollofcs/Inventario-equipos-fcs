@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { ConfirmProvider } from './context/ConfirmContext';
 import Layout from './components/Layout';
 import Home from './pages/Home';
 import Dashboard from './pages/Dashboard';
@@ -611,19 +612,21 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <Router>
-          <Routes>
-            <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
-            <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-            <Route path="/equipos" element={<PrivateRoute><Equipos /></PrivateRoute>} />
-            <Route path="/usuarios" element={<PrivateRoute><Usuarios /></PrivateRoute>} />
-            <Route path="/alertas" element={<PrivateRoute><Alertas /></PrivateRoute>} />
-            <Route path="/reportes" element={<PrivateRoute><Reportes /></PrivateRoute>} />
-            <Route path="/trendmicro" element={<PrivateRoute><TrendMicroHealth /></PrivateRoute>} />
-            <Route path="/perfil" element={<PrivateRoute><Perfil /></PrivateRoute>} />
-            <Route path="*" element={<Navigate to="/" />} />
-          </Routes>
-        </Router>
+        <ConfirmProvider>
+          <Router>
+            <Routes>
+              <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
+              <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
+              <Route path="/equipos" element={<PrivateRoute><Equipos /></PrivateRoute>} />
+              <Route path="/usuarios" element={<PrivateRoute><Usuarios /></PrivateRoute>} />
+              <Route path="/alertas" element={<PrivateRoute><Alertas /></PrivateRoute>} />
+              <Route path="/reportes" element={<PrivateRoute><Reportes /></PrivateRoute>} />
+              <Route path="/trendmicro" element={<PrivateRoute><TrendMicroHealth /></PrivateRoute>} />
+              <Route path="/perfil" element={<PrivateRoute><Perfil /></PrivateRoute>} />
+              <Route path="*" element={<Navigate to="/" />} />
+            </Routes>
+          </Router>
+        </ConfirmProvider>
       </AuthProvider>
     </ThemeProvider>
   );

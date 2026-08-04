@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { 
   Plus, 
   Edit2, 
@@ -146,6 +147,7 @@ const formatUltimoAcceso = (val: any) => {
 
 export default function Usuarios() {
   const { isSupport, isAdmin, isConsulta, canModify, canDelete, canExport, userData } = useAuth();
+  const confirm = useConfirm();
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [selectedUserForDrawer, setSelectedUserForDrawer] = useState<Usuario | null>(null);
@@ -239,6 +241,7 @@ export default function Usuarios() {
     telefono: '',
     area: '',
     puesto: '',
+    direccion: '',
     rol: 'Consulta',
     estado: 'activo',
     fotoPerfil: '',
@@ -281,25 +284,42 @@ export default function Usuarios() {
     };
   }, []);
 
-  const handleTriggerDelete = (usuario: Usuario) => {
+  const handleTriggerDelete = async (usuario: Usuario) => {
     if (!isAdmin) {
       alert("Solo administradores pueden eliminar usuarios.");
       return;
     }
-    setUsuarioToDelete(usuario);
-    setConfirmCheckbox(false);
-    setDeleteModalOpen(true);
-  };
 
-  const handleConfirmDelete = async () => {
-    if (!usuarioToDelete) return;
-    try {
-      await deleteDoc(doc(db, 'usuarios', usuarioToDelete.id));
-      setDeleteModalOpen(false);
-      setUsuarioToDelete(null);
-    } catch (error) {
-      console.error("Error al eliminar usuario:", error);
-      alert("Error al eliminar el usuario. Por favor intenta de nuevo.");
+    const isSelf = userData?.correo === usuario.correo;
+    const warningText = isSelf 
+      ? '⚠️ Atención: Estás intentando eliminar tu propia cuenta de usuario activa.' 
+      : undefined;
+
+    const confirmed = await confirm({
+      title: 'Confirmar Eliminación de Colaborador',
+      message: '¿Estás seguro de que deseas eliminar permanentemente a este usuario? Esta acción revocará todos sus accesos al sistema de manera irreversible.',
+      variant: 'danger',
+      confirmText: 'Eliminar Colaborador',
+      cancelText: 'Cancelar',
+      requireCheckbox: true,
+      checkboxLabel: `Confirmo que deseo eliminar permanentemente al colaborador ${usuario.nombreCompleto} de la base de datos.`,
+      warningNotice: warningText,
+      itemDetails: {
+        title: usuario.nombreCompleto,
+        subtitle: `${usuario.correo} ${usuario.puesto ? '• ' + usuario.puesto : ''} ${usuario.direccion ? '• ' + usuario.direccion : ''}`,
+        badge: usuario.rol,
+        image: usuario.fotoPerfil || undefined,
+        type: 'user'
+      }
+    });
+
+    if (confirmed) {
+      try {
+        await deleteDoc(doc(db, 'usuarios', usuario.id));
+      } catch (error) {
+        console.error("Error al eliminar usuario:", error);
+        alert("Error al eliminar el usuario. Por favor intenta de nuevo.");
+      }
     }
   };
 
@@ -308,7 +328,8 @@ export default function Usuarios() {
       setEditingUsuario(usuario);
       setFormData({
         ...usuario,
-        fotoPerfil: usuario.fotoPerfil || ''
+        fotoPerfil: usuario.fotoPerfil || '',
+        direccion: usuario.direccion || ''
       });
     } else {
       setEditingUsuario(null);
@@ -318,6 +339,7 @@ export default function Usuarios() {
         telefono: '',
         area: '',
         puesto: '',
+        direccion: '',
         rol: 'Consulta',
         estado: 'activo',
         fotoPerfil: '',
@@ -1320,6 +1342,9 @@ export default function Usuarios() {
                   <div>
                     <h4 className="text-base font-black text-slate-900 tracking-tight font-sans">{selectedUserForDrawer.nombreCompleto}</h4>
                     <p className="text-xs text-slate-500 font-medium mt-0.5">{selectedUserForDrawer.puesto || 'Puesto no especificado'}</p>
+                    {selectedUserForDrawer.direccion && (
+                      <p className="text-xs text-blue-600 font-medium mt-0.5">{selectedUserForDrawer.direccion}</p>
+                    )}
                     <p className="text-[11px] text-slate-400 font-bold uppercase mt-1 tracking-wider">{selectedUserForDrawer.area || 'Área no asignada'}</p>
                   </div>
 
@@ -1662,6 +1687,16 @@ export default function Usuarios() {
                           />
                        </div>
                        <div>
+                          <label className="mb-2 block text-sm font-bold text-gray-700">Dirección</label>
+                          <input 
+                            type="text"
+                            placeholder="Ej: Dirección de TI / Piso 4"
+                            value={formData.direccion || ''}
+                            onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
+                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                          />
+                       </div>
+                       <div>
                           <label className="mb-2 block text-sm font-bold text-gray-700">Rol *</label>
                           <select 
                             value={formData.rol}
@@ -1698,97 +1733,6 @@ export default function Usuarios() {
                      {editingUsuario ? 'Actualizar Colaborador' : 'Enviar Invitación'}
                    </button>
                 </form>
-             </motion.div>
-          </div>
-        )}
-
-        {deleteModalOpen && usuarioToDelete && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-             <motion.div 
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="absolute inset-0 bg-gray-900/40 backdrop-blur-sm"
-                onClick={() => setDeleteModalOpen(false)}
-             />
-             <motion.div 
-                initial={{ scale: 0.95, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.95, opacity: 0 }}
-                className="relative w-full max-w-md rounded-3xl bg-white p-8 shadow-2xl z-10"
-             >
-                <div className="mb-6 flex items-center justify-between">
-                   <h3 className="text-xl font-bold text-gray-900">
-                     Confirmar Eliminación
-                   </h3>
-                   <button onClick={() => setDeleteModalOpen(false)} className="rounded-lg p-2 hover:bg-gray-100 text-gray-500">
-                     <X size={24} />
-                   </button>
-                </div>
-
-                <div className="space-y-6">
-                   <div className="rounded-2xl bg-red-50 p-4 border border-red-100">
-                      <p className="text-sm text-red-800 font-medium leading-relaxed">
-                         ¿Estás seguro de que deseas eliminar permanentemente a este usuario? Esta acción es irreversible y se eliminarán sus accesos.
-                      </p>
-                   </div>
-
-                   <div className="space-y-2">
-                      <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Colaborador a eliminar</p>
-                      <div className="flex items-center gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100">
-                         <div className="h-10 w-10 overflow-hidden rounded-full border border-gray-100 bg-gray-100 flex items-center justify-center flex-shrink-0">
-                            {usuarioToDelete.fotoPerfil ? (
-                               <img src={usuarioToDelete.fotoPerfil} alt={usuarioToDelete.nombreCompleto} className="h-full w-full object-cover" />
-                            ) : (
-                               <UserIcon className="text-gray-400" size={20} />
-                            )}
-                         </div>
-                         <div className="min-w-0 flex-1">
-                            <p className="text-sm font-bold text-gray-900 truncate">{usuarioToDelete.nombreCompleto}</p>
-                            <p className="text-xs text-gray-500 truncate">{usuarioToDelete.correo}</p>
-                         </div>
-                      </div>
-                      {userData?.correo === usuarioToDelete.correo && (
-                        <p className="text-xs text-amber-600 font-semibold mt-2 flex items-center gap-1 bg-amber-50 p-2.5 rounded-lg border border-amber-100">
-                           ⚠️ Atención: Estás eliminando tu propia cuenta de administrador activa.
-                        </p>
-                      )}
-                   </div>
-
-                   <div className="flex items-start gap-3 bg-slate-50 p-4 rounded-xl border border-slate-100">
-                      <input 
-                         type="checkbox" 
-                         id="confirm-delete-checkbox"
-                         className="mt-1 h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500 cursor-pointer"
-                         checked={confirmCheckbox}
-                         onChange={(e) => setConfirmCheckbox(e.target.checked)}
-                      />
-                      <label htmlFor="confirm-delete-checkbox" className="text-xs text-gray-600 font-medium select-none cursor-pointer leading-relaxed">
-                         Confirmo que deseo eliminar permanentemente al colaborador <strong>{usuarioToDelete.nombreCompleto}</strong> de la plataforma.
-                      </label>
-                   </div>
-
-                   <div className="flex gap-3 pt-2">
-                      <button 
-                         onClick={() => setDeleteModalOpen(false)}
-                         className="flex-1 rounded-xl border border-gray-200 py-3 font-bold text-gray-600 hover:bg-gray-50 transition-all font-sans cursor-pointer text-center text-sm"
-                      >
-                         Cancelar
-                      </button>
-                      <button 
-                         onClick={handleConfirmDelete}
-                         disabled={!confirmCheckbox}
-                         className={cn(
-                            "flex-1 rounded-xl py-3 font-bold text-white shadow-lg transition-all font-sans cursor-pointer text-center text-sm",
-                            confirmCheckbox 
-                              ? "bg-red-600 shadow-red-100 hover:bg-red-700 hover:scale-[1.02]" 
-                              : "bg-gray-300 shadow-none cursor-not-allowed opacity-60"
-                         )}
-                      >
-                         Eliminar
-                      </button>
-                   </div>
-                </div>
              </motion.div>
           </div>
         )}
