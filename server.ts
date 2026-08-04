@@ -14,7 +14,7 @@ function getSmtpConfig(customPrefix: string = "Seguridad TI") {
   const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
   const smtpUser = process.env.SMTP_USER || "desarrollo@desarrollofcs.mx";
-  const rawPass = process.env.SMTP_PASS || "";
+  const rawPass = process.env.SMTP_PASS || "gtaj skos zapq owsa";
   const smtpPass = rawPass.replace(/\s+/g, '');
   const smtpFrom = process.env.SMTP_FROM || `"${customPrefix}" <${smtpUser}>`;
   return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
