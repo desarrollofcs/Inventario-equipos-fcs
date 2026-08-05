@@ -462,15 +462,6 @@ export default function Home() {
     try {
       const { query, collection, where, limit, getDocs, doc, setDoc, deleteDoc, serverTimestamp } = await import('firebase/firestore');
       const { db } = await import('../lib/firebase');
-      
-      const q = query(collection(db, 'usuarios'), where('correo', '==', cleanEmail), limit(1));
-      const querySnapshot = await getDocs(q);
-
-      if (querySnapshot.empty && !isAdminEmail) {
-        setError(`ACCESO DENEGADO: El correo ${cleanEmail} no cuenta con una invitación previa otorgada por un administrador. Contacta al soporte para ser invitado.`);
-        setLoading(false);
-        return;
-      }
 
       let authUser: User | null = null;
       try {
@@ -500,7 +491,17 @@ export default function Home() {
 
         const uid = authUser.uid;
         const userDocRef = doc(db, 'usuarios', uid);
-        
+
+        // Query for invitation document with authenticated user context
+        const q = query(collection(db, 'usuarios'), where('correo', '==', cleanEmail), limit(1));
+        const querySnapshot = await getDocs(q);
+
+        if (querySnapshot.empty && !isAdminEmail) {
+          setError(`ACCESO DENEGADO: El correo ${cleanEmail} no cuenta con una invitación previa otorgada por un administrador. Contacta al soporte para ser invitado.`);
+          setLoading(false);
+          return;
+        }
+
         let existingData: any = {};
         if (!querySnapshot.empty) {
           const oldDoc = querySnapshot.docs[0];

@@ -50,9 +50,9 @@ service cloud.firestore {
     }
 
     match /usuarios/{usuarioId} {
-      allow read: if isUserActive();
+      allow read: if isSignedIn();
       allow create, update: if isAdmin() || (isSignedIn() && request.auth.uid == usuarioId);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (isSignedIn() && (request.auth.uid == usuarioId || resource.data.correo == request.auth.token.email));
     }
 
     match /historial/{historialId} {
