@@ -250,13 +250,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <input 
                 type="text" 
                 placeholder="Buscar por Serie, Tag o Usuario..." 
-                className="w-full bg-[#edf1f7] dark:bg-slate-800 dark:text-white border-none rounded-xl pl-11 pr-14 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all duration-200"
+                className="w-full bg-[#edf1f7] dark:bg-slate-800 dark:text-white border-none rounded-xl pl-11 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all duration-200"
               />
-              <div className="absolute right-3 inset-y-0 flex items-center pr-1.5 pointer-events-none">
-                <kbd className="inline-flex items-center gap-0.5 rounded border border-slate-250 dark:border-slate-700 bg-white/90 dark:bg-slate-900 px-1.5 py-0.5 font-sans text-[10px] font-bold text-slate-450 dark:text-slate-500 shadow-xs">
-                  <span className="text-xs">⌘</span>K
-                </kbd>
-              </div>
             </div>
           </div>
 
