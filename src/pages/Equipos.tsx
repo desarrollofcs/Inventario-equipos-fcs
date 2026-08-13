@@ -35,6 +35,8 @@ import {
   FileText,
   ShieldCheck,
   ShieldAlert,
+  CheckCircle2,
+  AlertCircle,
   Ticket,
   ChevronLeft,
   ChevronRight,
@@ -3360,7 +3362,53 @@ export default function Equipos() {
                     <div className="absolute top-0 right-0 p-8 text-slate-100 pointer-events-none">
                        <CreditCard size={120} />
                     </div>
-                    <div className="relative z-10 space-y-10">
+                    <div className="relative z-10 space-y-8">
+                      {/* Estatus de Facturación */}
+                      <div className={`p-4.5 rounded-2xl border flex items-center justify-between gap-4 font-sans ${
+                        viewingEquipo.urlFactura 
+                          ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                          : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
+                            ? 'border-amber-200 bg-amber-50/80 text-amber-950'
+                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }`}>
+                        <div className="flex items-center gap-3.5">
+                          <div className={`p-2.5 rounded-xl ${
+                            viewingEquipo.urlFactura 
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
+                                ? 'bg-amber-100 text-amber-700'
+                                : 'bg-slate-200 text-slate-600'
+                          }`}>
+                            {viewingEquipo.urlFactura ? (
+                              <CheckCircle2 size={22} />
+                            ) : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo) ? (
+                              <AlertCircle size={22} />
+                            ) : (
+                              <FileText size={22} />
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-xs font-black uppercase tracking-wider">
+                              Estatus de Facturación:{' '}
+                              <span className="font-extrabold underline decoration-2">
+                                {viewingEquipo.urlFactura 
+                                  ? 'Completada' 
+                                  : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
+                                    ? 'Incompleta (Pendiente de PDF)' 
+                                    : 'Sin Datos de Facturación'}
+                              </span>
+                            </p>
+                            <p className="text-xs mt-0.5 opacity-90 leading-relaxed">
+                              {viewingEquipo.urlFactura 
+                                ? 'Expediente fiscal completo con copia digital adjunta en formato PDF.'
+                                : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
+                                  ? 'Los datos de compra están registrados, pero la facturación no se considera completa hasta que subas la copia de la factura en PDF.'
+                                  : 'Aún no se han capturado datos de compra ni adjuntado comprobante fiscal.'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
                       <div>
                         <h4 className="text-slate-400 font-bold text-[10px] uppercase tracking-[0.2em] mb-4">Detalle de Compra</h4>
                         <div className="grid grid-cols-2 gap-y-8 gap-x-12 font-sans">
@@ -4794,10 +4842,46 @@ export default function Equipos() {
 
                 {/* Sección: Adquisición */}
                 <div className="space-y-6 pt-6 border-t border-slate-100">
-                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-amber-600 pl-3">
-                    <CreditCard size={16} className="text-amber-600" />
-                    Detalles de Adquisición
-                  </h5>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-amber-600 pl-3">
+                      <CreditCard size={16} className="text-amber-600" />
+                      Detalles de Adquisición
+                    </h5>
+                    <div>
+                      {(formData.urlFactura || pendingFacturaFile) ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <CheckCircle2 size={13} /> Facturación Completada
+                        </span>
+                      ) : (formData.numeroFactura || formData.fechaFactura || formData.proveedor || formData.costo) ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                          <AlertCircle size={13} /> Facturación Incompleta (Falta copia PDF)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                          Pendiente de Facturación
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Aviso informativo de estado de Facturación */}
+                  {!(formData.urlFactura || pendingFacturaFile) ? (
+                    <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900">
+                      <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold mb-0.5">Estatus de Facturación:</p>
+                        <p className="leading-relaxed">
+                          Puedes llenar libremente todos los datos de facturación (Fecha de Compra, No. Factura, Fecha Factura, Proveedor y Monto del Equipo), pero <strong>este dato no se completa hasta que subas la copia de la factura que se adjunta en este paso</strong>.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs font-medium text-emerald-900">
+                      <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                      <span><strong>Facturación Completada:</strong> Se ha adjuntado la copia de la factura en PDF. Todos los datos de facturación han quedado validados y completos.</span>
+                    </div>
+                  )}
+
                   <div className="grid gap-6 sm:grid-cols-2">
                     <div>
                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Compra</label>
