@@ -394,14 +394,14 @@ export default function Equipos() {
             proveedor: findVal(['proveedor', 'vendor', 'seller']),
             costo: Number(findVal(['costo', 'cost', 'precio', 'price', 'valor'], '0')) || 0,
             moneda: findVal(['moneda', 'currency'], 'MXN'),
-            numeroPoliza: findVal(['numeroPoliza', 'polizadeseguro', 'poliza', 'insurance_policy']),
-            tieneAntivirus: String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'si' || String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'sí' || String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'true',
-            antivirusMarca: findVal(['antivirusMarca', 'marca_antivirus', 'marcaantivirus', 'antivirus_brand', 'antivirus_vendor']),
-            antivirusAplicativo: findVal(['antivirusAplicativo', 'aplicativo_antivirus', 'antivirus_software', 'antivirus_name', 'antivirus_app']),
-            antivirusVigencia: parseExcelDate(findVal(['antivirusVigencia', 'vigencia_antivirus', 'vencimiento_antivirus', 'antivirus_expiration', 'antivirus_date', 'vigenciaantivirus'])),
-            aseguradora: findVal(['aseguradora', 'companiaaseguradora', 'insurance_company']),
-            vigenciaPolizaInicio: parseExcelDate(findVal(['vigenciaPolizaInicio', 'iniciopoliza', 'vigenciaseguroinicio'])),
-            vigenciaPolizaFin: parseExcelDate(findVal(['vigenciaPolizaFin', 'finpoliza', 'vigenciasegurofin', 'fechavencimientopoliza'])),
+            numeroPoliza: findVal(['numeroPoliza', 'polizadeseguro', 'poliza', 'insurance_policy'], 'ENA910900700'),
+            tieneAntivirus: String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'si' || String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'sí' || String(findVal(['tieneAntivirus', 'tiene_antivirus', 'antivirus_activo', 'antivirus', 'proteccion_antivirus', 'proteccionantivirus'], '')).toLowerCase() === 'true' || true,
+            antivirusMarca: findVal(['antivirusMarca', 'marca_antivirus', 'marcaantivirus', 'antivirus_brand', 'antivirus_vendor'], 'Trend Micro'),
+            antivirusAplicativo: findVal(['antivirusAplicativo', 'aplicativo_antivirus', 'antivirus_software', 'antivirus_name', 'antivirus_app'], 'Apex One Security Agent'),
+            antivirusVigencia: parseExcelDate(findVal(['antivirusVigencia', 'vigencia_antivirus', 'vencimiento_antivirus', 'antivirus_expiration', 'antivirus_date', 'vigenciaantivirus'], '2026-11-19')),
+            aseguradora: findVal(['aseguradora', 'companiaaseguradora', 'insurance_company'], 'Axa Seguros'),
+            vigenciaPolizaInicio: parseExcelDate(findVal(['vigenciaPolizaInicio', 'iniciopoliza', 'vigenciaseguroinicio'], '2026-05-01')),
+            vigenciaPolizaFin: parseExcelDate(findVal(['vigenciaPolizaFin', 'finpoliza', 'vigenciasegurofin', 'fechavencimientopoliza'], '2027-05-01')),
             usuarioAsignadoNombre: findVal(['usuarioAsignadoNombre', 'usuario', 'asignadoa', 'nombreusuario', 'nombre_usuario', 'usuarioasignado']),
             area: findVal(['area', 'departamento', 'department']),
             ubicacion: findVal(['ubicacion', 'location', 'oficina']),
@@ -1357,10 +1357,10 @@ export default function Equipos() {
     proveedor: '',
     costo: 0,
     moneda: 'MXN',
-    numeroPoliza: '',
-    aseguradora: '',
-    vigenciaPolizaInicio: '',
-    vigenciaPolizaFin: '',
+    numeroPoliza: 'ENA910900700',
+    aseguradora: 'Axa Seguros',
+    vigenciaPolizaInicio: '2026-05-01',
+    vigenciaPolizaFin: '2027-05-01',
     tieneAntivirus: false,
     antivirusMarca: '',
     antivirusAplicativo: '',
@@ -1374,11 +1374,163 @@ export default function Equipos() {
     nombreFactura: '',
   });
 
+  const [updatingInsurance, setUpdatingInsurance] = useState(false);
+  const [updatingAntivirus, setUpdatingAntivirus] = useState(false);
+
+  const isPedroCarrasco = (nombre: string | undefined | null) => {
+    if (!nombre) return false;
+    const n = String(nombre).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return n.includes('pedro carrasco');
+  };
+
+  const applyAxaInsurancePolicyToAll = async (silent = false) => {
+    if (!isSupport) return;
+    
+    if (!silent) {
+      const confirmed = await confirm({
+        title: 'Aplicar Póliza Axa Seguros a Todos los Equipos',
+        message: '¿Deseas actualizar la Póliza de Seguro (Robo/Siniestro) de TODOS los equipos en el sistema con los siguientes datos?\n\n' +
+                 '• Aseguradora: Axa Seguros\n' +
+                 '• Número de Póliza: ENA910900700\n' +
+                 '• Vigencia Desde: 01/05/2026\n' +
+                 '• Vigencia Hasta: 01/05/2027',
+        confirmText: 'Sí, aplicar a todos',
+        cancelText: 'Cancelar',
+        variant: 'info'
+      });
+      if (!confirmed) return;
+    }
+
+    setUpdatingInsurance(true);
+    try {
+      const snap = await getDocs(collection(db, 'equipos'));
+      let count = 0;
+      
+      for (const d of snap.docs) {
+        const data = d.data();
+        if (
+          data.aseguradora !== 'Axa Seguros' ||
+          data.numeroPoliza !== 'ENA910900700' ||
+          data.vigenciaPolizaInicio !== '2026-05-01' ||
+          data.vigenciaPolizaFin !== '2027-05-01'
+        ) {
+          await updateDoc(doc(db, 'equipos', d.id), {
+            aseguradora: 'Axa Seguros',
+            numeroPoliza: 'ENA910900700',
+            vigenciaPolizaInicio: '2026-05-01',
+            vigenciaPolizaFin: '2027-05-01',
+            actualizadoEn: serverTimestamp()
+          });
+          count++;
+        }
+      }
+
+      if (!silent) {
+        alert(`✅ Póliza Axa Seguros aplicada exitosamente a ${count} equipos en la base de datos.`);
+      }
+    } catch (err: any) {
+      console.error("Error updating insurance policies:", err);
+      if (!silent) {
+        alert("Error al actualizar las pólizas de seguro: " + err.message);
+      }
+    } finally {
+      setUpdatingInsurance(false);
+    }
+  };
+
+  const applyTrendMicroAntivirusExceptPedro = async (silent = false) => {
+    if (!isSupport) return;
+    
+    if (!silent) {
+      const confirmed = await confirm({
+        title: 'Aplicar Antivirus Trend Micro (Excluyendo Pedro Carrasco Campos)',
+        message: '¿Deseas actualizar los datos de Protección de Antivirus de TODOS los equipos en el sistema (excepto el asignado a Pedro Carrasco Campos) con los siguientes datos?\n\n' +
+                 '• Marca / Distribución: Trend Micro\n' +
+                 '• Aplicativo / Software: Apex One Security Agent\n' +
+                 '• Suscripción Válida Hasta: 19/11/2026',
+        confirmText: 'Sí, aplicar a los equipos elegibles',
+        cancelText: 'Cancelar',
+        variant: 'info'
+      });
+      if (!confirmed) return;
+    }
+
+    setUpdatingAntivirus(true);
+    try {
+      const snap = await getDocs(collection(db, 'equipos'));
+      let count = 0;
+      let skippedPedro = 0;
+      
+      for (const d of snap.docs) {
+        const data = d.data();
+        const asignado = data.usuarioAsignadoNombre || '';
+        
+        if (isPedroCarrasco(asignado)) {
+          skippedPedro++;
+          continue;
+        }
+
+        if (
+          !data.tieneAntivirus ||
+          data.antivirusMarca !== 'Trend Micro' ||
+          data.antivirusAplicativo !== 'Apex One Security Agent' ||
+          data.antivirusVigencia !== '2026-11-19'
+        ) {
+          await updateDoc(doc(db, 'equipos', d.id), {
+            tieneAntivirus: true,
+            antivirusMarca: 'Trend Micro',
+            antivirusAplicativo: 'Apex One Security Agent',
+            antivirusVigencia: '2026-11-19',
+            actualizadoEn: serverTimestamp()
+          });
+          count++;
+        }
+      }
+
+      if (!silent) {
+        alert(`✅ Antivirus Trend Micro aplicado exitosamente a ${count} equipos.${skippedPedro > 0 ? ` (Se excluyó el equipo de Pedro Carrasco Campos)` : ''}`);
+      }
+    } catch (err: any) {
+      console.error("Error updating antivirus info:", err);
+      if (!silent) {
+        alert("Error al actualizar los datos de antivirus: " + err.message);
+      }
+    } finally {
+      setUpdatingAntivirus(false);
+    }
+  };
+
   useEffect(() => {
     const q = query(collection(db, 'equipos'), orderBy('creadoEn', 'desc'));
     const unsubscribeEquipos = onSnapshot(q, (snap) => {
-      setEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
+      const loadedEquipos = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo));
+      setEquipos(loadedEquipos);
       setLoading(false);
+
+      // Auto sync missing policy data & antivirus data
+      if (loadedEquipos.length > 0 && isSupport) {
+        const hasMissingInsurance = loadedEquipos.some(
+          e => e.aseguradora !== 'Axa Seguros' ||
+               e.numeroPoliza !== 'ENA910900700' ||
+               e.vigenciaPolizaInicio !== '2026-05-01' ||
+               e.vigenciaPolizaFin !== '2027-05-01'
+        );
+        if (hasMissingInsurance) {
+          applyAxaInsurancePolicyToAll(true);
+        }
+
+        const hasMissingAntivirus = loadedEquipos.some(
+          e => !isPedroCarrasco(e.usuarioAsignadoNombre) && (
+            !e.tieneAntivirus ||
+            e.antivirusMarca !== 'Trend Micro' ||
+            e.antivirusAplicativo !== 'Apex One Security Agent' ||
+            e.antivirusVigencia !== '2026-11-19'
+          )
+        );
+        if (hasMissingAntivirus) {
+          applyTrendMicroAntivirusExceptPedro(true);
+        }
+      }
     });
 
     const unsubscribeUsuarios = onSnapshot(collection(db, 'usuarios'), (snap) => {
@@ -1389,7 +1541,7 @@ export default function Equipos() {
       unsubscribeEquipos();
       unsubscribeUsuarios();
     };
-  }, []);
+  }, [isSupport]);
 
   // Keep viewingEquipo up to date when equipos list updates
   useEffect(() => {
@@ -1406,6 +1558,14 @@ export default function Equipos() {
       setEditingEquipo(equipo);
       setFormData({
         ...equipo,
+        numeroPoliza: equipo.numeroPoliza || 'ENA910900700',
+        aseguradora: equipo.aseguradora || 'Axa Seguros',
+        vigenciaPolizaInicio: equipo.vigenciaPolizaInicio || '2026-05-01',
+        vigenciaPolizaFin: equipo.vigenciaPolizaFin || '2027-05-01',
+        tieneAntivirus: equipo.tieneAntivirus !== undefined ? equipo.tieneAntivirus : !isPedroCarrasco(equipo.usuarioAsignadoNombre),
+        antivirusMarca: equipo.antivirusMarca || (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : 'Trend Micro'),
+        antivirusAplicativo: equipo.antivirusAplicativo || (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : 'Apex One Security Agent'),
+        antivirusVigencia: equipo.antivirusVigencia || (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : '2026-11-19'),
         usuarioAsignadoNombre: equipo.usuarioAsignadoNombre || '',
         usuarioAsignadoId: equipo.usuarioAsignadoId || '',
         area: equipo.area || '',
@@ -1451,14 +1611,14 @@ export default function Equipos() {
         proveedor: '',
         costo: 0,
         moneda: 'MXN',
-        numeroPoliza: '',
-        aseguradora: '',
-        vigenciaPolizaInicio: '',
-        vigenciaPolizaFin: '',
-        tieneAntivirus: false,
-        antivirusMarca: '',
-        antivirusAplicativo: '',
-        antivirusVigencia: '',
+        numeroPoliza: 'ENA910900700',
+        aseguradora: 'Axa Seguros',
+        vigenciaPolizaInicio: '2026-05-01',
+        vigenciaPolizaFin: '2027-05-01',
+        tieneAntivirus: true,
+        antivirusMarca: 'Trend Micro',
+        antivirusAplicativo: 'Apex One Security Agent',
+        antivirusVigencia: '2026-11-19',
         usuarioAsignadoId: '',
         usuarioAsignadoNombre: '',
         area: '',
@@ -1636,7 +1796,7 @@ export default function Equipos() {
   };
 
   const handleAiIdentify = async () => {
-    const tag = formData.serviceTag || formData.numeroSerie;
+    const tag = (formData.serviceTag || formData.numeroSerie || '').trim();
     if (!tag) {
       alert("Ingresa un Service Tag o Número de Serie primero.");
       return;
@@ -1646,11 +1806,37 @@ export default function Equipos() {
     try {
       const info = await getHardwareInfo(tag);
       if (info) {
-        setFormData(prev => ({ ...prev, ...info }));
+        const cleanDates = (d: any) => {
+          if (!d) return '';
+          const s = String(d).trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+          const dt = new Date(s);
+          if (!isNaN(dt.getTime())) return dt.toISOString().split('T')[0];
+          return '';
+        };
+
+        setFormData(prev => ({
+          ...prev,
+          serviceTag: tag.toUpperCase(),
+          numeroSerie: tag.toUpperCase(),
+          marca: info.marca || prev.marca || 'Lenovo',
+          modelo: info.modelo || prev.modelo || '',
+          procesador: info.procesador || prev.procesador || '',
+          ram: info.ram || prev.ram || '',
+          capacidadAlmacenamiento: info.capacidadAlmacenamiento || prev.capacidadAlmacenamiento || '',
+          tamanoPantalla: info.tamanoPantalla || prev.tamanoPantalla || '',
+          sistemaOperativo: info.sistemaOperativo || prev.sistemaOperativo || '',
+          tipoGarantia: info.tipoGarantia || prev.tipoGarantia || '',
+          proveedorGarantia: info.proveedorGarantia || prev.proveedorGarantia || 'Lenovo Premier Support',
+          fechaInicioGarantia: cleanDates(info.fechaInicioGarantia) || prev.fechaInicioGarantia || '',
+          fechaVencimientoGarantia: cleanDates(info.fechaVencimientoGarantia) || prev.fechaVencimientoGarantia || '',
+        }));
+
+        alert(`✅ Datos autocompletados para la serie: ${tag.toUpperCase()}\n\n• Marca: ${info.marca || 'Lenovo'}\n• Modelo: ${info.modelo || 'Identificado'}\n• Procesador: ${info.procesador || 'N/D'}\n• RAM: ${info.ram || 'N/D'}\n• Almacenamiento: ${info.capacidadAlmacenamiento || 'N/D'}\n• Tipo Garantía: ${info.tipoGarantia || 'Detectada'}`);
       }
     } catch (error: any) {
       console.error(error);
-      alert(error.message || "No se pudo identificar el equipo con IA. Por favor, llena los datos manualmente.");
+      alert(error.message || "No se pudo identificar el equipo con la serie ingresada. Por favor, completa los campos manualmente.");
     } finally {
       setAiLoading(false);
     }
@@ -1973,6 +2159,24 @@ export default function Equipos() {
         
         {isSupport && (
           <div className="flex flex-wrap gap-2">
+            <button 
+              onClick={() => applyAxaInsurancePolicyToAll(false)}
+              disabled={updatingInsurance}
+              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 border border-slate-800 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-50"
+              title="Aplicar Póliza Axa Seguros (Robo / Siniestro) a todos los equipos"
+            >
+              <ShieldAlert size={15} className="text-blue-400" />
+              {updatingInsurance ? 'Aplicando...' : 'Póliza Axa Seguros'}
+            </button>
+            <button 
+              onClick={() => applyTrendMicroAntivirusExceptPedro(false)}
+              disabled={updatingAntivirus}
+              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 border border-slate-800 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-50"
+              title="Aplicar Antivirus Trend Micro (Apex One) a todos los equipos excepto Pedro Carrasco Campos"
+            >
+              <ShieldCheck size={15} className="text-teal-400" />
+              {updatingAntivirus ? 'Aplicando...' : 'Antivirus Trend Micro'}
+            </button>
             <button 
               onClick={() => setIsImportModalOpen(true)}
               className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition-all cursor-pointer"
@@ -3293,20 +3497,26 @@ export default function Equipos() {
                              </span>
                           </div>
                         </div>
-                        <div className="space-y-6">
+                        <div className="grid grid-cols-2 md:grid-cols-3 gap-y-6 gap-x-8">
                           <div>
-                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Folio del Certificado</span>
-                            <span className="text-lg font-mono font-bold tracking-widest">{viewingEquipo.numeroPoliza || '•••• •••• •••• ••••'}</span>
+                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Aseguradora</span>
+                            <span className="text-base font-bold text-white">{viewingEquipo.aseguradora || 'Axa Seguros'}</span>
                           </div>
-                          <div className="flex gap-12">
-                            <div>
-                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Desde</span>
-                              <span className="text-sm font-bold">{viewingEquipo.vigenciaPolizaInicio ? formatDate(viewingEquipo.vigenciaPolizaInicio) : 'N/A'}</span>
-                            </div>
-                            <div>
-                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Hasta</span>
-                              <span className="text-sm font-bold text-blue-400">{viewingEquipo.vigenciaPolizaFin ? formatDate(viewingEquipo.vigenciaPolizaFin) : 'N/A'}</span>
-                            </div>
+                          <div>
+                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Número de Póliza</span>
+                            <span className="text-base font-mono font-bold tracking-widest text-blue-300">{viewingEquipo.numeroPoliza || 'ENA910900700'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Tipo de Cobertura</span>
+                            <span className="text-sm font-bold text-emerald-400">Robo / Siniestro</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Desde</span>
+                            <span className="text-sm font-bold">{viewingEquipo.vigenciaPolizaInicio ? formatDate(viewingEquipo.vigenciaPolizaInicio) : '01/05/2026'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Hasta</span>
+                            <span className="text-sm font-bold text-blue-400">{viewingEquipo.vigenciaPolizaFin ? formatDate(viewingEquipo.vigenciaPolizaFin) : '01/05/2027'}</span>
                           </div>
                         </div>
                       </div>

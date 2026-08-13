@@ -215,83 +215,235 @@ async function startServer() {
     }
   });
 
+  function parseToYyyyMmDd(val: any): string {
+    if (!val) return '';
+    const str = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    let dateObj: Date | null = null;
+    if (/^\d+$/.test(str)) {
+      dateObj = new Date(Number(str));
+    } else {
+      dateObj = new Date(str);
+    }
+    if (dateObj && !isNaN(dateObj.getTime())) {
+      return dateObj.toISOString().split('T')[0];
+    }
+    return '';
+  }
+
+  // Helper function to fetch warranty and product details directly from Lenovo PC Support API
+  async function fetchLenovoWarrantyApi(serial: string) {
+    const cleanSerial = serial.trim().toUpperCase();
+    let lenovoData: any = {
+      found: false,
+      marca: 'Lenovo',
+      modelo: '',
+      machineType: '',
+      serviceTag: cleanSerial,
+      numeroSerie: cleanSerial,
+      fechaInicioGarantia: '',
+      fechaVencimientoGarantia: '',
+      tipoGarantia: '',
+      proveedorGarantia: 'Lenovo Premier Support',
+      estadoGarantia: '',
+      rawInfo: ''
+    };
+
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/plain, */*',
+      'Referer': 'https://pcsupport.lenovo.com/'
+    };
+
+    // 1. Product Description lookup
+    for (const langUrl of [
+      `https://pcsupport.lenovo.com/mx/es/api/v4/mpt/productdescription?serialnumber=${encodeURIComponent(cleanSerial)}`,
+      `https://pcsupport.lenovo.com/us/en/api/v4/mpt/productdescription?serialnumber=${encodeURIComponent(cleanSerial)}`
+    ]) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
+        const prodRes = await fetch(langUrl, { headers, signal: controller.signal });
+        clearTimeout(timeoutId);
+
+        if (prodRes.ok) {
+          const prodJson = await prodRes.json();
+          if (prodJson) {
+            const modelName = prodJson.ProductTitle || prodJson.Name || prodJson.ModelName || prodJson.ProductName || prodJson.Product || '';
+            const machineType = prodJson.MachineType || prodJson.MT || '';
+            if (modelName || machineType) {
+              lenovoData.found = true;
+              lenovoData.modelo = modelName;
+              lenovoData.machineType = machineType;
+              lenovoData.rawInfo += `Modelo Lenovo: ${modelName}. Tipo Máquina: ${machineType}. `;
+              break;
+            }
+          }
+        }
+      } catch (e) {
+        // Ignore
+      }
+    }
+
+    // 2. Warranty Details lookup
+    for (const langWarUrl of [
+      `https://pcsupport.lenovo.com/mx/es/api/v4/upsell/red/warranty?serialnumber=${encodeURIComponent(cleanSerial)}`,
+      `https://pcsupport.lenovo.com/us/en/api/v4/upsell/red/warranty?serialnumber=${encodeURIComponent(cleanSerial)}`
+    ]) {
+      try {
+        const controller2 = new AbortController();
+        const timeoutId2 = setTimeout(() => controller2.abort(), 4000);
+        const warRes = await fetch(langWarUrl, { headers, signal: controller2.signal });
+        clearTimeout(timeoutId2);
+
+        if (warRes.ok) {
+          const warJson = await warRes.json();
+          if (warJson) {
+            const list = warJson.warranties || warJson.baseWarranties || warJson.Warranties || warJson.warrantyList || warJson.data?.warranties || [];
+            if (Array.isArray(list) && list.length > 0) {
+              lenovoData.found = true;
+              const mainWar = list[0];
+              const startDateRaw = mainWar.startDate || mainWar.StartDate || mainWar.start_date || mainWar.Start_Date || '';
+              const endDateRaw = mainWar.endDate || mainWar.EndDate || mainWar.end_date || mainWar.End_Date || '';
+              const name = mainWar.name || mainWar.Name || mainWar.description || mainWar.Description || mainWar.type || 'Garantía Lenovo Premier / Onsite';
+              const status = mainWar.status || mainWar.Status || '';
+
+              const formattedStart = parseToYyyyMmDd(startDateRaw);
+              const formattedEnd = parseToYyyyMmDd(endDateRaw);
+
+              if (formattedStart) lenovoData.fechaInicioGarantia = formattedStart;
+              if (formattedEnd) lenovoData.fechaVencimientoGarantia = formattedEnd;
+              if (name) lenovoData.tipoGarantia = name;
+              if (status) lenovoData.estadoGarantia = status;
+
+              lenovoData.rawInfo += `Garantía Lenovo: ${name} (Inicio: ${formattedStart || startDateRaw}, Fin: ${formattedEnd || endDateRaw}, Estado: ${status}).`;
+              break;
+            }
+          }
+        }
+      } catch (e2) {
+        // Ignore
+      }
+    }
+
+    return lenovoData;
+  }
+
   app.post("/api/hardware-info", async (req, res) => {
     const { serialOrTag } = req.body;
     if (!serialOrTag) {
       return res.status(400).json({ error: "Serial number or Service Tag is required" });
     }
 
+    const cleanSerial = String(serialOrTag).trim().toUpperCase();
+
     try {
-      const prompt = `
-        Dada la siguiente identificación de equipo TI (Service Tag o Número de Serie): "${serialOrTag}".
-        Usa la búsqueda de Google para identificar los detalles técnicos EXACTOS del equipo correspondientes a esa serie.
-        
-        REQUISITO CRÍTICO PARA LENOVO:
-        Si el equipo es de marca Lenovo o la serie coincide con el formato de Lenovo (ej: 8 caracteres alfanuméricos), DEBES consultar específicamente la información en https://pcsupport.lenovo.com/mx/es para obtener los datos más precisos.
-        
-        Devuelve un objeto JSON con los siguientes campos:
-        - marca
-        - modelo
-        - procesador (Texto descriptivo, ej: Intel Core i7 12va Gen @ 3.0GHz)
-        - ram (Texto descriptivo, ej: 16 GB DDR4)
-        - capacidadAlmacenamiento (Texto descriptivo, ej: 512 GB SSD NVMe)
-        - tamanoPantalla (ej: 14 pulgadas)
-        - sistemaOperativo (ej: Windows 11 Pro)
-        - tipoGarantia
-        - proveedorGarantia (ej: Dell, Lenovo)
+      // 1. Direct Lenovo API Lookup attempt
+      const lenovoDirect = await fetchLenovoWarrantyApi(cleanSerial);
 
-        Si no puedes determinar un campo concreto, deja el valor como string vacío.
-        Responde ÚNICAMENTE con el objeto JSON válido.
-      `;
+      let finalResult: any = {
+        marca: 'Lenovo',
+        modelo: '',
+        procesador: '',
+        ram: '',
+        capacidadAlmacenamiento: '',
+        tamanoPantalla: '',
+        sistemaOperativo: '',
+        tipoGarantia: '',
+        proveedorGarantia: 'Lenovo Premier Support',
+        fechaInicioGarantia: '',
+        fechaVencimientoGarantia: '',
+        estadoGarantia: '',
+        serviceTag: cleanSerial,
+        numeroSerie: cleanSerial
+      };
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: prompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              marca: { type: Type.STRING },
-              modelo: { type: Type.STRING },
-              procesador: { type: Type.STRING },
-              ram: { type: Type.STRING },
-              capacidadAlmacenamiento: { type: Type.STRING },
-              tamanoPantalla: { type: Type.STRING },
-              sistemaOperativo: { type: Type.STRING },
-              tipoGarantia: { type: Type.STRING },
-              proveedorGarantia: { type: Type.STRING },
-            },
-            required: ["marca", "modelo"]
+      if (lenovoDirect.found) {
+        finalResult = {
+          ...finalResult,
+          ...lenovoDirect
+        };
+      }
+
+      // 2. AI Specs Enrichment using Gemini 2.5 Flash
+      try {
+        const prompt = `
+          Identifica las especificaciones técnicas completas y los detalles de garantía para este número de serie / Service Tag de equipo de cómputo: "${cleanSerial}".
+          ${lenovoDirect.found ? `DATOS ENCONTRADOS DIRECTAMENTE EN LENOVO: ${lenovoDirect.rawInfo}` : ''}
+
+          INSTRUCCIONES:
+          1. Si la serie corresponde a Lenovo (ej. 8 caracteres alfanuméricos como PFxxxxxx, MPxxxxxx, R9xxxxxx, etc.) o a un modelo Lenovo (ThinkPad, ThinkCentre, IdeaPad, Legion, Yoga):
+             - Marca: "Lenovo"
+             - Modelo: Nombre comercial completo (ej. "ThinkPad L14 Gen 2", "ThinkCentre M70q Gen 3")
+             - Procesador: Especificación técnica del CPU (ej. "Intel Core i5-1135G7 @ 2.40GHz" o "AMD Ryzen 5 5600U")
+             - RAM: Memoria de fábrica (ej. "16 GB DDR4")
+             - Almacenamiento: Unidad de almacenamiento (ej. "512 GB SSD NVMe")
+             - Pantalla: Tamaño y resolución (ej. "14 pulgadas FHD")
+             - Sistema Operativo: (ej. "Windows 11 Pro")
+             - Tipo Garantía: (ej. "Lenovo Premier Support - Onsite 3 Años" o "Garantía de Fábrica")
+             - Proveedor Garantía: "Lenovo Premier Support"
+             - Fechas de garantía si se determinan (formato YYYY-MM-DD): fechaInicioGarantia y fechaVencimientoGarantia.
+
+          2. Si no es Lenovo, asigna los datos correspondientes a la marca identificada (Dell, HP, Apple, etc.).
+
+          Responde en formato JSON estricto con la estructura especificada.
+        `;
+
+        const response = await ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                marca: { type: Type.STRING },
+                modelo: { type: Type.STRING },
+                procesador: { type: Type.STRING },
+                ram: { type: Type.STRING },
+                capacidadAlmacenamiento: { type: Type.STRING },
+                tamanoPantalla: { type: Type.STRING },
+                sistemaOperativo: { type: Type.STRING },
+                tipoGarantia: { type: Type.STRING },
+                proveedorGarantia: { type: Type.STRING },
+                fechaInicioGarantia: { type: Type.STRING },
+                fechaVencimientoGarantia: { type: Type.STRING },
+                estadoGarantia: { type: Type.STRING },
+              },
+              required: ["marca", "modelo"]
+            }
+          }
+        });
+
+        if (response.text) {
+          const aiData = JSON.parse(response.text);
+          for (const [key, val] of Object.entries(aiData)) {
+            if (val && typeof val === 'string' && val.trim() !== '') {
+              if (!finalResult[key] || finalResult[key] === '' || ['procesador', 'ram', 'capacidadAlmacenamiento', 'tamanoPantalla', 'sistemaOperativo'].includes(key)) {
+                finalResult[key] = val;
+              }
+            }
           }
         }
-      });
-
-      if (!response.text) {
-        throw new Error("No response text received from AI");
+      } catch (aiErr) {
+        console.warn("Gemini AI lookup warning (using direct Lenovo API or fallback):", aiErr);
       }
 
-      const data = JSON.parse(response.text);
-      res.json(data);
+      // Format dates to YYYY-MM-DD
+      if (finalResult.fechaInicioGarantia) {
+        finalResult.fechaInicioGarantia = parseToYyyyMmDd(finalResult.fechaInicioGarantia);
+      }
+      if (finalResult.fechaVencimientoGarantia) {
+        finalResult.fechaVencimientoGarantia = parseToYyyyMmDd(finalResult.fechaVencimientoGarantia);
+      }
+
+      if (!finalResult.marca) finalResult.marca = 'Lenovo';
+      if (!finalResult.modelo) finalResult.modelo = `Serie ${cleanSerial}`;
+
+      res.json(finalResult);
     } catch (error: any) {
-      console.error("Error identifying hardware with AI:", error);
-      
-      // Better error propagation
-      const status = error.status || 500;
-      let userMessage = "Error al identificar el equipo con IA.";
-      
-      if (error.message?.includes("quota") || error.status === 429) {
-        userMessage = "Has superado el límite de consultas permitidas por hoy (Quota Exceeded). Por favor, intenta de nuevo más tarde o ingresa los datos manualmente.";
-      } else if (error.message?.includes("API key")) {
-        userMessage = "Error de configuración de la API Key. Por favor verifica los secretos del proyecto.";
-      }
-
-      res.status(status).json({ 
-        error: "AI_ERROR", 
-        message: userMessage,
-        details: error.message 
-      });
+      console.error("Error identifying hardware info:", error);
+      res.status(500).json({ message: error.message || "Error al procesar la solicitud." });
     }
   });
 
