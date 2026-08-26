@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ConfirmProvider } from './context/ConfirmContext';
+import { AssetLifecycleProvider } from './context/AssetLifecycleContext';
 import Layout from './components/Layout';
 import Home from './pages/Home';
 import Dashboard from './pages/Dashboard';
@@ -12,6 +13,9 @@ import Alertas from './pages/Alertas';
 import Reportes from './pages/Reportes';
 import Perfil from './pages/Perfil';
 import TrendMicroHealth from './pages/TrendMicroHealth';
+import Garantias from './pages/Garantias';
+import Polizas from './pages/Polizas';
+import Facturacion from './pages/Facturacion';
 import { ShieldAlert, LogOut, Clock, RefreshCw, Laptop, Shield, LifeBuoy, Bell, FileSpreadsheet, Users, CheckCircle, Sparkles, CheckCircle2, AlertCircle, WifiOff, X, Check, History, Globe, Activity } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth, db } from './lib/firebase';
@@ -613,19 +617,24 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <ConfirmProvider>
-          <Router>
-            <Routes>
-              <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
-              <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-              <Route path="/equipos" element={<PrivateRoute><Equipos /></PrivateRoute>} />
-              <Route path="/usuarios" element={<PrivateRoute><Usuarios /></PrivateRoute>} />
-              <Route path="/alertas" element={<PrivateRoute><Alertas /></PrivateRoute>} />
-              <Route path="/reportes" element={<PrivateRoute><Reportes /></PrivateRoute>} />
-              <Route path="/trendmicro" element={<PrivateRoute><TrendMicroHealth /></PrivateRoute>} />
-              <Route path="/perfil" element={<PrivateRoute><Perfil /></PrivateRoute>} />
-              <Route path="*" element={<Navigate to="/" />} />
-            </Routes>
-          </Router>
+          <AssetLifecycleProvider>
+            <Router>
+              <Routes>
+                <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
+                <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
+                <Route path="/equipos" element={<PrivateRoute><Equipos /></PrivateRoute>} />
+                <Route path="/facturacion" element={<PrivateRoute><Facturacion /></PrivateRoute>} />
+                <Route path="/garantias" element={<PrivateRoute><Garantias /></PrivateRoute>} />
+                <Route path="/polizas" element={<PrivateRoute><Polizas /></PrivateRoute>} />
+                <Route path="/usuarios" element={<PrivateRoute><Usuarios /></PrivateRoute>} />
+                <Route path="/alertas" element={<PrivateRoute><Alertas /></PrivateRoute>} />
+                <Route path="/reportes" element={<PrivateRoute><Reportes /></PrivateRoute>} />
+                <Route path="/trendmicro" element={<PrivateRoute><TrendMicroHealth /></PrivateRoute>} />
+                <Route path="/perfil" element={<PrivateRoute><Perfil /></PrivateRoute>} />
+                <Route path="*" element={<Navigate to="/" />} />
+              </Routes>
+            </Router>
+          </AssetLifecycleProvider>
         </ConfirmProvider>
       </AuthProvider>
     </ThemeProvider>

@@ -1,9 +1,20 @@
 import { collection, getDocs, addDoc, deleteDoc, doc, query, where, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
+import { apiFetch } from '../services/apiClient';
 import { Alerta } from '../types';
 
-export async function syncAlerts(enviarCorreo: boolean = false): Promise<{ success: boolean; count: number; message: string; alerts: Alerta[] }> {
+let lastSyncTimestamp = 0;
+let lastSyncResult: { success: boolean; count: number; message: string; alerts: Alerta[] } | null = null;
+
+export async function syncAlerts(enviarCorreo: boolean = false, force: boolean = false): Promise<{ success: boolean; count: number; message: string; alerts: Alerta[] }> {
+  const nowMs = Date.now();
+  // Throttle background syncs to max once every 2 minutes unless forcing or sending email
+  if (!force && !enviarCorreo && lastSyncResult && (nowMs - lastSyncTimestamp < 120000)) {
+    return lastSyncResult;
+  }
+
   try {
+    lastSyncTimestamp = nowMs;
     const equiposSnap = await getDocs(collection(db, 'equipos'));
     const ticketsSnap = await getDocs(collection(db, 'tickets'));
     
@@ -219,11 +230,8 @@ export async function syncAlerts(enviarCorreo: boolean = false): Promise<{ succe
         console.warn("Could not query custom warranty notification email:", err);
       }
 
-      await fetch('/api/alerts/notify', {
+      await apiFetch('/api/alerts/notify', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
         body: JSON.stringify({ 
           alerts: nuevasAlertasAInsertar,
           recipients: adminEmails 
@@ -231,12 +239,14 @@ export async function syncAlerts(enviarCorreo: boolean = false): Promise<{ succe
       });
     }
 
-    return { 
+    const finalResult = { 
       success: true, 
       count: nuevasAlertasAInsertar.length, 
       message: `Sincronización de alertas realizada con éxito. Encontradas: ${nuevasAlertasAInsertar.length}.`,
       alerts: nuevasAlertasAInsertar
     };
+    lastSyncResult = finalResult;
+    return finalResult;
   } catch (error: any) {
     console.error("Error in syncAlerts shared service:", error);
     return {

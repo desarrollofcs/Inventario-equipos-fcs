@@ -3,8 +3,10 @@ import { updateDoc, doc, serverTimestamp, setDoc, collection, addDoc, query, ord
 import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, auth, storage } from '../lib/firebase';
+import { apiFetch } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { cn, isLightColor } from '../lib/utils';
+import { sanitizeSelfProfilePayload } from '../lib/fieldSecurity';
 import { 
   User, 
   Mail, 
@@ -232,11 +234,8 @@ export default function Perfil() {
 
       // 2. Call backend api to send invitation email & generate link
       const origin = window.location.origin;
-      const response = await fetch('/api/invite', {
+      const response = await apiFetch('/api/invite', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
         body: JSON.stringify({
           email: cleanMail,
           role: inviteRole,
@@ -273,9 +272,8 @@ export default function Perfil() {
 
     try {
       const origin = window.location.origin;
-      const response = await fetch('/api/invite', {
+      const response = await apiFetch('/api/invite', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: usr.correo.toLowerCase().trim(),
           role: usr.rol || 'Consulta',
@@ -409,10 +407,29 @@ export default function Perfil() {
     setError('');
     
     try {
-      await setDoc(doc(db, 'usuarios', targetUid), {
-        ...formData,
-        actualizadoEn: serverTimestamp()
-      }, { merge: true });
+      const sanitized = sanitizeSelfProfilePayload(formData);
+
+      // 1. Attempt backend secure endpoint
+      let backendSuccess = false;
+      try {
+        const response = await apiFetch('/api/users/profile', {
+          method: 'PATCH',
+          body: JSON.stringify(sanitized)
+        });
+        if (response.ok) {
+          backendSuccess = true;
+        }
+      } catch (apiErr) {
+        console.debug("Backend profile patch fallback to direct sanitized setDoc:", apiErr);
+      }
+
+      // 2. Fallback to client-side sanitized Firestore update if offline or local
+      if (!backendSuccess) {
+        await setDoc(doc(db, 'usuarios', targetUid), {
+          ...sanitized,
+          actualizadoEn: serverTimestamp()
+        }, { merge: true });
+      }
 
       // Sync local session storage if present
       const localSessionStr = sessionStorage.getItem('localUserSession') || localStorage.getItem('localUserSession');
@@ -731,15 +748,15 @@ export default function Perfil() {
                   </h3>
                   <div>
                     <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Contraseña Actual</label>
-                    <input type="password" value={passwords.current} onChange={(e) => setPasswords({...passwords, current: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
+                    <input type="password" autoComplete="current-password" value={passwords.current} onChange={(e) => setPasswords({...passwords, current: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Nueva Contraseña</label>
-                    <input type="password" value={passwords.new} onChange={(e) => setPasswords({...passwords, new: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
+                    <input type="password" minLength={6} autoComplete="new-password" value={passwords.new} onChange={(e) => setPasswords({...passwords, new: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Confirmar Nueva Contraseña</label>
-                    <input type="password" value={passwords.confirm} onChange={(e) => setPasswords({...passwords, confirm: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
+                    <input type="password" minLength={6} autoComplete="new-password" value={passwords.confirm} onChange={(e) => setPasswords({...passwords, confirm: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800" required />
                   </div>
                   <div className="pt-2 flex justify-end">
                     <button type="submit" disabled={loading} className="bg-blue-600 text-white rounded-xl px-4 py-2 text-xs font-bold shadow hover:bg-blue-700">{loading ? 'Actualizando...' : 'Actualizar'}</button>

@@ -44,6 +44,7 @@ import { Equipo, Usuario } from '../types';
 import * as XLSX from 'xlsx';
 import { formatDate } from '../lib/utils';
 import { buildEquipoFullExportData, createAndDownloadXlsx } from '../lib/exportUtils';
+import { filterEquiposByScope, canUserExport } from '../lib/permissions';
 import { motion, AnimatePresence } from 'motion/react';
 
 // Helper to safely parse dates for range checking
@@ -59,11 +60,16 @@ const parseDateString = (val: any): Date | null => {
 };
 
 export default function Reportes() {
-  const { isAdmin, userData } = useAuth();
-  const [equipos, setEquipos] = useState<Equipo[]>([]);
+  const { isAdmin, userData, user } = useAuth();
+  const [rawEquipos, setRawEquipos] = useState<Equipo[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+
+  // Scope filtering
+  const equipos = React.useMemo(() => {
+    return filterEquiposByScope(userData, rawEquipos, user?.email);
+  }, [userData, rawEquipos, user?.email]);
 
   // Advanced Custom Filters State
   const [searchQuery, setSearchQuery] = useState('');
@@ -98,40 +104,42 @@ export default function Reportes() {
   const [supportMessage, setSupportMessage] = useState('');
   const [supportSuccess, setSupportSuccess] = useState(false);
 
-  // Fetch data
+  // Fetch data in real time
   useEffect(() => {
-    let unsubscribeSchedule = () => {};
+    setLoading(true);
 
-    const fetchData = async () => {
-      try {
-        // Fetch equipos
-        const qEquipos = query(collection(db, 'equipos'), orderBy('creadoEn', 'desc'));
-        const snapEquipos = await getDocs(qEquipos);
-        const equiposData = snapEquipos.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo));
-        setEquipos(equiposData);
+    // Subscribe to equipos
+    const qEquipos = query(collection(db, 'equipos'), orderBy('creadoEn', 'desc'));
+    const unsubscribeEquipos = onSnapshot(qEquipos, (snap) => {
+      const equiposData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo));
+      setRawEquipos(equiposData);
+      setLoading(false);
+    }, (err) => {
+      console.error("Error subscribing to equipos for reports:", err);
+      setLoading(false);
+    });
 
-        // Fetch usuarios
-        const snapUsuarios = await getDocs(collection(db, 'usuarios'));
-        const usuariosData = snapUsuarios.docs.map(doc => ({ id: doc.id, ...doc.data() } as Usuario));
-        setUsuarios(usuariosData);
+    // Subscribe to usuarios
+    const unsubscribeUsuarios = onSnapshot(collection(db, 'usuarios'), (snap) => {
+      const usuariosData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Usuario));
+      setUsuarios(usuariosData);
+    }, (err) => {
+      console.error("Error subscribing to usuarios for reports:", err);
+    });
 
-        // Subscribe to scheduled reports
-        const qSched = collection(db, 'reportes_programados');
-        unsubscribeSchedule = onSnapshot(qSched, (snap) => {
-          setScheduledReports(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-        }, (err) => {
-          console.warn("Error loading scheduled reports:", err);
-        });
+    // Subscribe to scheduled reports
+    const qSched = collection(db, 'reportes_programados');
+    const unsubscribeSchedule = onSnapshot(qSched, (snap) => {
+      setScheduledReports(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    }, (err) => {
+      console.warn("Error loading scheduled reports:", err);
+    });
 
-      } catch (err) {
-        console.error("Error fetching report data:", err);
-      } finally {
-        setLoading(false);
-      }
+    return () => {
+      unsubscribeEquipos();
+      unsubscribeUsuarios();
+      unsubscribeSchedule();
     };
-
-    fetchData();
-    return () => unsubscribeSchedule();
   }, []);
 
   // Prepopulate email when user data loads

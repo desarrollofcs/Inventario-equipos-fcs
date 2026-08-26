@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { collection, onSnapshot, query, orderBy, getDocs, doc, updateDoc, deleteDoc, where, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { apiFetch } from '../services/apiClient';
 import { syncAlerts } from '../lib/alerts';
 import { 
   Bell, 
@@ -33,6 +34,7 @@ import { Alerta, Equipo } from '../types';
 import { cn, formatDate } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { filterAlertasByScope, filterEquiposByScope } from '../lib/permissions';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
 
@@ -199,9 +201,19 @@ const SAMPLE_ALERTAS: RichAlerta[] = [
 ];
 
 export default function Alertas() {
-  const { isAdmin, isSupport, user } = useAuth();
-  const [dbAlerts, setDbAlerts] = useState<Alerta[]>([]);
-  const [equipos, setEquipos] = useState<Equipo[]>([]);
+  const { isAdmin, isSupport, user, userData } = useAuth();
+  const [rawDbAlerts, setRawDbAlerts] = useState<Alerta[]>([]);
+  const [rawEquipos, setRawEquipos] = useState<Equipo[]>([]);
+
+  // Strict scope filtering
+  const equipos = React.useMemo(() => {
+    return filterEquiposByScope(userData, rawEquipos, user?.email);
+  }, [userData, rawEquipos, user?.email]);
+
+  const dbAlerts = React.useMemo(() => {
+    return filterAlertasByScope(userData, rawDbAlerts, equipos, user?.email);
+  }, [userData, rawDbAlerts, equipos, user?.email]);
+
   const [allMergedAlerts, setAllMergedAlerts] = useState<RichAlerta[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'Todas' | 'Críticas' | 'Pendientes' | 'Informativas' | 'Resueltas'>('Todas');
@@ -336,11 +348,8 @@ export default function Alertas() {
         });
       }
 
-      const response = await fetch('/api/alerts/notify', {
+      const response = await apiFetch('/api/alerts/notify', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
         body: JSON.stringify({
           alerts: warrantyAlerts,
           recipients: [correoGarantia.trim() || user?.email || 'desarrollo@desarrollofcs.mx']
@@ -372,7 +381,7 @@ export default function Alertas() {
     const qAlerts = query(collection(db, 'alertas'), orderBy('creadaEn', 'desc'));
     const unsubscribeAlerts = onSnapshot(qAlerts, (snap) => {
       const liveAlerts = snap.docs.map(doc => ({ id: doc.id, ...doc.data(), isReal: true } as any));
-      setDbAlerts(liveAlerts);
+      setRawDbAlerts(liveAlerts);
       setLoading(false);
     }, (err) => {
       console.error("Firestore alerts subscription error:", err);
@@ -380,7 +389,7 @@ export default function Alertas() {
     });
 
     const unsubscribeEquipos = onSnapshot(collection(db, 'equipos'), (snap) => {
-      setEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
+      setRawEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
     }, (err) => {
       console.error("Firestore equipos subscription error:", err);
     });
@@ -546,11 +555,8 @@ export default function Alertas() {
       const tickets = ticketsSnap.docs.map(doc => doc.data());
 
       // 2. Call the server-side proxy endpoint
-      const response = await fetch('/api/dashboard/ai-interpret', {
+      const response = await apiFetch('/api/dashboard/ai-interpret', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
         body: JSON.stringify({ equipos, tickets })
       });
 

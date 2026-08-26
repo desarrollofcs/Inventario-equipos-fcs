@@ -1,17 +1,16 @@
+import { apiFetch } from "./apiClient";
+
 export async function getHardwareInfo(serialOrTag: string) {
   try {
-    const response = await fetch("/api/hardware-info", {
+    const response = await apiFetch("/api/hardware-info", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify({ serialOrTag }),
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.message || "Failed to fetch hardware info from server");
+      throw new Error(data.message || data.error || "Failed to fetch hardware info from server");
     }
 
     return data;

@@ -7,6 +7,7 @@ import {
   where 
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { apiFetch } from '../services/apiClient';
 import { 
   Monitor, 
   CheckCircle, 
@@ -35,6 +36,12 @@ import { cn, formatDate, getStatusColor } from '../lib/utils';
 import { buildEquipoFullExportData, createAndDownloadXlsx } from '../lib/exportUtils';
 import { syncAlerts } from '../lib/alerts';
 import { useAuth } from '../context/AuthContext';
+import { 
+  filterEquiposByScope, 
+  filterAlertasByScope, 
+  filterTicketsByScope, 
+  canUserExport 
+} from '../lib/permissions';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import Markdown from 'react-markdown';
@@ -299,15 +306,28 @@ function RechartsCustomTooltip({ active, payload }: RechartsCustomTooltipProps) 
 }
 
 export default function Dashboard() {
-  const { isSupport } = useAuth();
+  const { isSupport, isAdmin, userData, user, canExport } = useAuth();
   const navigate = useNavigate();
-  const [equipos, setEquipos] = useState<Equipo[]>([]);
+  const [rawEquipos, setRawEquipos] = useState<Equipo[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
-  const [alertas, setAlertas] = useState<Alerta[]>([]);
-  const [tickets, setTickets] = useState<any[]>([]);
+  const [rawAlertas, setRawAlertas] = useState<Alerta[]>([]);
+  const [rawTickets, setRawTickets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterEstado, setFilterEstado] = useState('Todos');
+
+  // Strict scope filtering for non-admin users
+  const equipos = React.useMemo(() => {
+    return filterEquiposByScope(userData, rawEquipos, user?.email);
+  }, [userData, rawEquipos, user?.email]);
+
+  const alertas = React.useMemo(() => {
+    return filterAlertasByScope(userData, rawAlertas, equipos, user?.email);
+  }, [userData, rawAlertas, equipos, user?.email]);
+
+  const tickets = React.useMemo(() => {
+    return filterTicketsByScope(userData, rawTickets, equipos, user?.email);
+  }, [userData, rawTickets, equipos, user?.email]);
 
   const now = new Date();
   const thirtyDaysFromNow = new Date();
@@ -472,7 +492,7 @@ export default function Dashboard() {
     const qTickets = collection(db, 'tickets');
 
     const unsubEquipos = onSnapshot(qEquipos, (snap) => {
-      setEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
+      setRawEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
       setLoading(false);
     });
 
@@ -481,11 +501,11 @@ export default function Dashboard() {
     });
 
     const unsubAlertas = onSnapshot(qAlertas, (snap) => {
-      setAlertas(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Alerta)));
+      setRawAlertas(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Alerta)));
     });
 
     const unsubTickets = onSnapshot(qTickets, (snap) => {
-      setTickets(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      setRawTickets(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
     });
 
     return () => {
@@ -533,6 +553,10 @@ export default function Dashboard() {
   });
 
   const exportToExcel = () => {
+    if (!canUserExport(userData, user?.email)) {
+      alert("No cuentas con permisos para exportar datos del inventario.");
+      return;
+    }
     const dataToExport = equipos.map(buildEquipoFullExportData);
     const date = new Date().toISOString().split('T')[0];
     createAndDownloadXlsx(dataToExport, "Inventario Dashboard", `inventario-dashboard-${date}`);
@@ -566,11 +590,8 @@ export default function Dashboard() {
         fechaTicket: t.fechaTicket || ''
       }));
 
-      const response = await fetch('/api/dashboard/ai-interpret', {
+      const response = await apiFetch('/api/dashboard/ai-interpret', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({
           equipos: simplifiedEquipos,
           tickets: simplifiedTickets

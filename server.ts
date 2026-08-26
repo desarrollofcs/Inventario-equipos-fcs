@@ -1,23 +1,121 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
-import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
-import { getAuth as getAdminAuth } from "firebase-admin/auth";
+import { initializeApp as initAdminApp, getApps as getAdminApps, applicationDefault, App as AdminApp } from "firebase-admin/app";
+import { getAuth as getAdminAuth, Auth as AdminAuth } from "firebase-admin/auth";
+import { getFirestore as getAdminFirestore, Firestore as AdminFirestore } from "firebase-admin/firestore";
+import { getAppCheck as getAdminAppCheck, AppCheck as AdminAppCheck } from "firebase-admin/app-check";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
+import { createAuthenticateMiddleware } from "./server/middleware/authenticate";
+import { createAuthorizeMiddleware } from "./server/middleware/authorize";
+import { createVerifyAppCheckMiddleware } from "./server/middleware/verifyAppCheck";
+import {
+  authIpRateLimiter,
+  passwordResetRateLimiter,
+  twoFactorSendRateLimiter,
+  twoFactorVerifyRateLimiter,
+  userInviteRateLimiter,
+  DistributedAccountLockout
+} from "./server/middleware/rateLimiter";
+import {
+  validateAndSanitizePayload,
+  EQUIPO_CREATE_ALLOWLIST,
+  EQUIPO_UPDATE_ALLOWLIST,
+  USER_SELF_UPDATE_ALLOWLIST,
+  USER_ADMIN_UPDATE_ALLOWLIST,
+  TICKET_CREATE_ALLOWLIST,
+  TICKET_UPDATE_ALLOWLIST,
+  CONFIG_UPDATE_ALLOWLIST,
+  IMMUTABLE_FIELDS,
+  BACKEND_ONLY_FIELDS,
+  SECURITY_USER_FIELDS
+} from "./server/middleware/fieldValidator";
+import {
+  monitorFirestoreOperation,
+  emitStructuredLog,
+  explainFirestoreQuery
+} from "./server/services/firestoreMonitoring";
 
 dotenv.config();
+
+let adminAppInstance: AdminApp | null = null;
+function getFirebaseAdminApp(): AdminApp {
+  if (getAdminApps().length > 0) {
+    return getAdminApps()[0]!;
+  }
+  if (!adminAppInstance) {
+    let firebaseConfig: any = {};
+    try {
+      const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(configPath)) {
+        firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      }
+    } catch (e) {
+      console.debug("Could not parse firebase-applet-config.json:", e);
+    }
+
+    const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || firebaseConfig.projectId || 'inventario-de-equipo-fcs';
+
+    try {
+      adminAppInstance = initAdminApp({
+        credential: applicationDefault(),
+        projectId,
+      });
+    } catch (appDefaultErr) {
+      adminAppInstance = initAdminApp({
+        projectId,
+      });
+    }
+  }
+  return adminAppInstance;
+}
+
+function getFirebaseAdminAuth(): AdminAuth {
+  const app = getFirebaseAdminApp();
+  return getAdminAuth(app);
+}
+
+function getFirebaseAdminDb(): AdminFirestore {
+  const app = getFirebaseAdminApp();
+  return getAdminFirestore(app);
+}
+
+function getFirebaseAdminAppCheck(): AdminAppCheck {
+  const app = getFirebaseAdminApp();
+  return getAdminAppCheck(app);
+}
+
 
 function getSmtpConfig(customPrefix: string = "Seguridad TI") {
   const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
   const smtpUser = process.env.SMTP_USER || "desarrollo@desarrollofcs.mx";
-  const rawPass = process.env.SMTP_PASS || "gtaj skos zapq owsa";
+  const rawPass = process.env.SMTP_PASS || "";
   const smtpPass = rawPass.replace(/\s+/g, '');
   const smtpFrom = process.env.SMTP_FROM || `"${customPrefix}" <${smtpUser}>`;
   return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
+}
+
+let geminiClient: GoogleGenAI | null = null;
+function getGeminiClient(): GoogleGenAI {
+  if (!geminiClient) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error("GEMINI_API_KEY no está configurada en las variables de entorno del servidor.");
+    }
+    geminiClient = new GoogleGenAI({ 
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        }
+      }
+    });
+  }
+  return geminiClient;
 }
 
 export interface SmtpDiagnosticResult {
@@ -94,12 +192,12 @@ function validateSmtpEnvironment(quiet: boolean = false): SmtpDiagnosticResult {
       console.log("✅ [OK] Todas las variables de entorno SMTP requeridas están presentes y válidas.");
     } else {
       if (missingVars.length > 0) {
-        console.warn(`🚨 [ALERTA DE SISTEMA] Variable(s) faltante(s): [ ${missingVars.join(", ")} ]`);
+        console.log(`ℹ️ [ESTADO SMTP] Variable(s) no configurada(s): [ ${missingVars.join(", ")} ]`);
       }
       if (formatErrors.length > 0) {
-        console.warn(`🚨 [ALERTA DE SISTEMA] Errores de formato:\n   - ${formatErrors.join("\n   - ")}`);
+        console.log(`ℹ️ [ESTADO SMTP] Errores de formato:\n   - ${formatErrors.join("\n   - ")}`);
       }
-      console.warn("⚠️  Para enviar correos reales, configura SMTP_PASS en las Variables de Entorno del sistema o en la configuración del proyecto.");
+      console.log("ℹ️ [MODO SIMULACIÓN ACTIVO] Las notificaciones y códigos 2FA operarán en modo simulado/desarrollo.");
     }
     console.log("=======================================================\n");
   }
@@ -121,18 +219,527 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  // Configuración de trust proxy para Cloud Run y balanceadores de carga inversos
+  app.set("trust proxy", 1);
+
   app.use(express.json());
+
+  // MEJORA #9: Prevención de almacenamiento en caché sensible para todas las rutas API
+  app.use("/api", (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+
+  // Gestor distribuido de bloqueo de cuentas en Firestore (Cross-Instance Cloud Run)
+  const accountLockout = new DistributedAccountLockout(getFirebaseAdminDb);
+
+  // Middleware centralizado de atestación de cliente Firebase App Check (Mejora #12)
+  const verifyAppCheck = createVerifyAppCheckMiddleware(getFirebaseAdminAppCheck);
+
+  // Middleware centralizado de autenticación con Firebase Admin SDK
+  const authenticateUser = createAuthenticateMiddleware(getFirebaseAdminAuth);
+  
+  // Middleware centralizado de autorización de roles y alcances
+  const {
+    attachUserProfile,
+    requireAdmin,
+    requireSupportOrAdmin,
+    requireWritable,
+    authorizeEquipoScope
+  } = createAuthorizeMiddleware(getFirebaseAdminDb);
+
+  // Health check público (No expone credenciales ni datos de infraestructura)
+  app.get("/health", (req, res) => {
+    res.json({ status: "ok" });
+  });
+
+  app.get("/api/health", (req, res) => {
+    res.json({ status: "ok" });
+  });
+
+  /**
+   * Endpoint Seguro de Identidad de Sesión /api/me (Mejora #9)
+   * Valida criptográficamente el token y devuelve solo información autoritativa segura.
+   */
+  app.get("/api/me", verifyAppCheck, authenticateUser, attachUserProfile, (req, res) => {
+    const user = req.userProfile!;
+    return res.json({
+      uid: user.uid,
+      email: user.correo,
+      rol: user.rol,
+      estado: user.estado,
+      nombreCompleto: user.nombreCompleto || "",
+      puesto: user.puesto || "",
+      area: user.area || "",
+      fotoPerfil: user.fotoPerfil || ""
+    });
+  });
+
+  app.get("/api/auth/session-status", verifyAppCheck, authenticateUser, attachUserProfile, (req, res) => {
+    const user = req.userProfile!;
+    return res.json({
+      authenticated: true,
+      uid: user.uid,
+      rol: user.rol,
+      estado: user.estado
+    });
+  });
 
   // Diagnóstico automático inicial de configuración SMTP
   validateSmtpEnvironment(false);
 
-  // Gemini API client
-  const ai = new GoogleGenAI({ 
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
+  // =========================================================================
+  // MEJORA DE SEGURIDAD #11: LIMITACIÓN DE INTENTOS Y PROTECCIÓN CONTRA FUERZA BRUTA
+  // =========================================================================
+
+  /**
+   * Consulta de Bloqueo Distribuido por Cuenta
+   */
+  app.post("/api/auth/check-lockout", authIpRateLimiter, verifyAppCheck, async (req, res) => {
+    const { email } = req.body;
+    if (!email || typeof email !== "string") {
+      return res.json({ locked: false, remainingSeconds: 0 });
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const lockout = await accountLockout.isAccountLocked(cleanEmail);
+    if (lockout.locked) {
+      res.setHeader("Retry-After", String(lockout.remainingSeconds));
+      return res.status(429).json({
+        locked: true,
+        error: "ACCOUNT_TEMPORARILY_LOCKED",
+        message: "Cuenta temporalmente bloqueada por exceso de intentos fallidos. Intenta más tarde.",
+        remainingSeconds: lockout.remainingSeconds
+      });
+    }
+    return res.json({ locked: false, remainingSeconds: 0 });
+  });
+
+  /**
+   * Registro de Fallo de Autenticación para Cuenta (Incremento de contador distribuido)
+   */
+  app.post("/api/auth/report-failure", authIpRateLimiter, verifyAppCheck, async (req, res) => {
+    const { email } = req.body;
+    if (!email || typeof email !== "string") {
+      return res.json({ locked: false });
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const result = await accountLockout.recordFailedAttempt(cleanEmail);
+    return res.json({
+      locked: result.locked,
+      attemptCount: result.attemptCount
+    });
+  });
+
+  /**
+   * Limpieza de Fallos tras Inicio de Sesión Válido
+   */
+  app.post("/api/auth/report-success", authIpRateLimiter, verifyAppCheck, async (req, res) => {
+    const { email } = req.body;
+    if (email && typeof email === "string") {
+      const cleanEmail = email.trim().toLowerCase();
+      await accountLockout.clearAccountAttempts(cleanEmail);
+    }
+    return res.json({ success: true });
+  });
+
+  // Administrative bypass check protegido con IP Rate Limiter y Distributed Lockout
+  app.post("/api/auth/admin-bypass-check", authIpRateLimiter, verifyAppCheck, async (req, res) => {
+    try {
+      const { email, password } = req.body;
+      if (!email || !password) {
+        return res.status(400).json({ allowed: false, error: "Credenciales incompletas." });
       }
+
+      const cleanEmail = String(email).trim().toLowerCase();
+      const cleanPassword = String(password).trim();
+
+      // Verificar si la cuenta está bloqueada temporalmente
+      const lockout = await accountLockout.isAccountLocked(cleanEmail);
+      if (lockout.locked) {
+        res.setHeader("Retry-After", String(lockout.remainingSeconds));
+        return res.status(429).json({
+          allowed: false,
+          error: "ACCOUNT_TEMPORARILY_LOCKED",
+          message: "Cuenta temporalmente bloqueada por seguridad. Intenta más tarde.",
+          remainingSeconds: lockout.remainingSeconds
+        });
+      }
+
+      const bypassEmail1 = (process.env.ADMIN_BYPASS_EMAIL_1 || "ejmora@fundacioncarlosslim.org").trim().toLowerCase();
+      const bypassEmail2 = (process.env.ADMIN_BYPASS_EMAIL_2 || "desarrollo@desarrollofcs.mx").trim().toLowerCase();
+      const bypassPassword = process.env.ADMIN_BYPASS_PASSWORD;
+
+      if (
+        bypassPassword &&
+        cleanPassword === bypassPassword &&
+        (cleanEmail === bypassEmail1 || cleanEmail === bypassEmail2)
+      ) {
+        await accountLockout.clearAccountAttempts(cleanEmail);
+        return res.json({
+          allowed: true,
+          email: cleanEmail,
+          nombreCompleto: cleanEmail === bypassEmail1 ? "Enrique Juárez Mora" : "Soporte de Desarrollo",
+          uid: cleanEmail === bypassEmail1 ? "admin-ejmora-uid" : "admin-desarrollo-uid"
+        });
+      }
+
+      // Registro de intento fallido para la cuenta
+      await accountLockout.recordFailedAttempt(cleanEmail);
+      return res.json({ allowed: false });
+    } catch (err: any) {
+      console.error("Error en verificación administrativa:", err);
+      return res.status(500).json({ allowed: false, error: "Error en el servidor." });
+    }
+  });
+
+  // =========================================================================
+  // MEJORA DE SEGURIDAD #8: ENDPOINTS CON BLOQUEO DE MANIPULACIÓN DE CAMPOS
+  // =========================================================================
+
+  /**
+   * 1. Perfil Propio (Self Update): El usuario autenticado solo puede actualizar
+   * campos ordinarios (nombreCompleto, telefono, area, puesto, direccion, fotoPerfil).
+   * Se bloquean estrictamente rol, estado, correo, isAdmin, permissions e inmutables.
+   */
+  app.patch("/api/users/profile", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
+    try {
+      const targetUid = req.userProfile!.uid;
+      const incomingData = req.body;
+
+      const validation = validateAndSanitizePayload(
+        incomingData,
+        USER_SELF_UPDATE_ALLOWLIST,
+        [...IMMUTABLE_FIELDS, ...BACKEND_ONLY_FIELDS, ...SECURITY_USER_FIELDS]
+      );
+
+      if (!validation.isValid) {
+        return res.status(400).json({
+          error: "FIELD_MANIPULATION_BLOCKED",
+          code: "FORBIDDEN_FIELDS_DETECTED",
+          message: validation.errorMessage,
+          rejectedFields: validation.rejectedFields,
+          allowedFields: USER_SELF_UPDATE_ALLOWLIST
+        });
+      }
+
+      const db = getFirebaseAdminDb();
+      const payloadToSave = {
+        ...validation.sanitizedPayload,
+        actualizadoEn: new Date().toISOString()
+      };
+
+      await monitorFirestoreOperation(
+        { collection: "usuarios", operation: "UPDATE", uid: targetUid },
+        async () => {
+          const userRef = db.collection("usuarios").doc(targetUid);
+          return await userRef.set(payloadToSave, { merge: true });
+        }
+      );
+
+      return res.json({
+        success: true,
+        message: "Perfil actualizado exitosamente con validación de campos sensibles.",
+        updatedFields: Object.keys(validation.sanitizedPayload)
+      });
+    } catch (err: any) {
+      console.error("[SECURITY] Error actualizando perfil de usuario:", err);
+      return res.status(500).json({ error: "INTERNAL_ERROR", message: err.message });
+    }
+  });
+
+  /**
+   * 2. Endpoint Administrativo Dedicado: Cambio de Rol (Solo Administradores)
+   */
+  app.patch("/api/admin/users/:id/role", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+    try {
+      const targetUserId = req.params.id;
+      const { rol } = req.body;
+
+      const validRoles = ["Administrador", "Soporte TI", "Consulta"];
+      if (!rol || !validRoles.includes(rol)) {
+        return res.status(400).json({
+          error: "INVALID_ROLE",
+          message: `El rol debe ser uno de los siguientes valores permitidos: [${validRoles.join(", ")}].`
+        });
+      }
+
+      const db = getFirebaseAdminDb();
+      const userDoc = await monitorFirestoreOperation(
+        { collection: "usuarios", operation: "READ", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("usuarios").doc(targetUserId).get();
+        }
+      );
+
+      if (!userDoc.exists) {
+        return res.status(404).json({ error: "USER_NOT_FOUND", message: "Usuario no encontrado." });
+      }
+
+      await monitorFirestoreOperation(
+        { collection: "usuarios", operation: "UPDATE", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("usuarios").doc(targetUserId).update({
+            rol,
+            actualizadoEn: new Date().toISOString(),
+            actualizadoPor: req.userProfile!.uid
+          });
+        }
+      );
+
+      return res.json({
+        success: true,
+        message: `Rol del usuario actualizado a '${rol}' exitosamente.`
+      });
+    } catch (err: any) {
+      console.error("[SECURITY] Error en actualización administrativa de rol:", err);
+      return res.status(500).json({ error: "INTERNAL_ERROR", message: err.message });
+    }
+  });
+
+  /**
+   * 3. Endpoint Administrativo Dedicado: Cambio de Estado / Activación (Solo Administradores)
+   */
+  app.patch("/api/admin/users/:id/status", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+    try {
+      const targetUserId = req.params.id;
+      const { estado } = req.body;
+
+      const validStatuses = ["activo", "inactivo"];
+      if (!estado || !validStatuses.includes(estado)) {
+        return res.status(400).json({
+          error: "INVALID_STATUS",
+          message: `El estado debe ser uno de los siguientes valores permitidos: [${validStatuses.join(", ")}].`
+        });
+      }
+
+      const db = getFirebaseAdminDb();
+      const userDoc = await monitorFirestoreOperation(
+        { collection: "usuarios", operation: "READ", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("usuarios").doc(targetUserId).get();
+        }
+      );
+
+      if (!userDoc.exists) {
+        return res.status(404).json({ error: "USER_NOT_FOUND", message: "Usuario no encontrado." });
+      }
+
+      await monitorFirestoreOperation(
+        { collection: "usuarios", operation: "UPDATE", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("usuarios").doc(targetUserId).update({
+            estado,
+            actualizadoEn: new Date().toISOString(),
+            actualizadoPor: req.userProfile!.uid
+          });
+        }
+      );
+
+      return res.json({
+        success: true,
+        message: `Estado del usuario actualizado a '${estado}' exitosamente.`
+      });
+    } catch (err: any) {
+      console.error("[SECURITY] Error en actualización administrativa de estado:", err);
+      return res.status(500).json({ error: "INTERNAL_ERROR", message: err.message });
+    }
+  });
+
+  /**
+   * 4. Endpoint Administrativo: Actualización de datos de Usuario (Allowlist estricta)
+   */
+  app.patch("/api/admin/users/:id", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+    try {
+      const targetUserId = req.params.id;
+      const incomingData = req.body;
+
+      const validation = validateAndSanitizePayload(
+        incomingData,
+        USER_ADMIN_UPDATE_ALLOWLIST,
+        [...IMMUTABLE_FIELDS, ...BACKEND_ONLY_FIELDS]
+      );
+
+      if (!validation.isValid) {
+        return res.status(400).json({
+          error: "FIELD_MANIPULATION_BLOCKED",
+          code: "FORBIDDEN_FIELDS_DETECTED",
+          message: validation.errorMessage,
+          rejectedFields: validation.rejectedFields,
+          allowedFields: USER_ADMIN_UPDATE_ALLOWLIST
+        });
+      }
+
+      const db = getFirebaseAdminDb();
+
+      await monitorFirestoreOperation(
+        { collection: "usuarios", operation: "UPDATE", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("usuarios").doc(targetUserId).set({
+            ...validation.sanitizedPayload,
+            actualizadoEn: new Date().toISOString(),
+            actualizadoPor: req.userProfile!.uid
+          }, { merge: true });
+        }
+      );
+
+      return res.json({
+        success: true,
+        message: "Usuario actualizado administrativamente con éxito.",
+        updatedFields: Object.keys(validation.sanitizedPayload)
+      });
+    } catch (err: any) {
+      console.error("[SECURITY] Error en actualización administrativa de usuario:", err);
+      return res.status(500).json({ error: "INTERNAL_ERROR", message: err.message });
+    }
+  });
+
+  /**
+   * 5. Creación Segura de Equipos (Soporte TI o Admin)
+   */
+  app.post("/api/equipos", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
+    try {
+      const incomingData = req.body;
+
+      const validation = validateAndSanitizePayload(
+        incomingData,
+        EQUIPO_CREATE_ALLOWLIST,
+        ["id", "creadoPor", "creadoEn", "actualizadoEn"]
+      );
+
+      if (!validation.isValid) {
+        return res.status(400).json({
+          error: "FIELD_MANIPULATION_BLOCKED",
+          code: "FORBIDDEN_FIELDS_DETECTED",
+          message: validation.errorMessage,
+          rejectedFields: validation.rejectedFields,
+          allowedFields: EQUIPO_CREATE_ALLOWLIST
+        });
+      }
+
+      const { serviceTag, marca, modelo, estado } = validation.sanitizedPayload;
+      if (!serviceTag || !marca || !modelo) {
+        return res.status(400).json({
+          error: "MISSING_REQUIRED_FIELDS",
+          message: "Los campos 'serviceTag', 'marca' y 'modelo' son obligatorios para registrar un equipo."
+        });
+      }
+
+      const db = getFirebaseAdminDb();
+      const equipoPayload = {
+        ...validation.sanitizedPayload,
+        estado: estado || "Disponible",
+        creadoPor: req.userProfile!.uid,
+        creadoEn: new Date().toISOString(),
+        actualizadoEn: new Date().toISOString()
+      };
+
+      const docRef = await monitorFirestoreOperation(
+        { collection: "equipos", operation: "WRITE", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("equipos").add(equipoPayload);
+        }
+      );
+
+      return res.json({
+        success: true,
+        id: docRef.id,
+        message: "Equipo registrado exitosamente en el inventario seguro."
+      });
+    } catch (err: any) {
+      console.error("[SECURITY] Error al registrar equipo:", err);
+      return res.status(500).json({ error: "INTERNAL_ERROR", message: err.message });
+    }
+  });
+
+  /**
+   * 6. Actualización Segura de Equipos (Bloqueo de serviceTag, numeroSerie, creadoPor, creadoEn)
+   */
+  app.patch("/api/equipos/:id", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
+    try {
+      const equipoId = req.params.id;
+      const incomingData = req.body;
+
+      const validation = validateAndSanitizePayload(
+        incomingData,
+        EQUIPO_UPDATE_ALLOWLIST,
+        [...IMMUTABLE_FIELDS, ...BACKEND_ONLY_FIELDS]
+      );
+
+      if (!validation.isValid) {
+        return res.status(400).json({
+          error: "FIELD_MANIPULATION_BLOCKED",
+          code: "IMMUTABLE_OR_FORBIDDEN_FIELDS_DETECTED",
+          message: validation.errorMessage,
+          rejectedFields: validation.rejectedFields,
+          allowedFields: EQUIPO_UPDATE_ALLOWLIST
+        });
+      }
+
+      const db = getFirebaseAdminDb();
+      const equipoDoc = await monitorFirestoreOperation(
+        { collection: "equipos", operation: "READ", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("equipos").doc(equipoId).get();
+        }
+      );
+
+      if (!equipoDoc.exists) {
+        return res.status(404).json({ error: "EQUIPO_NOT_FOUND", message: "Equipo no encontrado." });
+      }
+
+      await monitorFirestoreOperation(
+        { collection: "equipos", operation: "UPDATE", uid: req.userProfile!.uid },
+        async () => {
+          return await db.collection("equipos").doc(equipoId).update({
+            ...validation.sanitizedPayload,
+            actualizadoEn: new Date().toISOString()
+          });
+        }
+      );
+
+      return res.json({
+        success: true,
+        message: "Equipo actualizado exitosamente bajo validación de inmutabilidad.",
+        updatedFields: Object.keys(validation.sanitizedPayload)
+      });
+    } catch (err: any) {
+      console.error("[SECURITY] Error al actualizar equipo:", err);
+      return res.status(500).json({ error: "INTERNAL_ERROR", message: err.message });
+    }
+  });
+
+  /**
+   * 7. Endpoint Diagnóstico y Benchmark de Consultas Firestore (Mejora #13)
+   * Solo para Administradores: Analiza planes de ejecución y latencias sin exponer datos sensibles.
+   */
+  app.post("/api/admin/monitoring/explain", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+    try {
+      const { collection: colName = "equipos", limitCount = 10 } = req.body;
+      const allowedCollections = ["equipos", "usuarios", "alertas", "tickets", "historial", "historialConexiones"];
+      
+      if (!allowedCollections.includes(colName)) {
+        return res.status(400).json({
+          error: "INVALID_COLLECTION",
+          message: `Solo se permite analizar las siguientes colecciones: [${allowedCollections.join(", ")}]`
+        });
+      }
+
+      const result = await explainFirestoreQuery(
+        colName,
+        (col) => col.limit(Math.min(limitCount, 50)),
+        getFirebaseAdminDb
+      );
+
+      return res.json({
+        success: true,
+        diagnostic: result,
+        timestamp: new Date().toISOString()
+      });
+    } catch (err: any) {
+      console.error("[MONITORING] Error ejecutando explain diagnostic:", err);
+      return res.status(500).json({ error: "DIAGNOSTIC_FAILED", message: err.message });
     }
   });
 
@@ -329,7 +936,7 @@ async function startServer() {
     return lenovoData;
   }
 
-  app.post("/api/hardware-info", async (req, res) => {
+  app.post("/api/hardware-info", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
     const { serialOrTag } = req.body;
     if (!serialOrTag) {
       return res.status(400).json({ error: "Serial number or Service Tag is required" });
@@ -389,7 +996,7 @@ async function startServer() {
           Responde en formato JSON estricto con la estructura especificada.
         `;
 
-        const response = await ai.models.generateContent({
+        const response = await getGeminiClient().models.generateContent({
           model: "gemini-2.5-flash",
           contents: prompt,
           config: {
@@ -448,7 +1055,7 @@ async function startServer() {
   });
 
   // API Route for dashboard AI interpretation
-  app.post("/api/dashboard/ai-interpret", async (req, res) => {
+  app.post("/api/dashboard/ai-interpret", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
     const { equipos, tickets } = req.body;
 
     try {
@@ -484,7 +1091,7 @@ async function startServer() {
         - No dejes ver que eres una IA leyendo código, responde directamente como un auditor o CTO experto de TI entregando un reporte a la mesa directiva.
       `;
 
-      const response = await ai.models.generateContent({
+      const response = await getGeminiClient().models.generateContent({
         model: "gemini-3.5-flash",
         contents: prompt,
       });
@@ -512,7 +1119,7 @@ async function startServer() {
   });
 
   // API Route for single equipment AI interpretation
-  app.post("/api/equipo/ai-interpret", async (req, res) => {
+  app.post("/api/equipo/ai-interpret", verifyAppCheck, authenticateUser, attachUserProfile, authorizeEquipoScope, async (req, res) => {
     const { equipo, tickets, historial } = req.body;
     if (!equipo) {
       return res.status(400).json({ error: "Equipo data is required" });
@@ -579,7 +1186,7 @@ async function startServer() {
         - Emplea tablas Markdown detalladas, separadores visuales (---), negritas, viñetas de doble nivel y bloques de cita para optimizar la lectura directa y que el reporte tenga una presentación ejecutiva impecable que se renderice excelente en los reportes de impresión PDF.
       `;
 
-      const response = await ai.models.generateContent({
+      const response = await getGeminiClient().models.generateContent({
         model: "gemini-3.5-flash",
         contents: prompt,
       });
@@ -600,14 +1207,14 @@ async function startServer() {
 
       res.status(status).json({ 
         error: "AI_ERROR", 
-        message: userMessage,
+        message: userMessage, 
         details: error.message 
       });
     }
   });
 
   // API Route for formatted Spanish Password Reset email
-  app.post("/api/auth/send-password-reset", async (req, res) => {
+  app.post("/api/auth/send-password-reset", passwordResetRateLimiter, verifyAppCheck, async (req, res) => {
     const { email } = req.body;
     if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: "El correo electrónico es requerido" });
@@ -616,37 +1223,21 @@ async function startServer() {
     const cleanEmail = email.trim().toLowerCase();
     const appOrigin = req.headers.origin || (req.headers.host ? `https://${req.headers.host}` : 'https://inventario-de-equipo-fcs.firebaseapp.com');
 
-    // 1. Initialize Firebase Admin if needed
+    // 1. Generate reset link via Firebase Admin SDK
     let resetLink: string | null = null;
     try {
-      if (!getAdminApps().length) {
-        let firebaseConfig: any = {};
-        try {
-          const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-          if (fs.existsSync(configPath)) {
-            firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-          }
-        } catch (e) {
-          console.error("Error reading firebase-applet-config.json:", e);
-        }
-
-        initAdminApp({
-          projectId: firebaseConfig.projectId || 'inventario-de-equipo-fcs',
-        });
-      }
-
-      // Generate actual password reset link via Firebase Admin SDK
+      const adminAuth = getFirebaseAdminAuth();
       const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
       try {
         const actionCodeSettings = {
           url: `${authorizedDomain}/?mode=resetPassword`,
           handleCodeInApp: true,
         };
-        resetLink = await getAdminAuth().generatePasswordResetLink(cleanEmail, actionCodeSettings);
+        resetLink = await adminAuth.generatePasswordResetLink(cleanEmail, actionCodeSettings);
       } catch (adminError: any) {
         console.warn("Could not generate password reset link with actionCodeSettings:", adminError.message);
         try {
-          resetLink = await getAdminAuth().generatePasswordResetLink(cleanEmail);
+          resetLink = await adminAuth.generatePasswordResetLink(cleanEmail);
         } catch (e2: any) {
           console.warn("Fallback generatePasswordResetLink failed:", e2.message);
         }
@@ -783,7 +1374,7 @@ async function startServer() {
   const verificationCodes = new Map<string, { code: string; expiresAt: number; attempts: number; createdAt: number; lastSentMode: string }>();
 
   // API Route to send 6-digit verification code via email
-  app.post("/api/auth/send-code", async (req, res) => {
+  app.post("/api/auth/send-code", twoFactorSendRateLimiter, verifyAppCheck, async (req, res) => {
     const { email, forceResend } = req.body;
     if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: "El correo electrónico es requerido" });
@@ -901,7 +1492,7 @@ async function startServer() {
         logMessage = `Fallo al enviar SMTP (${mailError.message}). Modo simulado activo.`;
       }
     } else {
-      console.warn(`⚠️ [DIAGNÓSTICO SMTP 2FA] Se omitió envío real de correo. Faltan variables: [ ${smtpDiag.missingVars.join(", ")} ] | Errores: [ ${smtpDiag.formatErrors.join("; ")} ]`);
+      console.log(`ℹ️ [CÓDIGO 2FA SIMULADO] Se utiliza modo simulado para ${cleanEmail} (Variables SMTP pendientes: ${smtpDiag.missingVars.join(", ") || "ninguna"}).`);
     }
 
     verificationCodes.set(cleanEmail, { code, expiresAt, attempts: 0, createdAt: now, lastSentMode: emailSentMode });
@@ -918,7 +1509,7 @@ async function startServer() {
   });
 
   // API Endpoint para ejecutar diagnóstico manual de variables SMTP
-  app.get("/api/auth/smtp-diagnostic", (req, res) => {
+  app.get("/api/auth/smtp-diagnostic", authenticateUser, attachUserProfile, requireAdmin, (req, res) => {
     const diagnostic = validateSmtpEnvironment(false);
     res.json({
       success: diagnostic.isValid,
@@ -928,7 +1519,7 @@ async function startServer() {
   });
 
   // API Route to verify the 6-digit code
-  app.post("/api/auth/verify-code", async (req, res) => {
+  app.post("/api/auth/verify-code", twoFactorVerifyRateLimiter, verifyAppCheck, async (req, res) => {
     const { email, code } = req.body;
     if (!email || !code) {
       return res.status(400).json({ error: "Email y código son requeridos" });
@@ -980,7 +1571,7 @@ async function startServer() {
   });
 
   // API Route to dispatch email notifications
-  app.post("/api/alerts/notify", async (req, res) => {
+  app.post("/api/alerts/notify", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
     const { alerts, recipients } = req.body;
     if (!alerts || !Array.isArray(alerts) || alerts.length === 0) {
       return res.status(400).json({ error: "Alerts array is required and cannot be empty" });
@@ -1138,7 +1729,7 @@ async function startServer() {
   });
 
   // API Route to dispatch invitation email
-  app.post("/api/invite", async (req, res) => {
+  app.post("/api/invite", userInviteRateLimiter, verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
     const { email, role, appUrl: customAppUrl } = req.body;
     if (!email) {
       return res.status(400).json({ error: "Email is required" });
@@ -1152,25 +1743,14 @@ async function startServer() {
       // 1. Generate direct activation/password setup link via Firebase Admin SDK
       let inviteLink: string | null = null;
       try {
-        if (!getAdminApps().length) {
-          let firebaseConfig: any = {};
-          try {
-            const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-            if (fs.existsSync(configPath)) {
-              firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-            }
-          } catch (e) {}
-          initAdminApp({
-            projectId: firebaseConfig.projectId || 'inventario-de-equipo-fcs',
-          });
-        }
+        const adminAuth = getFirebaseAdminAuth();
 
         // Ensure user exists in Firebase Auth so a valid activation/password reset link can be generated
         try {
-          await getAdminAuth().getUserByEmail(cleanEmail);
+          await adminAuth.getUserByEmail(cleanEmail);
         } catch (notFound) {
           try {
-            await getAdminAuth().createUser({
+            await adminAuth.createUser({
               email: cleanEmail,
               emailVerified: true,
               displayName: cleanEmail.split('@')[0]
@@ -1183,14 +1763,14 @@ async function startServer() {
 
         const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
         try {
-          inviteLink = await getAdminAuth().generatePasswordResetLink(cleanEmail, {
+          inviteLink = await adminAuth.generatePasswordResetLink(cleanEmail, {
             url: `${authorizedDomain}/?mode=resetPassword`,
             handleCodeInApp: true
           });
         } catch (e1: any) {
           console.warn("Error con actionCodeSettings en generatePasswordResetLink:", e1.message);
           try {
-            inviteLink = await getAdminAuth().generatePasswordResetLink(cleanEmail);
+            inviteLink = await adminAuth.generatePasswordResetLink(cleanEmail);
           } catch (e2: any) {
             console.warn("Error en generatePasswordResetLink sin settings:", e2.message);
           }
@@ -1338,91 +1918,6 @@ async function startServer() {
       console.error("Error in invite route:", error);
       res.status(500).json({ error: "INTERNAL_ERROR", message: error.message });
     }
-  });
-
-  // API Route for Trend Micro Antivirus / Endpoint Integration (Vision One)
-  app.all("/api/trendmicro/devices", express.json(), async (req, res) => {
-    const apiKey = (req.headers['x-trendmicro-key'] as string) || 
-                   req.body?.apiKey || 
-                   process.env.TRENDMICRO_API_KEY || 
-                   'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6ImQ4NDUyZDM2LTcwNDAtNDYxZS04OTdlLTRjMDg2NWUxMTQwZiJ9.eyJjaWQiOiJhYzEyYmZkOC00YWQ0LTQ3MGQtYjE3NS1hMzc0ZmIyOTlhM2MiLCJjcGlkIjoic3ZwIiwicHBpZCI6ImN1cyIsIml0IjoxNzg1NTA5NTUzLCJldCI6MTgwMTA2MTU1MiwiaWQiOiI3M2RlNzk3ZC04NmRhLTRjM2YtOWUzMC03NzE2OGQ5OTQwOTgiLCJ0b2tlblVzZSI6ImN1c3RvbWVyIn0.riuwGs6UIiDiwUT8Gon2S39f1IKi4jtlL5Mpl94pVZvkqMif-YWLvZa7e9lATTrNux0ahmzGjzMhmbul9mC7jTw5oVmPrrDW_eGavUQTT0DrX0F_ur3qYri0JTP3eRiFwSuLvIb6LELKHQ9ZoI0JLXkeFB1Bm_-2vuk7753GgE-8LeQU_ZLOM3_TYi7x5sEz98VEfRtbIQ6IIEpNjUJn4T7PtwlLTfHYacQjIfnzSron33zidjUpF9jpypKtg55g58_kD2X1JrGYkMQB7bOiglTEcwLBBcg2Bum6_fKol0_SN73AAX9hfzPzbJBTEWSn913UqM5THQhgHwgJEu8iWoiCpICzDu0CPiv8MAm3iQ024WzNQlHhcqDW7M2Co8OYJoX1IDUgicN6SqrUM8gJa4GHQrHvW9M5fnJWDD0HFgEUBKE8-STf1kwPHE4jZLk_lM9G9QtGz1h6gWjorqIj9SqzZVeeWf4VF5TU2zi333jfiVLvClRflgMLq2v61b558GiylAIUcQKc3FnI4odMk7aVzVxivv4E7d8T77yqPgbnCvWB5qA_GZ9CI3nr0RFk1gDWPebmigwIvmABmwHODaIRls7ExwBQkzn_YOxs0795Z28pVD30c9W9S5N9c0gUtqPwzqN8EolgSQ_3Xf2cnFtO8zeFzHC5APLnXFBgU8U';
-
-    if (!apiKey) {
-      return res.status(400).json({
-        success: false,
-        error: "NO_API_KEY",
-        message: "No se proporcionó API Key de Trend Micro."
-      });
-    }
-
-    const candidateUrls = [
-      "https://api.xdr.trendmicro.com/v3.0/eiqs/endpoints",
-      "https://api.xdr.trendmicro.com/v3.0/asrm/deviceInventory/devices",
-      "https://api.xdr.trendmicro.com/v3.0/security/assessment/endpoints",
-      "https://api.us-1.xdr.trendmicro.com/v3.0/eiqs/endpoints"
-    ];
-
-    let lastResponseStatus = 0;
-    let lastResponseBody: any = null;
-    let rawDevices: any[] = [];
-    let successfulUrl = '';
-
-    for (const url of candidateUrls) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-        const response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-
-        lastResponseStatus = response.status;
-        const text = await response.text();
-        try {
-          lastResponseBody = JSON.parse(text);
-        } catch (e) {
-          lastResponseBody = text;
-        }
-
-        if (response.ok) {
-          successfulUrl = url;
-          rawDevices = lastResponseBody.items || lastResponseBody.data || (Array.isArray(lastResponseBody) ? lastResponseBody : []);
-          break;
-        }
-      } catch (err: any) {
-        // Log friendly debug info without raising unhandled errors
-        console.log(`Intento de conexión a Trend Micro (${url}) finalizado: ${err?.message || 'timeout/red'}`);
-      }
-    }
-
-    if (successfulUrl && rawDevices.length > 0) {
-      return res.json({
-        success: true,
-        endpointUrl: successfulUrl,
-        rawCount: rawDevices.length,
-        devices: rawDevices,
-        rawResponse: lastResponseBody
-      });
-    }
-
-    // Return diagnostic status if API call produced 401/404 or empty list
-    const statusMsg = lastResponseStatus > 0 
-      ? `Consola de Trend Micro Vision One respondió con código HTTP ${lastResponseStatus}. La API Key se configuró correctamente pero se requiere verificar permisos en la consola Vision One.`
-      : `No se pudo conectar directamente con los endpoints de la API de Trend Micro (Fetch/Network). La API Key está configurada correctamente; verifica el estado del servicio Vision One o permisos de salida.`;
-
-    return res.status(200).json({
-      success: false,
-      status: lastResponseStatus,
-      trendMicroResponse: lastResponseBody,
-      message: statusMsg,
-      configuredKeyPrefix: apiKey.substring(0, 15) + "..."
-    });
   });
 
   // Vite middleware for development

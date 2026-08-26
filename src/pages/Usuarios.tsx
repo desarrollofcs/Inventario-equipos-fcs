@@ -11,6 +11,7 @@ import {
   orderBy
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { apiFetch } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { 
@@ -51,6 +52,7 @@ import {
 } from 'lucide-react';
 import { Usuario, UserRole, Equipo, HistorialConexion } from '../types';
 import { registrarConexionUsuario } from '../services/connectionLogService';
+import { sanitizeAdminUserPayload } from '../lib/fieldSecurity';
 import { cn } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -195,9 +197,8 @@ export default function Usuarios() {
 
     try {
       const origin = window.location.origin;
-      const res = await fetch('/api/invite', {
+      const res = await apiFetch('/api/invite', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: usuario.correo.toLowerCase().trim(),
           role: usuario.rol || 'Consulta',
@@ -259,13 +260,14 @@ export default function Usuarios() {
       setEquipos(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo)));
     });
 
+    let fallbackHistorialUnsub: (() => void) | null = null;
     const qHistorial = query(collection(db, 'historialConexiones'), orderBy('fecha', 'desc'));
     const unsubscribeHistorial = onSnapshot(qHistorial, (snap) => {
       setHistorialConexiones(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as HistorialConexion)));
       setLoadingHistorial(false);
     }, (err) => {
       console.warn("Error snapshot historialConexiones con orderBy:", err);
-      onSnapshot(collection(db, 'historialConexiones'), (snap) => {
+      fallbackHistorialUnsub = onSnapshot(collection(db, 'historialConexiones'), (snap) => {
         const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as HistorialConexion));
         list.sort((a, b) => {
           const dA = parseDateValue(a.fecha)?.getTime() || 0;
@@ -281,6 +283,9 @@ export default function Usuarios() {
       unsubscribe();
       unsubscribeEquipos();
       unsubscribeHistorial();
+      if (fallbackHistorialUnsub) {
+        fallbackHistorialUnsub();
+      }
     };
   }, []);
 
@@ -371,14 +376,16 @@ export default function Usuarios() {
     }
 
     try {
+      const sanitized = sanitizeAdminUserPayload(formData);
       if (editingUsuario) {
         await updateDoc(doc(db, 'usuarios', editingUsuario.id), {
-          ...formData,
+          ...sanitized,
           actualizadoEn: serverTimestamp()
         });
       } else {
         await addDoc(collection(db, 'usuarios'), {
-          ...formData,
+          ...sanitized,
+          correo: formData.correo?.toLowerCase().trim() || '',
           fechaCreacion: serverTimestamp(),
           ultimoAcceso: serverTimestamp()
         });
@@ -387,11 +394,8 @@ export default function Usuarios() {
         if (formData.correo) {
           try {
             const origin = window.location.origin;
-            const res = await fetch('/api/invite', {
+            const res = await apiFetch('/api/invite', {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json'
-              },
               body: JSON.stringify({
                 email: formData.correo.toLowerCase().trim(),
                 role: formData.rol || 'Consulta',

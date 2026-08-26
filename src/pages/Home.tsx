@@ -280,89 +280,124 @@ export default function Home() {
     const cleanEmail = email.trim().toLowerCase();
     const cleanPassword = password.trim();
 
-    const bypassEmail1 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_1 || 'ejmora@fundacioncarlosslim.org';
-    const bypassEmail2 = import.meta.env.VITE_ADMIN_BYPASS_EMAIL_2 || 'desarrollo@desarrollofcs.mx';
-    const bypassPassword = import.meta.env.VITE_ADMIN_BYPASS_PASSWORD;
+    // 1. Verificación previa de bloqueo temporal distribuido por cuenta
+    try {
+      const lockoutRes = await fetch('/api/auth/check-lockout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      if (lockoutRes.status === 429) {
+        const lockoutData = await lockoutRes.json();
+        const mins = Math.max(1, Math.ceil((lockoutData.remainingSeconds || 60) / 60));
+        setError(`CUENTA TEMPORALMENTE BLOQUEADA POR DEMASIADOS INTENTOS FALLIDOS. POR SEGURIDAD, ESPERA ${mins} MINUTO(S) ANTES DE REINTENTAR.`);
+        setLoading(false);
+        return;
+      }
+    } catch (lockoutErr) {
+      console.debug("Verificación de bloqueo distribuido omitida por red:", lockoutErr);
+    }
 
-    // Direct administrative bypass to allow seamless access when Firebase Auth providers (like Email/Password) are disabled/unconfigured.
-    if (
-      bypassPassword &&
-      ((cleanEmail === bypassEmail1.toLowerCase().trim() && cleanPassword === bypassPassword) ||
-       (cleanEmail === bypassEmail2.toLowerCase().trim() && cleanPassword === bypassPassword))
-    ) {
-      let uid = cleanEmail === bypassEmail1.toLowerCase().trim() ? 'admin-ejmora-uid' : 'admin-desarrollo-uid';
-      
-      // Try to sign in or create Firebase Auth user to ensure security rules pass
-      try {
-        let authResult;
-        try {
-          authResult = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-        } catch (err: any) {
-          if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
-            authResult = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-          } else {
-            throw err;
+    // Direct administrative bypass verified securely via backend endpoint (protects passwords from frontend)
+    try {
+      const bypassCheckRes = await fetch('/api/auth/admin-bypass-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password: cleanPassword }),
+      });
+      if (bypassCheckRes.status === 429) {
+        const data = await bypassCheckRes.json();
+        setError(`DEMASIADOS INTENTOS DE ACCESO. ${data.message || 'ESPERA UNOS MINUTOS ANTES DE REINTENTAR.'}`.toUpperCase());
+        setLoading(false);
+        return;
+      }
+      if (bypassCheckRes.ok) {
+        const bypassData = await bypassCheckRes.json();
+        if (bypassData.allowed) {
+          let uid = bypassData.uid || 'admin-ejmora-uid';
+          
+          // Try to sign in or create Firebase Auth user to ensure security rules pass
+          try {
+            let authResult;
+            try {
+              authResult = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+            } catch (err: any) {
+              if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+                authResult = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+              } else {
+                throw err;
+              }
+            }
+            if (authResult?.user) {
+              uid = authResult.user.uid;
+            }
+          } catch (authErr) {
+            console.warn("Firebase Auth integration during bypass failed, using fallback:", authErr);
           }
-        }
-        if (authResult?.user) {
-          uid = authResult.user.uid;
-        }
-      } catch (authErr) {
-        console.warn("Firebase Auth integration during bypass failed, using fallback:", authErr);
-      }
 
-      // Use loginLocally to update React state instantly!
-      loginLocally(
-        cleanEmail,
-        cleanEmail === bypassEmail1.toLowerCase().trim() ? 'Enrique Juárez Mora' : 'Soporte de Desarrollo',
-        'Administrador',
-        'Administrador de Sistema',
-        'Tecnología de la Información',
-        uid
-      );
-      
-      // Ensure the Firestore user record and default collections are seeded/created
-      try {
-        const { doc, setDoc, getDoc, serverTimestamp } = await import('firebase/firestore');
-        const { db } = await import('../lib/firebase');
-        
-        const userDocRef = doc(db, 'usuarios', uid);
-        const userSnap = await getDoc(userDocRef);
-        
-        if (!userSnap.exists()) {
-          await setDoc(userDocRef, {
-            nombreCompleto: cleanEmail === bypassEmail1.toLowerCase().trim() ? 'Enrique Juárez Mora' : 'Soporte de Desarrollo',
-            correo: cleanEmail,
-            rol: 'Administrador',
-            estado: 'activo',
-            puesto: 'Administrador de Sistema',
-            area: 'Tecnología de la Información',
-            telefono: '',
-            fotoPerfil: '',
-            fechaCreacion: serverTimestamp(),
-            ultimoAcceso: serverTimestamp()
-          });
-        } else {
-          await setDoc(userDocRef, {
-            rol: 'Administrador',
-            estado: 'activo',
-            ultimoAcceso: serverTimestamp()
-          }, { merge: true });
-        }
-        
-        const { seedDatabase } = await import('../lib/seed');
-        await seedDatabase();
-      } catch (dbErr) {
-        console.warn("Firestore record setup bypassed or succeeded: ", dbErr);
-      }
-      
-      const onVerifiedBypass = async () => {
-        verify2FA();
-        navigate('/dashboard');
-      };
+          // Notificar éxito al backend para limpiar contadores
+          fetch('/api/auth/report-success', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: cleanEmail }),
+          }).catch(() => {});
 
-      await initiate2FA(cleanEmail, onVerifiedBypass);
-      return;
+          // Use loginLocally to update React state instantly!
+          loginLocally(
+            cleanEmail,
+            bypassData.nombreCompleto || 'Enrique Juárez Mora',
+            'Administrador',
+            'Administrador de Sistema',
+            'Tecnología de la Información',
+            uid
+          );
+          
+          // Ensure the Firestore user record and default collections are seeded/created
+          try {
+            const { doc, setDoc, getDoc, serverTimestamp } = await import('firebase/firestore');
+            const { db } = await import('../lib/firebase');
+            
+            const userDocRef = doc(db, 'usuarios', uid);
+            const userSnap = await getDoc(userDocRef);
+            
+            if (!userSnap.exists()) {
+              await setDoc(userDocRef, {
+                nombreCompleto: bypassData.nombreCompleto || 'Enrique Juárez Mora',
+                correo: cleanEmail,
+                rol: 'Administrador',
+                estado: 'activo',
+                puesto: 'Administrador de Sistema',
+                area: 'Tecnología de la Información',
+                telefono: '',
+                fotoPerfil: '',
+                fechaCreacion: serverTimestamp(),
+                ultimoAcceso: serverTimestamp()
+              });
+            } else {
+              await setDoc(userDocRef, {
+                rol: 'Administrador',
+                estado: 'activo',
+                ultimoAcceso: serverTimestamp()
+              }, { merge: true });
+            }
+            
+            const { seedDatabase } = await import('../lib/seed');
+            await seedDatabase();
+          } catch (dbErr) {
+            console.warn("Firestore record setup bypassed or succeeded: ", dbErr);
+          }
+          
+          const onVerifiedBypass = async () => {
+            verify2FA();
+            navigate('/dashboard');
+          };
+
+          await initiate2FA(cleanEmail, onVerifiedBypass);
+          return;
+        }
+      }
+    } catch (checkErr) {
+      console.debug("Backend bypass check skipped:", checkErr);
     }
 
     try {
@@ -383,7 +418,14 @@ export default function Home() {
               setLoading(false);
               return;
             } else {
-              setError('ACCESO DENEGADO. El correo ingresado no cuenta con una invitación activa en el sistema. Solicita acceso a un Administrador.');
+              // Reportar intento fallido para rate limit
+              fetch('/api/auth/report-failure', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: cleanEmail }),
+              }).catch(() => {});
+
+              setError('CORREO O CONTRASEÑA INCORRECTOS. VERIFICA TUS CREDENCIALES O SOLICITA ACCESO A UN ADMINISTRADOR.');
               setLoading(false);
               return;
             }
@@ -396,28 +438,41 @@ export default function Home() {
         }
       }
 
+      // Notificar inicio de sesión exitoso al backend para limpiar contadores
+      fetch('/api/auth/report-success', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail }),
+      }).catch(() => {});
+
       await initiate2FA(cleanEmail, () => {
         verify2FA();
         navigate('/dashboard');
       });
     } catch (err: any) {
       console.error("Login final error:", err);
-      let errorMessage = 'Error en el proceso.';
       
-      if (err.code === 'auth/wrong-password') {
-        errorMessage = 'Contraseña incorrecta. Verifica tus datos e intenta de nuevo.';
-      } else if (err.code === 'auth/user-not-found') {
-        errorMessage = 'Usuario no registrado.';
+      // Registrar intento fallido para la cuenta
+      fetch('/api/auth/report-failure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail }),
+      }).catch(() => {});
+
+      let errorMessage = 'Error en el proceso de autenticación.';
+      
+      if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found') {
+        errorMessage = 'Correo o contraseña incorrectos. Verifica tus datos e intenta de nuevo.';
       } else if (err.code === 'auth/network-request-failed') {
         errorMessage = 'Error de conexión. Verifica tu internet.';
       } else if (err.code === 'auth/too-many-requests') {
-        errorMessage = 'Demasiados intentos fallidos. Reintenta más tarde.';
+        errorMessage = 'Acceso temporalmente bloqueado por demasiados intentos fallidos. Intenta más tarde o restablece tu contraseña.';
       } else if (err.code === 'auth/weak-password') {
         errorMessage = 'La contraseña debe tener al menos 6 caracteres.';
       } else if (err.code === 'auth/email-already-in-use') {
         errorMessage = 'Este correo electrónico ya está registrado en la plataforma.';
       } else if (err.code === 'auth/operation-not-allowed' || err.message?.includes('operation-not-allowed')) {
-        errorMessage = `Servicio de Autenticación deshabilitado en Firebase. Por favor, inicia sesión con el usuario Enrique Juárez Mora (${bypassEmail1}) y la contraseña provista.`;
+        errorMessage = `Servicio de Autenticación deshabilitado en Firebase. Por favor, contacta al Administrador de TI.`;
       } else if (err.message) {
         errorMessage = err.message;
       }
@@ -1144,6 +1199,7 @@ export default function Home() {
                         <input
                           type="email"
                           required
+                          autoComplete="username email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="usuario@fundacioncarlosslim.org"
@@ -1160,6 +1216,7 @@ export default function Home() {
                           <input
                             type={showPassword ? "text" : "password"}
                             required
+                            autoComplete="current-password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
@@ -1232,6 +1289,7 @@ export default function Home() {
                         <input
                           type="email"
                           required
+                          autoComplete="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="usuario@fundacioncarlosslim.org"
@@ -1246,6 +1304,7 @@ export default function Home() {
                         </label>
                         <input
                           type="text"
+                          autoComplete="name"
                           value={nombreCompleto}
                           onChange={(e) => setNombreCompleto(e.target.value)}
                           placeholder="Ej. María López Hernández"
@@ -1263,6 +1322,7 @@ export default function Home() {
                             type={showPassword ? "text" : "password"}
                             required
                             minLength={6}
+                            autoComplete="new-password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
@@ -1287,6 +1347,7 @@ export default function Home() {
                           type={showPassword ? "text" : "password"}
                           required
                           minLength={6}
+                          autoComplete="new-password"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="••••••••"
@@ -1478,6 +1539,8 @@ export default function Home() {
                       <input
                         type="password"
                         required
+                        minLength={6}
+                        autoComplete="new-password"
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         placeholder="••••••••"
@@ -1492,6 +1555,8 @@ export default function Home() {
                       <input
                         type="password"
                         required
+                        minLength={6}
+                        autoComplete="new-password"
                         value={confirmNewPassword}
                         onChange={(e) => setConfirmNewPassword(e.target.value)}
                         placeholder="••••••••"

@@ -112,7 +112,7 @@ Las variables de entorno se configuran en el archivo `.env` del servidor o plata
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=desarrollo@desarrollofcs.mx
-SMTP_PASS="gtaj skos zapq owsa"
+SMTP_PASS=
 SMTP_FROM="Seguridad TI - FCS <desarrollo@desarrollofcs.mx>"
 
 # Credenciales y Configuración de Firebase

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { 
   collection, 
@@ -14,9 +15,19 @@ import {
   getDocs
 } from 'firebase/firestore';
 import { db, storage } from '../lib/firebase';
+import { apiFetch } from '../services/apiClient';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { 
+  filterEquiposByScope, 
+  canUserAccessEquipment, 
+  canUserModifyEquipment, 
+  canUserDeleteEquipment, 
+  canUserExport 
+} from '../lib/permissions';
+import { sanitizeEquipoUpdatePayload } from '../lib/fieldSecurity';
+import DeviceQuickConnections from '../components/DeviceQuickConnections';
 import { 
   Plus, 
   Check,
@@ -121,10 +132,17 @@ const computeFieldDiffs = (oldData: any, newData: any) => {
 };
 
 export default function Equipos() {
-  const { isAdmin, isSupport, isConsulta, canModify, canDelete, canExport, user } = useAuth();
+  const { isAdmin, isSupport, isConsulta, canModify, canDelete, canExport, user, userData } = useAuth();
   const confirm = useConfirm();
-  const [equipos, setEquipos] = useState<Equipo[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [rawEquipos, setRawEquipos] = useState<Equipo[]>([]);
   const [usuarios, setUsuarios] = useState<any[]>([]);
+
+  // Strict scope filtering
+  const equipos = React.useMemo(() => {
+    return filterEquiposByScope(userData, rawEquipos, user?.email);
+  }, [userData, rawEquipos, user?.email]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEquipo, setEditingEquipo] = useState<Equipo | null>(null);
   const [viewingEquipo, setViewingEquipo] = useState<Equipo | null>(null);
@@ -133,7 +151,16 @@ export default function Equipos() {
   const [activeTab, setActiveTab] = useState('Técnico');
   const [loading, setLoading] = useState(true);
   const [aiLoading, setAiLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(searchParams.get('search') || '');
+
+  // Sincronizar búsqueda si cambia query param en la URL
+  useEffect(() => {
+    const urlSearch = searchParams.get('search');
+    if (urlSearch !== null && urlSearch !== searchTerm) {
+      setSearchTerm(urlSearch);
+      setCurrentPage(1);
+    }
+  }, [searchParams]);
   const [equipoToDelete, setEquipoToDelete] = useState<Equipo | null>(null);
   const [confirmDeleteCheckbox, setConfirmDeleteCheckbox] = useState(false);
   const [historyToDelete, setHistoryToDelete] = useState<{ id: string; descripcion: string } | null>(null);
@@ -698,9 +725,8 @@ export default function Equipos() {
     setAiReportInterpretation('');
     setIsAiModalOpen(true);
     try {
-      const response = await fetch("/api/equipo/ai-interpret", {
+      const response = await apiFetch("/api/equipo/ai-interpret", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           equipo: viewingEquipo,
           tickets: detailsTickets,
@@ -1098,7 +1124,7 @@ export default function Equipos() {
       });
 
       // Update in the big list of equipments if needed
-      setEquipos(prev => prev.map(eq => {
+      setRawEquipos(prev => prev.map(eq => {
         if (eq.id === viewingEquipo.id) {
           const updated = { ...eq, historialPolizas: updatedHistory };
           if (polizaFormData.establecerComoActiva) {
@@ -1156,7 +1182,7 @@ export default function Equipos() {
 
       // Sync state
       setViewingEquipo(prev => prev ? { ...prev, historialPolizas: updatedHistory } : null);
-      setEquipos(prev => prev.map(eq => eq.id === viewingEquipo.id ? { ...eq, historialPolizas: updatedHistory } : eq));
+      setRawEquipos(prev => prev.map(eq => eq.id === viewingEquipo.id ? { ...eq, historialPolizas: updatedHistory } : eq));
       setPolizaToDelete(null);
     } catch (err: any) {
       console.error("Error deleting policy from history:", err);
@@ -1198,7 +1224,7 @@ export default function Equipos() {
       // Update state
       if (source === 'view' && viewingEquipo) {
         setViewingEquipo(prev => prev ? { ...prev, cartaResponsivaUrl: url, cartaResponsivaNombre: file.name } : null);
-        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, cartaResponsivaUrl: url, cartaResponsivaNombre: file.name } : eq));
+        setRawEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, cartaResponsivaUrl: url, cartaResponsivaNombre: file.name } : eq));
       } else {
         setFormData(prev => ({ ...prev, cartaResponsivaUrl: url, cartaResponsivaNombre: file.name }));
       }
@@ -1235,7 +1261,7 @@ export default function Equipos() {
 
       if (source === 'view' && viewingEquipo) {
         setViewingEquipo(prev => prev ? { ...prev, cartaResponsivaUrl: '', cartaResponsivaNombre: '' } : null);
-        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, cartaResponsivaUrl: '', cartaResponsivaNombre: '' } : eq));
+        setRawEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, cartaResponsivaUrl: '', cartaResponsivaNombre: '' } : eq));
       } else {
         setFormData(prev => ({ ...prev, cartaResponsivaUrl: '', cartaResponsivaNombre: '' }));
       }
@@ -1281,7 +1307,7 @@ export default function Equipos() {
       // Update state
       if (source === 'view' && viewingEquipo) {
         setViewingEquipo(prev => prev ? { ...prev, urlFactura: url, nombreFactura: file.name } : null);
-        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, urlFactura: url, nombreFactura: file.name } : eq));
+        setRawEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, urlFactura: url, nombreFactura: file.name } : eq));
       } else {
         setFormData(prev => ({ ...prev, urlFactura: url, nombreFactura: file.name }));
       }
@@ -1318,7 +1344,7 @@ export default function Equipos() {
 
       if (source === 'view' && viewingEquipo) {
         setViewingEquipo(prev => prev ? { ...prev, urlFactura: '', nombreFactura: '' } : null);
-        setEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, urlFactura: '', nombreFactura: '' } : eq));
+        setRawEquipos(prev => prev.map(eq => eq.id === activeEquipoId ? { ...eq, urlFactura: '', nombreFactura: '' } : eq));
       } else {
         setFormData(prev => ({ ...prev, urlFactura: '', nombreFactura: '' }));
       }
@@ -1506,7 +1532,7 @@ export default function Equipos() {
     const q = query(collection(db, 'equipos'), orderBy('creadoEn', 'desc'));
     const unsubscribeEquipos = onSnapshot(q, (snap) => {
       const loadedEquipos = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo));
-      setEquipos(loadedEquipos);
+      setRawEquipos(loadedEquipos);
       setLoading(false);
 
       // Auto sync missing policy data & antivirus data
@@ -1862,8 +1888,9 @@ export default function Equipos() {
 
       if (editingEquipo) {
         const docRef = doc(db, 'equipos', editingEquipo.id);
+        const sanitizedFields = sanitizeEquipoUpdatePayload(finalFormData);
         await updateDoc(docRef, {
-          ...finalFormData,
+          ...sanitizedFields,
           actualizadoEn: serverTimestamp()
         });
         
@@ -2474,6 +2501,9 @@ export default function Equipos() {
                             S/N: {equipo.numeroSerie}
                           </span>
                         )}
+                        <div className="mt-1.5">
+                          <DeviceQuickConnections equipo={equipo} excludeModule="equipos" />
+                        </div>
                       </div>
                     </td>
 
@@ -2837,7 +2867,14 @@ export default function Equipos() {
               </div>
 
               {/* Content */}
-              <div className="flex-1 overflow-y-auto p-8 bg-slate-50">
+              <div className="flex-1 overflow-y-auto p-8 bg-slate-50 space-y-6">
+                {/* Conexión directa con otros módulos */}
+                <DeviceQuickConnections 
+                  equipo={viewingEquipo} 
+                  variant="banner" 
+                  excludeModule="equipos" 
+                />
+
                 {activeTab === 'Técnico' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {/* Indicador de Antigüedad y Calidad de Vida del Equipo */}

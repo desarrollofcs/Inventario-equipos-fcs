@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   ShieldCheck, 
   ShieldAlert, 
@@ -16,24 +17,20 @@ import {
   HardDrive, 
   User, 
   Clock, 
-  Key, 
-  KeyRound,
-  ExternalLink,
-  Copy,
-  Check,
-  X,
-  Filter,
-  ChevronRight,
-  Info,
-  Database,
-  ArrowUpRight,
-  PieChart as PieChartIcon,
-  Bell,
-  AlertTriangle,
-  CheckCircle,
-  Wrench,
-  Sparkles,
-  Trash2
+  Check, 
+  X, 
+  Filter, 
+  ChevronRight, 
+  Info, 
+  Database, 
+  ArrowUpRight, 
+  PieChart as PieChartIcon, 
+  Bell, 
+  AlertTriangle, 
+  CheckCircle, 
+  Wrench, 
+  Sparkles, 
+  Trash2 
 } from 'lucide-react';
 import { collection, onSnapshot, query, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -41,30 +38,24 @@ import { Equipo, Alerta } from '../types';
 import { syncAlerts } from '../lib/alerts';
 import { cn, formatDate } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  fetchTrendMicroDevices, 
-  DEFAULT_TRENDMICRO_API_KEY, 
-  FetchTrendMicroResult,
-  mapTrendMicroToEquipo
-} from '../services/trendMicroService';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from 'recharts';
 
 export default function TrendMicroHealth() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
   const [syncingAlertsState, setSyncingAlertsState] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
   const [filterHealth, setFilterHealth] = useState<'all' | 'protected' | 'warning' | 'unprotected' | 'alerts'>('all');
-  
-  // Custom API Key input
-  const [apiKeyInput, setApiKeyInput] = useState(DEFAULT_TRENDMICRO_API_KEY);
-  const [showKey, setShowKey] = useState(false);
-  const [copiedKey, setCopiedKey] = useState(false);
 
-  // Sync result feedback
-  const [syncFeedback, setSyncFeedback] = useState<FetchTrendMicroResult | null>(null);
+  useEffect(() => {
+    const urlSearch = searchParams.get('search');
+    if (urlSearch !== null && urlSearch !== searchQuery) {
+      setSearchQuery(urlSearch);
+    }
+  }, [searchParams]);
+
   const [alertSyncFeedback, setAlertSyncFeedback] = useState<string | null>(null);
 
   // Selected equipo for health modal drawer
@@ -104,16 +95,6 @@ export default function TrendMicroHealth() {
     return () => unsubscribeAlerts();
   }, []);
 
-  // Handle live sync with Trend Micro Vision One API
-  const handleSyncTrendMicro = async () => {
-    setSyncing(true);
-    setSyncFeedback(null);
-
-    const result = await fetchTrendMicroDevices(apiKeyInput);
-    setSyncFeedback(result);
-    setSyncing(false);
-  };
-
   // Handle global alert sync trigger
   const handleSyncGlobalAlerts = async () => {
     setSyncingAlertsState(true);
@@ -130,12 +111,6 @@ export default function TrendMicroHealth() {
     }
   };
 
-  const handleCopyKey = () => {
-    navigator.clipboard.writeText(apiKeyInput);
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 3000);
-  };
-
   // Quick update equipo antivirus status in Firestore
   const handleUpdateAntivirusStatus = async (equipoId: string, tieneAntivirus: boolean) => {
     try {
@@ -147,6 +122,9 @@ export default function TrendMicroHealth() {
         antivirusVigencia: tieneAntivirus ? 'Vigente (Protección Activa)' : '',
         actualizadoEn: new Date().toISOString()
       });
+
+      // Sincronizar alertas globales en tiempo real
+      syncAlerts(false).catch((err) => console.warn('Error sincronizando alertas tras cambio de antivirus:', err));
 
       // Update selected equipo local reference if drawer is open
       if (selectedEquipo && selectedEquipo.id === equipoId) {
@@ -325,8 +303,8 @@ export default function TrendMicroHealth() {
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-red-500/10 border border-red-500/20 px-3 py-1 text-xs font-bold text-red-400">
-              <ShieldCheck size={14} className="text-red-400 animate-pulse" />
-              <span>Conexión Trend Micro Vision One API</span>
+              <ShieldCheck size={14} className="text-red-400" />
+              <span>Seguridad Endpoint & Antivirus Institucional</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white font-sans">
               Salud y Alertas de Antivirus
@@ -344,15 +322,6 @@ export default function TrendMicroHealth() {
             >
               <Bell size={15} className={cn("shrink-0 text-amber-400", syncingAlertsState && "animate-spin")} />
               <span>{syncingAlertsState ? 'Actualizando Alertas...' : 'Sincronizar Alertas'}</span>
-            </button>
-
-            <button
-              onClick={handleSyncTrendMicro}
-              disabled={syncing}
-              className="flex items-center gap-2 rounded-2xl bg-red-600 px-5 py-3 text-xs font-bold text-white shadow-lg shadow-red-600/30 hover:bg-red-500 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw size={16} className={cn("shrink-0", syncing && "animate-spin")} />
-              <span>{syncing ? 'Conectando con Trend Micro...' : 'Sincronizar con Trend Micro'}</span>
             </button>
           </div>
         </div>
@@ -450,7 +419,7 @@ export default function TrendMicroHealth() {
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white font-sans">
-                Distribución del Estado de Salud (Trend Micro Vision One)
+                Distribución del Estado de Salud Antivirus
               </h3>
               <p className="text-xs text-slate-500">
                 Visualización en tiempo real de la proporción de equipos protegidos, con otros antivirus o inactivos.
@@ -557,89 +526,6 @@ export default function TrendMicroHealth() {
             )}
           </div>
         </div>
-      </div>
-
-      {/* API Key & Connection Config Section */}
-      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800/80 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
-              <KeyRound size={20} />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-sans">
-                Credencial de Integración Trend Micro Vision One (JWT API Key)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Clave de autorización enviada al servidor backend en peticiones hacia <code>/api/trendmicro/devices</code>.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowKey(!showKey)}
-              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition-all cursor-pointer"
-            >
-              {showKey ? 'Ocultar Clave' : 'Mostrar Clave'}
-            </button>
-            <button
-              onClick={handleCopyKey}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-xs font-bold text-blue-600 dark:text-blue-400 border border-blue-200/60 hover:bg-blue-100 transition-all cursor-pointer"
-            >
-              {copiedKey ? <Check size={14} /> : <Copy size={14} />}
-              <span>{copiedKey ? '¡Copiada!' : 'Copiar Key'}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="relative">
-            <input
-              type={showKey ? 'text' : 'password'}
-              value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              className="w-full rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-4 py-3 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
-              placeholder="Ingresa tu Trend Micro Vision One JWT Key..."
-            />
-          </div>
-          <p className="text-[11px] text-slate-400">
-            *Nota: Para sincronización en vivo desde la consola empresarial, la API Key debe tener permisos habilitados en la consola Vision One (Response / Endpoint Inventory API).
-          </p>
-        </div>
-
-        {/* Sync Feedback Alert Box */}
-        {syncFeedback && (
-          <motion.div
-            initial={{ opacity: 0, y: -5 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={cn(
-              "rounded-2xl p-4 border text-xs leading-relaxed space-y-2",
-              syncFeedback.success 
-                ? "bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200"
-                : "bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200"
-            )}
-          >
-            <div className="flex items-start gap-2.5">
-              {syncFeedback.success ? (
-                <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
-              ) : (
-                <Info size={18} className="text-amber-600 shrink-0 mt-0.5" />
-              )}
-              <div className="space-y-1">
-                <p className="font-bold">{syncFeedback.message}</p>
-                {syncFeedback.endpointUrl && (
-                  <p className="text-[11px] opacity-80">Endpoint activo: <code>{syncFeedback.endpointUrl}</code></p>
-                )}
-                {!syncFeedback.success && syncFeedback.trendMicroResponse && (
-                  <div className="mt-2 rounded-xl bg-black/5 dark:bg-black/30 p-2.5 font-mono text-[11px]">
-                    <code>{JSON.stringify(syncFeedback.trendMicroResponse, null, 2)}</code>
-                  </div>
-                )}
-              </div>
-            </div>
-          </motion.div>
-        )}
       </div>
 
       {/* Main Table Card */}

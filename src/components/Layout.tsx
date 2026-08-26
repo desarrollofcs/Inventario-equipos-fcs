@@ -17,7 +17,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
-  ShieldCheck
+  ShieldCheck,
+  Award,
+  ShieldAlert,
+  Receipt
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { signOut } from 'firebase/auth';
@@ -135,6 +138,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const navItems = [
     { to: '/dashboard', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
     { to: '/equipos', icon: <Monitor size={20} />, label: 'Equipos' },
+    { to: '/facturacion', icon: <Receipt size={20} />, label: 'Facturación' },
+    { to: '/garantias', icon: <Award size={20} />, label: 'Garantías' },
+    { to: '/polizas', icon: <ShieldAlert size={20} />, label: 'Pólizas' },
     { to: '/trendmicro', icon: <ShieldCheck size={20} />, label: 'Trend Micro' },
     { to: '/usuarios', icon: <Users size={20} />, label: 'Usuarios' },
     { to: '/alertas', icon: <Bell size={20} />, label: 'Alertas', badge: activeAlertsCount },

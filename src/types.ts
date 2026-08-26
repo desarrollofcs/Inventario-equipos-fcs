@@ -74,9 +74,15 @@ export interface Equipo {
   tipoGarantia?: string;
   proveedorGarantia?: string;
   
-  // Adquisición (Facturación)
+  // Adquisición (Facturación y Pagos)
   numeroFactura?: string;
   fechaFactura?: string;
+  fechaPago?: string;
+  estadoPago?: 'Pagado' | 'Pendiente' | 'En proceso' | 'Cancelado';
+  metodoPago?: string;
+  folioFiscalUUID?: string;
+  ordenCompra?: string;
+  rfcProveedor?: string;
   proveedor?: string;
   costo?: number;
   moneda?: string;
@@ -159,4 +165,21 @@ export interface Alerta {
   diasRestantes?: number;
   estado: string;
   creadaEn: any;
+}
+
+export interface FacturaGroup {
+  id: string;
+  numeroFactura: string;
+  proveedor: string;
+  rfcProveedor?: string;
+  folioFiscalUUID?: string;
+  fechaFactura: string;
+  fechaPago?: string;
+  estadoPago: 'Pagado' | 'Pendiente' | 'En proceso' | 'Cancelado';
+  metodoPago?: string;
+  urlFactura?: string;
+  nombreFactura?: string;
+  moneda: string;
+  totalMonto: number;
+  equipos: Equipo[];
 }
