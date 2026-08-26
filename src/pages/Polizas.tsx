@@ -439,7 +439,7 @@ export default function Polizas() {
       await updateDoc(equipoRef, updateData);
 
       // Sincronizar alertas globales en tiempo real
-      syncAlerts(false).catch((err) => console.warn('Error sincronizando alertas tras editar póliza:', err));
+      syncAlerts(false, true).catch((err) => console.warn('Error sincronizando alertas tras editar póliza:', err));
 
       // Registrar en auditoría
       try {
@@ -513,7 +513,7 @@ export default function Polizas() {
       await batch.commit();
 
       // Sincronizar alertas globales en tiempo real
-      syncAlerts(false).catch((err) => console.warn('Error sincronizando alertas tras póliza masiva:', err));
+      syncAlerts(false, true).catch((err) => console.warn('Error sincronizando alertas tras póliza masiva:', err));
 
       // Registro de auditoría masivo
       try {

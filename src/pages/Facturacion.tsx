@@ -433,7 +433,7 @@ export default function Facturacion() {
       });
 
       // Sincronizar alertas globales
-      syncAlerts(false).catch((err) => console.warn('Error sincronizando alertas tras pago:', err));
+      syncAlerts(false, true).catch((err) => console.warn('Error sincronizando alertas tras pago:', err));
 
       await addDoc(collection(db, 'historial'), {
         equipoId: equipo.id,
@@ -481,7 +481,7 @@ export default function Facturacion() {
       }
 
       // Sincronizar alertas globales
-      syncAlerts(false).catch((err) => console.warn('Error sincronizando alertas tras pago masivo:', err));
+      syncAlerts(false, true).catch((err) => console.warn('Error sincronizando alertas tras pago masivo:', err));
 
       setSelectedEquipoIds([]);
     } catch (err: any) {
@@ -546,7 +546,7 @@ export default function Facturacion() {
       }
 
       // Sincronizar alertas globales
-      syncAlerts(false).catch((err) => console.warn('Error sincronizando alertas tras guardar facturación:', err));
+      syncAlerts(false, true).catch((err) => console.warn('Error sincronizando alertas tras guardar facturación:', err));
 
       setIsModalOpen(false);
       setSelectedEquipo(null);

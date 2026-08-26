@@ -394,7 +394,7 @@ export default function Garantias() {
       await updateDoc(equipoRef, updateData);
 
       // Sincronizar alertas globales en segundo plano
-      syncAlerts(false).catch((err) => console.warn('Error sincronizando alertas tras editar garantía:', err));
+      syncAlerts(false, true).catch((err) => console.warn('Error sincronizando alertas tras editar garantía:', err));
 
       // Registrar en el historial de auditoría
       try {

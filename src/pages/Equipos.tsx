@@ -19,6 +19,7 @@ import { apiFetch } from '../services/apiClient';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { syncAlerts } from '../lib/alerts';
 import { 
   filterEquiposByScope, 
   canUserAccessEquipment, 
@@ -717,6 +718,7 @@ export default function Equipos() {
       errors
     });
     setIsImporting(false);
+    syncAlerts(false, true).catch(err => console.warn("Error sincronizando alertas tras importación masiva:", err));
   };
 
   const generateAiInterpretation = async () => {
@@ -1534,31 +1536,6 @@ export default function Equipos() {
       const loadedEquipos = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Equipo));
       setRawEquipos(loadedEquipos);
       setLoading(false);
-
-      // Auto sync missing policy data & antivirus data
-      if (loadedEquipos.length > 0 && isSupport) {
-        const hasMissingInsurance = loadedEquipos.some(
-          e => e.aseguradora !== 'Axa Seguros' ||
-               e.numeroPoliza !== 'ENA910900700' ||
-               e.vigenciaPolizaInicio !== '2026-05-01' ||
-               e.vigenciaPolizaFin !== '2027-05-01'
-        );
-        if (hasMissingInsurance) {
-          applyAxaInsurancePolicyToAll(true);
-        }
-
-        const hasMissingAntivirus = loadedEquipos.some(
-          e => !isPedroCarrasco(e.usuarioAsignadoNombre) && (
-            !e.tieneAntivirus ||
-            e.antivirusMarca !== 'Trend Micro' ||
-            e.antivirusAplicativo !== 'Apex One Security Agent' ||
-            e.antivirusVigencia !== '2026-11-19'
-          )
-        );
-        if (hasMissingAntivirus) {
-          applyTrendMicroAntivirusExceptPedro(true);
-        }
-      }
     });
 
     const unsubscribeUsuarios = onSnapshot(collection(db, 'usuarios'), (snap) => {
@@ -1569,7 +1546,7 @@ export default function Equipos() {
       unsubscribeEquipos();
       unsubscribeUsuarios();
     };
-  }, [isSupport]);
+  }, []);
 
   // Keep viewingEquipo up to date when equipos list updates
   useEffect(() => {
@@ -1979,6 +1956,7 @@ export default function Equipos() {
         });
       }
       setIsModalOpen(false);
+      syncAlerts(false, true).catch(err => console.warn("Error sincronizando alertas tras guardar equipo:", err));
     } catch (error) {
       console.error("Error saving equipment:", error);
       alert("Error al guardar. Verifica los permisos.");
@@ -1991,6 +1969,7 @@ export default function Equipos() {
       await deleteDoc(doc(db, 'equipos', id));
       setEquipoToDelete(null);
       setConfirmDeleteCheckbox(false);
+      syncAlerts(false, true).catch(err => console.warn("Error sincronizando alertas tras eliminar equipo:", err));
     } catch (error: any) {
       console.error("Error deleting equipment:", error);
       alert(`No se pudo eliminar el equipo: ${error.message || 'Error de permisos. Contacta al administrador.'}`);
@@ -2025,6 +2004,7 @@ export default function Equipos() {
         usuarioResponsable: user?.displayName || user?.email,
         fecha: serverTimestamp()
       });
+      syncAlerts(false, true).catch(err => console.warn("Error sincronizando alertas tras cambiar estado:", err));
     } catch (error) {
       console.error("Error updating status:", error);
       alert("Error al actualizar el estado rápidamente.");
