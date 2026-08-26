@@ -230,9 +230,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </button>
           <div className="mt-4 px-4 text-center">
             <span className={cn(
-              "text-[10px] font-bold uppercase tracking-widest",
-              isSidebarLight ? "text-slate-400" : "text-slate-600"
-            )}>Versión 1.4.5</span>
+              "text-[11px] font-semibold uppercase tracking-wider",
+              isSidebarLight ? "text-slate-600" : "text-slate-300"
+            )}>Versión 1.5</span>
           </div>
         </div>
       </aside>
