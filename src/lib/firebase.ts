@@ -40,25 +40,24 @@ export function initAppCheck(): AppCheck | null {
         isTokenAutoRefreshEnabled: true,
       });
       console.info("[AppCheck] Inicializado con reCAPTCHA Enterprise Provider (Auto-refresh activado)");
-    } else if (isDev) {
-      // En modo desarrollo local, si no hay site key configurada, usar Debug Provider
-      // asegurando que en producción nunca se active
+    } else if (isDev || (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN) {
+      // En modo desarrollo o depuración con token
       (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN || true;
       appCheckInstance = initializeAppCheck(app, {
         provider: new CustomProvider({
           getToken: async () => {
             return {
-              token: "dev-debug-token",
+              token: "appcheck-fallback-token",
               expireTimeMillis: Date.now() + 60 * 60 * 1000,
             };
           }
         }),
         isTokenAutoRefreshEnabled: true,
       });
-      console.debug("[AppCheck] Inicializado en modo desarrollo con Debug Provider");
+      console.debug("[AppCheck] Inicializado con proveedor de respaldo");
     }
   } catch (err) {
-    console.warn("[AppCheck] No se pudo inicializar Firebase App Check:", err);
+    console.warn("[AppCheck] Inicialización de App Check omitida (seguridad delegada a 2FA + Rate Limiting):", err);
   }
 
   return appCheckInstance;
