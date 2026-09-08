@@ -53,6 +53,7 @@ export interface Equipo {
   operatividad?: 'Operativo' | 'No Operativo';
   
   // Asignación
+  estaAsignado?: boolean;
   usuarioAsignadoId?: string;
   usuarioAsignadoNombre?: string;
   area?: string;
@@ -68,6 +69,7 @@ export interface Equipo {
   cartaResponsivaNombre?: string;
   
   // Garantía
+  tieneGarantia?: boolean;
   fechaCompra?: string;
   fechaInicioGarantia?: string;
   fechaVencimientoGarantia?: string;
@@ -90,6 +92,7 @@ export interface Equipo {
   nombreFactura?: string;
   
   // Póliza de Seguro
+  tienePolizaSeguro?: boolean;
   numeroPoliza?: string;
   aseguradora?: string;
   vigenciaPolizaInicio?: string;
@@ -99,6 +102,7 @@ export interface Equipo {
   
   // Protección de Antivirus
   tieneAntivirus?: boolean;
+  antivirusTieneVigencia?: boolean;
   antivirusMarca?: string;
   antivirusAplicativo?: string;
   antivirusVigencia?: string;

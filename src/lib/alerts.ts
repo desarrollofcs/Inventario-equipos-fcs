@@ -26,7 +26,7 @@ export async function syncAlerts(enviarCorreo: boolean = false, force: boolean =
     
     for (const e of equipos) {
       // 1. Check Warranty Expirations
-      if (e.fechaVencimientoGarantia) {
+      if (e.tieneGarantia !== false && e.fechaVencimientoGarantia) {
         const vDate = new Date(e.fechaVencimientoGarantia);
         const diffMs = vDate.getTime() - ahora.getTime();
         const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
@@ -68,7 +68,7 @@ export async function syncAlerts(enviarCorreo: boolean = false, force: boolean =
       }
       
       // 2. Check Insurance Policy Expirations
-      if (e.vigenciaPolizaFin || e.fechaVencimientoPoliza) {
+      if (e.tienePolizaSeguro !== false && (e.vigenciaPolizaFin || e.fechaVencimientoPoliza)) {
         const pFin = e.vigenciaPolizaFin || e.fechaVencimientoPoliza;
         const pDate = new Date(pFin);
         const diffMs = pDate.getTime() - ahora.getTime();
@@ -111,7 +111,7 @@ export async function syncAlerts(enviarCorreo: boolean = false, force: boolean =
       }
 
       // 2.5. Check Antivirus Expirations
-      if (e.tieneAntivirus && e.antivirusVigencia) {
+      if (e.tieneAntivirus && e.antivirusTieneVigencia !== false && e.antivirusVigencia) {
         const aDate = new Date(e.antivirusVigencia);
         const diffMs = aDate.getTime() - ahora.getTime();
         const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));

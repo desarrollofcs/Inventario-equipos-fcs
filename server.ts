@@ -222,7 +222,19 @@ async function startServer() {
   // Configuración de trust proxy para Cloud Run y balanceadores de carga inversos
   app.set("trust proxy", 1);
 
-  app.use(express.json());
+  app.use(express.json({ limit: "50mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+
+  // Directorio y servicio estático de archivos adjuntos y evidencias (uploads)
+  const uploadsDir = path.join(process.cwd(), 'uploads');
+  if (!fs.existsSync(uploadsDir)) {
+    try {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    } catch (e) {
+      console.warn("Could not create uploads directory:", e);
+    }
+  }
+  app.use('/api/files', express.static(uploadsDir));
 
   // MEJORA #9: Prevención de almacenamiento en caché sensible para todas las rutas API
   app.use("/api", (req, res, next) => {
@@ -285,6 +297,60 @@ async function startServer() {
       rol: user.rol,
       estado: user.estado
     });
+  });
+
+  /**
+   * Endpoint Seguro de Carga y Almacenamiento de Archivos (Evidencias de Tickets, Informes, Facturas)
+   * Almacena archivos de manera segura en el servidor y devuelve una URL accesible (/api/files/...)
+   * para prevenir que documentos de más de 1MB bloqueen Firestore o la app.
+   */
+  app.post("/api/upload", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
+    try {
+      const { data, fileName, mimeType, folder } = req.body;
+      if (!data || typeof data !== 'string') {
+        return res.status(400).json({ error: "Faltan los datos del archivo en formato base64." });
+      }
+
+      // Soporta Data URLs ("data:image/png;base64,...") o cadenas base64 directas
+      const matches = data.match(/^data:([A-Za-z0-9-+\/]+);base64,(.+)$/);
+      let buffer: Buffer;
+      let actualMime = mimeType || 'application/octet-stream';
+
+      if (matches && matches.length === 3) {
+        actualMime = matches[1];
+        buffer = Buffer.from(matches[2], 'base64');
+      } else {
+        buffer = Buffer.from(data, 'base64');
+      }
+
+      // Limitar a un máximo de 25MB
+      if (buffer.length > 25 * 1024 * 1024) {
+        return res.status(400).json({ error: "El archivo excede el tamaño máximo permitido de 25MB." });
+      }
+
+      const safeFolder = (folder || 'general').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const targetDir = path.join(uploadsDir, safeFolder);
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+      }
+
+      const originalName = (fileName || 'archivo').replace(/[^a-zA-Z0-9._-]/g, '_');
+      const uniqueFileName = `${Date.now()}_${originalName}`;
+      const filePath = path.join(targetDir, uniqueFileName);
+
+      await fs.promises.writeFile(filePath, buffer);
+
+      const publicUrl = `/api/files/${safeFolder}/${uniqueFileName}`;
+      return res.json({
+        url: publicUrl,
+        fileName: originalName,
+        fileSize: buffer.length,
+        mimeType: actualMime
+      });
+    } catch (err: any) {
+      console.error("[Upload] Error procesando carga de archivo:", err);
+      return res.status(500).json({ error: "Error interno al almacenar el archivo en el servidor." });
+    }
   });
 
   // Diagnóstico automático inicial de configuración SMTP

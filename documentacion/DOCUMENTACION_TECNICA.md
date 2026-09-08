@@ -143,6 +143,13 @@ Todas las rutas del backend están prefijadas bajo `/api/*` y ejecutan validaci�
 | `GET` | `/api/client-info` | Público | Retorna la dirección IP y headers de la solicitud para auditoría forense de conexiones. |
 | `GET` | `/health` y `/api/health` | Público | Endpoints de verificación de estado y liveness probe para Kubernetes / Google Cloud Run. |
 
+### 4.6 Gestión y Almacenamiento Seguro de Archivos y Evidencias
+
+| Método | Endpoint | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/upload` | Autenticado | Recibe archivos adjuntos (imágenes JPEG/PNG/WebP, documentos PDF de reportes técnicos) en Base64, los guarda de manera segura en el servidor y devuelve URLs optimizadas (`/api/files/...`), previniendo que documentos pesados excedan el límite de 1 MB por documento de Firestore. |
+| `GET` | `/api/files/:folder/:filename` | Acceso Web | Servidor estático Express que entrega de forma directa y de alto rendimiento los archivos adjuntos, evidencias y reportes almacenados en el servidor. |
+
 ---
 
 ## 5. APIs Externas y Servicios de Terceros
@@ -186,7 +193,8 @@ interface Equipo {
   ip?: string;                           // Dirección IP asignada
   macAddress?: string;                   // Dirección física MAC
 
-  // Asignación de Usuario (Campos Divididos)
+  // Asignación de Usuario y Estado de Asignación
+  estaAsignado?: boolean;                // Flag booleano de asignación activa
   usuarioAsignadoId?: string;            // ID del colaborador en la colección 'usuarios'
   usuarioAsignadoNombre?: string;        // Nombre completo del colaborador
   usuarioAsignadoPuesto?: string;        // Puesto / Cargo laboral
@@ -209,24 +217,23 @@ interface Equipo {
   proveedor?: string;                    // Nombre del distribuidor o proveedor
 
   // Póliza de Seguro
-  tienePoliza?: boolean;                 // Indicador de aseguramiento
-  companiaSeguro?: string;               // Nombre de la aseguradora
+  tienePolizaSeguro?: boolean;           // Check booleano de vigencia de póliza de seguro
+  aseguradora?: string;                  // Nombre de la aseguradora (AXA, GNP, etc.)
   numeroPoliza?: string;                 // Número o folio de la póliza
-  fechaInicioPoliza?: string;            // Inicio de cobertura
-  fechaFinPoliza?: string;               // Término de cobertura
-  sumaAsegurada?: number;                // Monto asegurado
-  deducible?: string;                    // Condiciones de deducible
-  contactoAseguradora?: string;          // Teléfono o contacto de siniestros
+  vigenciaPolizaInicio?: string;         // Inicio de cobertura
+  vigenciaPolizaFin?: string;            // Término de cobertura
 
   // Garantía del Fabricante / Proveedor
+  tieneGarantia?: boolean;               // Check booleano de vigencia técnica de garantía
   fechaInicioGarantia?: string;          // Inicio de vigencia de garantía
-  fechaVencimientoGarantia?: string;     // Fin de garantía
+  fechaVencimientoGarantia?: string;     // Fin de vigencia de garantía
   tipoGarantia?: string;                 // "On-site", "Carry-in", "Extendida"
   proveedorGarantia?: string;            // Entidad que otorga el soporte
 
-  // Protección Antivirus (Trend Micro)
-  tieneAntivirus?: boolean;
-  antivirusMarca?: string;               // "Trend Micro"
+  // Protección Antivirus
+  tieneAntivirus?: boolean;              // Check de instalación de antivirus
+  antivirusTieneVigencia?: boolean;      // Check booleano de vigencia de licencia de antivirus
+  antivirusMarca?: string;               // "Trend Micro", "ESET", etc.
   antivirusAplicativo?: string;          // "Trend Micro Vision One Endpoint Security"
   antivirusVersion?: string;             // Versión del agente instalado
   antivirusEstado?: 'Protegido' | 'Advertencia' | 'Vulnerable' | 'Sin Protección';
@@ -370,18 +377,29 @@ interface Invitacion {
 
 ---
 
-## 7. Arquitectura Resiliente de Adjuntos y Archivos (`fileUploadService.ts`)
+## 7. Arquitectura Resiliente de Adjuntos y Archivos (`fileUploadService.ts` y `/api/upload`)
 
-Para evitar bloqueos de la interfaz y fallos en caso de indisponibilidad de buckets de almacenamiento en la nube, el sistema implementa un motor de procesamiento resiliente (`src/services/fileUploadService.ts`):
+Para garantizar alta disponibilidad, velocidad y evitar bloqueos en la interfaz o desbordamientos del límite de 1 MB por documento en Firestore, el sistema implementa una arquitectura híbrida de almacenamiento y procesamiento resiliente:
 
 1. **Optimización y Compresión en Cliente**:
-   - **Imágenes (Evidencias fotográficas):** Se procesan automáticamente mediante HTML5 Canvas, escalando proporcionalmente a un máximo de 1280x1280px con compresión JPEG al 82%. Esto reduce archivos de 5-10 MB a un promedio de 80-200 KB sin pérdida apreciable de nitidez para diagnósticos de TI.
-   - **Documentos PDF e Informes:** Se codifican eficientemente a Data URLs Base64 garantizando su conservación e integridad inmediata.
-2. **Estrategia Fallback sin Bloqueos:**
-   - La carga intenta conectarse a Firebase Storage con un temporizador estricto de 1.5 segundos (`Promise.race`).
-   - Si el bucket no se encuentra configurado o no responde, el sistema conmuta instantáneamente al almacenamiento seguro integrado, evitando que los modales se queden en estado de espera infinito ("Subiendo archivo...") y permitiendo guardar los reportes al instante.
-3. **Apertura Universal Segura (`openDocumentOrEvidence`):**
-   - Transforma los Data URLs a objetos `Blob` nativos temporales (`URL.createObjectURL(blob)`), lo cual previene la restricción de seguridad de Google Chrome (*"Not allowed to navigate top frame to data URL"*) y permite visualizar e imprimir PDFs e imágenes en nuevas pestañas sin errores.
+   - **Imágenes (Evidencias fotográficas):** Se procesan automáticamente mediante HTML5 Canvas, escalando proporcionalmente a un máximo de 1280x1280px con compresión JPEG optimizada al 78%. Esto reduce archivos de 5–15 MB a 80–180 KB sin pérdida apreciable de nitidez para inspección de hardware y número de serie.
+   - **Documentos PDF e Informes:** Se procesan en bloques binarios Base64 manteniendo la fidelidad del documento técnico o reporte de soporte.
+
+2. **Carga Directa a Backend `/api/upload` con Almacenamiento Estático `/api/files/...`:**
+   - La aplicación prioriza el endpoint backend `POST /api/upload`, validado mediante token de sesión.
+   - El servidor guarda el archivo en el sistema de archivos del servidor bajo `/uploads/{folder}/` y genera una URL pública optimizada (ej: `/api/files/tickets/174148..._evidencia.pdf`).
+   - Esto almacena en Firestore únicamente una cadena de texto ligera de 40-60 caracteres, previniendo que Data URLs extensas inflen los documentos de Firestore y bloqueen el guardado con errores de cuota o timeouts.
+
+3. **Estrategia Fallback de Contingencia:**
+   - Si el endpoint del servidor no responde o hay pérdida momentánea de conexión, se evalúa Firebase Storage (con timeout controlado de 2.5s).
+   - En caso de contingencia extrema, solo se permiten Data URLs directas si el tamaño es estrictamente menor a 650 KB, garantizando que el documento se guarde sin comprometer Firestore.
+
+4. **Prevención de Bloqueos en la Interfaz (UX de Tickets):**
+   - El formulario de tickets implementa los estados reactivos `ticketUploadingFile`, `ticketUploadingReport` e `isSubmittingTicket`.
+   - Se muestra un indicador de carga animado (*"Guardando reporte..."*) y se deshabilitan los botones de guardado durante la subida, evitando clics duplicados o tickets colgados.
+
+5. **Apertura Universal Segura (`openDocumentOrEvidence`):**
+   - Para Data URLs o enlaces directos `/api/files/...`, la función convierte los datos a un objeto `Blob` nativo con `URL.createObjectURL(blob)`, o abre directamente la URL del servidor en una nueva pestaña segura (`noopener,noreferrer`), eludiendo las restricciones de navegación segura de navegadores modernos como Google Chrome.
 
 ---
 

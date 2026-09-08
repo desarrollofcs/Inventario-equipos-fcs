@@ -90,11 +90,13 @@ const FIELD_LABELS: Record<string, string> = {
   sistemaOperativo: 'Sistema Operativo',
   estado: 'Estado del Equipo',
   operatividad: 'Operatividad',
+  estaAsignado: 'Equipo Asignado a Colaborador',
   usuarioAsignadoNombre: 'Usuario Asignado',
   usuarioAsignadoPuesto: 'Puesto / Cargo',
   usuarioAsignadoDireccion: 'Dirección a la que pertenece',
   area: 'Área / Departamento',
   ubicacion: 'Ubicación Física / Sede',
+  tieneGarantia: 'Vigencia de Garantía Técnica',
   fechaCompra: 'Fecha de Compra',
   fechaInicioGarantia: 'Inicio de Garantía',
   fechaVencimientoGarantia: 'Vencimiento de Garantía',
@@ -105,9 +107,11 @@ const FIELD_LABELS: Record<string, string> = {
   proveedor: 'Proveedor',
   costo: 'Costo de Adquisición',
   moneda: 'Moneda',
+  tienePolizaSeguro: 'Vigencia de Póliza de Seguro',
   numeroPoliza: 'Número de Póliza',
   aseguradora: 'Aseguradora',
   tieneAntivirus: 'Tiene Antivirus',
+  antivirusTieneVigencia: 'Vigencia de Licencia Antivirus',
   antivirusMarca: 'Marca de Antivirus',
   antivirusAplicativo: 'Aplicativo Antivirus',
   antivirusVigencia: 'Vigencia de Antivirus',
@@ -665,10 +669,14 @@ export default function Equipos() {
           aseguradora: row.aseguradora || '',
           vigenciaPolizaInicio: row.vigenciaPolizaInicio || '',
           vigenciaPolizaFin: row.vigenciaPolizaFin || '',
+          tieneGarantia: Boolean(row.tieneGarantia ?? (row.fechaVencimientoGarantia || row.proveedorGarantia)),
+          tienePolizaSeguro: Boolean(row.tienePolizaSeguro ?? (row.numeroPoliza || row.vigenciaPolizaFin || row.aseguradora)),
           tieneAntivirus: Boolean(row.tieneAntivirus || row.antivirusMarca || row.antivirusAplicativo),
+          antivirusTieneVigencia: Boolean(row.antivirusTieneVigencia ?? (row.antivirusVigencia)),
           antivirusMarca: row.antivirusMarca || '',
           antivirusAplicativo: row.antivirusAplicativo || '',
           antivirusVigencia: row.antivirusVigencia || '',
+          estaAsignado: Boolean(row.estaAsignado ?? (row.estado === 'En uso' || row.usuarioAsignadoNombre)),
           usuarioAsignadoNombre: row.usuarioAsignadoNombre || '',
           area: row.area || '',
           ubicacion: row.ubicacion || '',
@@ -946,6 +954,7 @@ export default function Equipos() {
   const [viewingTicket, setViewingTicket] = useState<any | null>(null);
   const [ticketUploadingFile, setTicketUploadingFile] = useState(false);
   const [ticketUploadingReport, setTicketUploadingReport] = useState(false);
+  const [isSubmittingTicket, setIsSubmittingTicket] = useState(false);
   const [ticketFormData, setTicketFormData] = useState({
     numeroTicket: '',
     detalle: '',
@@ -1386,6 +1395,8 @@ export default function Equipos() {
     sistemaOperativo: '',
     estado: 'Disponible',
     operatividad: 'Operativo',
+    // Control de vigencias y asignación
+    tieneGarantia: false,
     fechaCompra: '',
     fechaInicioGarantia: '',
     fechaVencimientoGarantia: '',
@@ -1396,14 +1407,17 @@ export default function Equipos() {
     proveedor: '',
     costo: 0,
     moneda: 'MXN',
+    tienePolizaSeguro: true,
     numeroPoliza: 'ENA910900700',
     aseguradora: 'Axa Seguros',
     vigenciaPolizaInicio: '2026-05-01',
     vigenciaPolizaFin: '2027-05-01',
     tieneAntivirus: false,
+    antivirusTieneVigencia: false,
     antivirusMarca: '',
     antivirusAplicativo: '',
     antivirusVigencia: '',
+    estaAsignado: false,
     usuarioAsignadoId: '',
     usuarioAsignadoNombre: '',
     area: '',
@@ -1570,16 +1584,40 @@ export default function Equipos() {
   const handleOpenModal = (equipo: Equipo | null = null) => {
     if (equipo) {
       setEditingEquipo(equipo);
+      const isAssigned = equipo.estaAsignado !== undefined 
+        ? equipo.estaAsignado 
+        : Boolean(equipo.usuarioAsignadoNombre && equipo.usuarioAsignadoNombre.trim() !== '');
+
+      const hasWarranty = equipo.tieneGarantia !== undefined
+        ? equipo.tieneGarantia
+        : Boolean(equipo.fechaVencimientoGarantia || equipo.tipoGarantia || equipo.proveedorGarantia);
+
+      const hasInsurance = equipo.tienePolizaSeguro !== undefined
+        ? equipo.tienePolizaSeguro
+        : Boolean(equipo.numeroPoliza || equipo.vigenciaPolizaFin);
+
+      const hasAntivirus = equipo.tieneAntivirus !== undefined 
+        ? equipo.tieneAntivirus 
+        : !isPedroCarrasco(equipo.usuarioAsignadoNombre);
+
+      const hasAvValidity = equipo.antivirusTieneVigencia !== undefined
+        ? equipo.antivirusTieneVigencia
+        : Boolean(equipo.antivirusVigencia);
+
       setFormData({
         ...equipo,
-        numeroPoliza: equipo.numeroPoliza || 'ENA910900700',
-        aseguradora: equipo.aseguradora || 'Axa Seguros',
-        vigenciaPolizaInicio: equipo.vigenciaPolizaInicio || '2026-05-01',
-        vigenciaPolizaFin: equipo.vigenciaPolizaFin || '2027-05-01',
-        tieneAntivirus: equipo.tieneAntivirus !== undefined ? equipo.tieneAntivirus : !isPedroCarrasco(equipo.usuarioAsignadoNombre),
-        antivirusMarca: equipo.antivirusMarca || (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : 'Trend Micro'),
-        antivirusAplicativo: equipo.antivirusAplicativo || (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : 'Apex One Security Agent'),
-        antivirusVigencia: equipo.antivirusVigencia || (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : '2026-11-19'),
+        estaAsignado: isAssigned,
+        tieneGarantia: hasWarranty,
+        tienePolizaSeguro: hasInsurance,
+        numeroPoliza: equipo.numeroPoliza || (hasInsurance ? 'ENA910900700' : ''),
+        aseguradora: equipo.aseguradora || (hasInsurance ? 'Axa Seguros' : ''),
+        vigenciaPolizaInicio: equipo.vigenciaPolizaInicio || (hasInsurance ? '2026-05-01' : ''),
+        vigenciaPolizaFin: equipo.vigenciaPolizaFin || (hasInsurance ? '2027-05-01' : ''),
+        tieneAntivirus: hasAntivirus,
+        antivirusTieneVigencia: hasAvValidity,
+        antivirusMarca: equipo.antivirusMarca || (hasAntivirus ? (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : 'Trend Micro') : ''),
+        antivirusAplicativo: equipo.antivirusAplicativo || (hasAntivirus ? (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : 'Apex One Security Agent') : ''),
+        antivirusVigencia: equipo.antivirusVigencia || (hasAntivirus && hasAvValidity ? (isPedroCarrasco(equipo.usuarioAsignadoNombre) ? '' : '2026-11-19') : ''),
         usuarioAsignadoNombre: equipo.usuarioAsignadoNombre || '',
         usuarioAsignadoId: equipo.usuarioAsignadoId || '',
         area: equipo.area || '',
@@ -1615,6 +1653,8 @@ export default function Equipos() {
         sistemaOperativo: '',
         estado: 'Disponible',
         operatividad: 'Operativo',
+        // Control de vigencias y asignación
+        tieneGarantia: false,
         fechaCompra: '',
         fechaInicioGarantia: '',
         fechaVencimientoGarantia: '',
@@ -1625,14 +1665,17 @@ export default function Equipos() {
         proveedor: '',
         costo: 0,
         moneda: 'MXN',
+        tienePolizaSeguro: true,
         numeroPoliza: 'ENA910900700',
         aseguradora: 'Axa Seguros',
         vigenciaPolizaInicio: '2026-05-01',
         vigenciaPolizaFin: '2027-05-01',
         tieneAntivirus: true,
+        antivirusTieneVigencia: true,
         antivirusMarca: 'Trend Micro',
         antivirusAplicativo: 'Apex One Security Agent',
         antivirusVigencia: '2026-11-19',
+        estaAsignado: false,
         usuarioAsignadoId: '',
         usuarioAsignadoNombre: '',
         area: '',
@@ -1689,8 +1732,7 @@ export default function Equipos() {
     try {
       const result = await processAndUploadFile(
         file, 
-        `tickets/${viewingEquipo.id}`,
-        { maxSizeMB: 3.5, timeoutMs: 1500 }
+        `tickets/${viewingEquipo.id}`
       );
 
       if (field === 'evidencia') {
@@ -1724,11 +1766,18 @@ export default function Equipos() {
   const handleTicketSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!viewingEquipo) return;
+
+    if (ticketUploadingFile || ticketUploadingReport) {
+      alert("Por favor espera a que termine de procesarse y adjuntarse el archivo antes de guardar el reporte.");
+      return;
+    }
+
     if (!ticketFormData.detalle || !ticketFormData.personalSoporte) {
       alert("Por favor llena los campos obligatorios (Detalle y Personal de soporte).");
       return;
     }
 
+    setIsSubmittingTicket(true);
     try {
       await addDoc(collection(db, 'tickets'), {
         equipoId: viewingEquipo.id,
@@ -1786,7 +1835,9 @@ export default function Equipos() {
       setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
     } catch (error: any) {
       console.error("Error creating ticket:", error);
-      alert("Error al registrar el ticket: " + error.message);
+      alert("Error al registrar el ticket: " + (error.message || 'Error de conexión'));
+    } finally {
+      setIsSubmittingTicket(false);
     }
   };
 
@@ -1833,6 +1884,8 @@ export default function Equipos() {
           return '';
         };
 
+        const warrantyDetected = Boolean(info.tipoGarantia || cleanDates(info.fechaVencimientoGarantia));
+
         setFormData(prev => ({
           ...prev,
           serviceTag: tag.toUpperCase(),
@@ -1844,6 +1897,7 @@ export default function Equipos() {
           capacidadAlmacenamiento: info.capacidadAlmacenamiento || prev.capacidadAlmacenamiento || '',
           tamanoPantalla: info.tamanoPantalla || prev.tamanoPantalla || '',
           sistemaOperativo: info.sistemaOperativo || prev.sistemaOperativo || '',
+          tieneGarantia: warrantyDetected ? true : prev.tieneGarantia,
           tipoGarantia: info.tipoGarantia || prev.tipoGarantia || '',
           proveedorGarantia: info.proveedorGarantia || prev.proveedorGarantia || 'Lenovo Premier Support',
           fechaInicioGarantia: cleanDates(info.fechaInicioGarantia) || prev.fechaInicioGarantia || '',
@@ -1866,6 +1920,66 @@ export default function Equipos() {
 
     try {
       let finalFormData = { ...formData };
+
+      // Normalización de estados de vigencia y asignación
+      if (!finalFormData.tieneGarantia) {
+        finalFormData.tieneGarantia = false;
+        finalFormData.fechaInicioGarantia = '';
+        finalFormData.fechaVencimientoGarantia = '';
+        finalFormData.tipoGarantia = '';
+        finalFormData.proveedorGarantia = '';
+      } else {
+        finalFormData.tieneGarantia = true;
+      }
+
+      if (!finalFormData.tienePolizaSeguro) {
+        finalFormData.tienePolizaSeguro = false;
+        finalFormData.numeroPoliza = '';
+        finalFormData.aseguradora = '';
+        finalFormData.vigenciaPolizaInicio = '';
+        finalFormData.vigenciaPolizaFin = '';
+      } else {
+        finalFormData.tienePolizaSeguro = true;
+      }
+
+      if (!finalFormData.tieneAntivirus) {
+        finalFormData.tieneAntivirus = false;
+        finalFormData.antivirusTieneVigencia = false;
+        finalFormData.antivirusMarca = '';
+        finalFormData.antivirusAplicativo = '';
+        finalFormData.antivirusVigencia = '';
+      } else {
+        finalFormData.tieneAntivirus = true;
+        if (finalFormData.antivirusTieneVigencia === false) {
+          finalFormData.antivirusVigencia = '';
+        }
+      }
+
+      if (!finalFormData.estaAsignado) {
+        finalFormData.estaAsignado = false;
+        finalFormData.usuarioAsignadoId = '';
+        finalFormData.usuarioAsignadoNombre = '';
+        finalFormData.usuarioAsignadoPuesto = '';
+        finalFormData.usuarioAsignadoDireccion = '';
+        finalFormData.area = '';
+        finalFormData.ubicacion = '';
+        finalFormData.usuarioAsignadoTipo = 'Interno';
+        finalFormData.usuarioAsignadoNoEmpleado = '';
+        finalFormData.fechaInicioAsignacion = '';
+        finalFormData.fechaFinAsignacion = '';
+        if (finalFormData.estado === 'En uso') {
+          finalFormData.estado = 'Disponible';
+        }
+      } else {
+        finalFormData.estaAsignado = true;
+        if (!finalFormData.usuarioAsignadoNombre || !finalFormData.usuarioAsignadoNombre.trim()) {
+          alert("Has marcado que el equipo se encuentra asignado. Por favor ingresa el nombre del usuario o desmarca la casilla '¿Este equipo se encuentra asignado?'.");
+          return;
+        }
+        if (finalFormData.estado === 'Disponible') {
+          finalFormData.estado = 'En uso';
+        }
+      }
 
       if (editingEquipo && pendingFacturaFile) {
         const result = await processAndUploadFile(
@@ -4686,8 +4800,15 @@ export default function Equipos() {
                       <select 
                         required
                         value={formData.estado}
-                        onChange={(e) => setFormData({ ...formData, estado: e.target.value as EquipmentStatus })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        onChange={(e) => {
+                          const newStatus = e.target.value as EquipmentStatus;
+                          setFormData(prev => ({
+                            ...prev,
+                            estado: newStatus,
+                            estaAsignado: newStatus === 'En uso' ? true : (newStatus === 'Disponible' ? false : prev.estaAsignado)
+                          }));
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
                       >
                         <option value="Disponible">Disponible</option>
                         <option value="En uso">En uso</option>
@@ -4751,124 +4872,250 @@ export default function Equipos() {
 
                 {/* Sección: Garantía Técnica */}
                 <div className="space-y-6 pt-6 border-t border-slate-100">
-                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-emerald-600 pl-3">
-                    <ShieldCheck size={16} className="text-emerald-600" />
-                    Garantía (Hardware / Soporte)
-                  </h5>
-                  <div className="grid gap-6 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Proveedor de Soporte</label>
-                      <input 
-                        type="text" placeholder="Ej: Lenovo Premier Support"
-                        value={formData.proveedorGarantia}
-                        onChange={(e) => setFormData({ ...formData, proveedorGarantia: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Cobertura</label>
-                      <input 
-                        type="text" placeholder="Ej: En sitio 3 años / NBD"
-                        value={formData.tipoGarantia}
-                        onChange={(e) => setFormData({ ...formData, tipoGarantia: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha Inicio Garantía</label>
-                      <input 
-                        type="date"
-                        value={formData.fechaInicioGarantia || ''}
-                        onChange={(e) => setFormData({ ...formData, fechaInicioGarantia: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vencimiento Garantía</label>
-                      <input 
-                        type="date"
-                        value={formData.fechaVencimientoGarantia || ''}
-                        onChange={(e) => setFormData({ ...formData, fechaVencimientoGarantia: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-emerald-600 pl-3">
+                      <ShieldCheck size={16} className="text-emerald-600" />
+                      Garantía (Hardware / Soporte)
+                    </h5>
                   </div>
+
+                  {/* Checkbox de Vigencia de Garantía */}
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-emerald-50/70 border border-emerald-200/70 p-3.5 rounded-xl">
+                    <label htmlFor="tieneGarantia" className="flex items-center gap-3 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        id="tieneGarantia"
+                        checked={formData.tieneGarantia ?? false}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setFormData(prev => ({
+                            ...prev,
+                            tieneGarantia: checked,
+                            ...(checked ? {} : {
+                              fechaInicioGarantia: '',
+                              fechaVencimientoGarantia: '',
+                              tipoGarantia: '',
+                              proveedorGarantia: ''
+                            })
+                          }));
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      />
+                      <div>
+                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo cuenta con Garantía técnica vigente?</span>
+                        <span className="text-[11px] text-slate-500">Habilita el seguimiento de soporte de fabricante y alertas de vencimiento de garantía.</span>
+                      </div>
+                    </label>
+                    <span className={cn(
+                      "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
+                      formData.tieneGarantia ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
+                    )}>
+                      {formData.tieneGarantia ? "Con Vigencia" : "Sin Vigencia"}
+                    </span>
+                  </div>
+
+                  {formData.tieneGarantia ? (
+                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 border border-slate-100 p-5 rounded-2xl">
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Proveedor de Soporte</label>
+                        <input 
+                          type="text" placeholder="Ej: Lenovo Premier Support / Dell ProSupport"
+                          value={formData.proveedorGarantia || ''}
+                          onChange={(e) => setFormData({ ...formData, proveedorGarantia: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Cobertura</label>
+                        <input 
+                          type="text" placeholder="Ej: En sitio 3 años / NBD"
+                          value={formData.tipoGarantia || ''}
+                          onChange={(e) => setFormData({ ...formData, tipoGarantia: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha Inicio Garantía</label>
+                        <input 
+                          type="date"
+                          value={formData.fechaInicioGarantia || ''}
+                          onChange={(e) => setFormData({ ...formData, fechaInicioGarantia: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vencimiento Garantía *</label>
+                        <input 
+                          type="date"
+                          required={formData.tieneGarantia}
+                          value={formData.fechaVencimientoGarantia || ''}
+                          onChange={(e) => setFormData({ ...formData, fechaVencimientoGarantia: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-500 flex items-center gap-2.5">
+                      <ShieldCheck size={16} className="text-slate-400 shrink-0" />
+                      <span>Equipo registrado sin garantía técnica vigente. No generará avisos ni recordatorios de expiración de soporte.</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Sección: Póliza de Seguro */}
                 <div className="space-y-6 pt-6 border-t border-slate-100">
-                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
-                    <ShieldAlert size={16} className="text-blue-600" />
-                    Póliza de Seguro (Robo / Siniestro)
-                  </h5>
-                  <div className="grid gap-6 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Aseguradora</label>
-                      <input 
-                        type="text" placeholder="Ej: AXA Seguros / GNP"
-                        value={formData.aseguradora}
-                        onChange={(e) => setFormData({ ...formData, aseguradora: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Póliza</label>
-                      <input 
-                        type="text" placeholder="Número de certificado"
-                        value={formData.numeroPoliza}
-                        onChange={(e) => setFormData({ ...formData, numeroPoliza: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Desde</label>
-                      <input 
-                        type="date"
-                        value={formData.vigenciaPolizaInicio || ''}
-                        onChange={(e) => setFormData({ ...formData, vigenciaPolizaInicio: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Hasta</label>
-                      <input 
-                        type="date"
-                        value={formData.vigenciaPolizaFin || ''}
-                        onChange={(e) => setFormData({ ...formData, vigenciaPolizaFin: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
-                      />
-                    </div>
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
+                      <ShieldAlert size={16} className="text-blue-600" />
+                      Póliza de Seguro (Robo / Siniestro)
+                    </h5>
                   </div>
+
+                  {/* Checkbox de Vigencia de Póliza */}
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-blue-50/70 border border-blue-200/70 p-3.5 rounded-xl">
+                    <label htmlFor="tienePolizaSeguro" className="flex items-center gap-3 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        id="tienePolizaSeguro"
+                        checked={formData.tienePolizaSeguro ?? false}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setFormData(prev => ({
+                            ...prev,
+                            tienePolizaSeguro: checked,
+                            ...(checked ? {
+                              numeroPoliza: prev.numeroPoliza || 'ENA910900700',
+                              aseguradora: prev.aseguradora || 'Axa Seguros',
+                              vigenciaPolizaInicio: prev.vigenciaPolizaInicio || '2026-05-01',
+                              vigenciaPolizaFin: prev.vigenciaPolizaFin || '2027-05-01',
+                            } : {
+                              numeroPoliza: '',
+                              aseguradora: '',
+                              vigenciaPolizaInicio: '',
+                              vigenciaPolizaFin: '',
+                            })
+                          }));
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <div>
+                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo cuenta con Póliza de Seguro vigente?</span>
+                        <span className="text-[11px] text-slate-500">Cobertura activa contra siniestros, extravío o daños materiales.</span>
+                      </div>
+                    </label>
+                    <span className={cn(
+                      "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
+                      formData.tienePolizaSeguro ? "bg-blue-100 text-blue-800" : "bg-slate-200 text-slate-600"
+                    )}>
+                      {formData.tienePolizaSeguro ? "Con Vigencia" : "Sin Póliza"}
+                    </span>
+                  </div>
+
+                  {formData.tienePolizaSeguro ? (
+                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 border border-slate-100 p-5 rounded-2xl">
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Aseguradora</label>
+                        <input 
+                          type="text" placeholder="Ej: AXA Seguros / GNP"
+                          value={formData.aseguradora || ''}
+                          onChange={(e) => setFormData({ ...formData, aseguradora: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Póliza</label>
+                        <input 
+                          type="text" placeholder="Número de certificado"
+                          value={formData.numeroPoliza || ''}
+                          onChange={(e) => setFormData({ ...formData, numeroPoliza: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Desde</label>
+                        <input 
+                          type="date"
+                          value={formData.vigenciaPolizaInicio || ''}
+                          onChange={(e) => setFormData({ ...formData, vigenciaPolizaInicio: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Hasta *</label>
+                        <input 
+                          type="date"
+                          required={formData.tienePolizaSeguro}
+                          value={formData.vigenciaPolizaFin || ''}
+                          onChange={(e) => setFormData({ ...formData, vigenciaPolizaFin: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-500 flex items-center gap-2.5">
+                      <ShieldAlert size={16} className="text-slate-400 shrink-0" />
+                      <span>Equipo sin póliza de seguro asignada. No generará alertas de vencimiento de cobertura.</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Sección: Protección de Antivirus */}
                 <div className="space-y-6 pt-6 border-t border-slate-100">
-                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-teal-600 pl-3">
-                    <ShieldCheck size={16} className="text-teal-600" />
-                    Protección de Antivirus
-                  </h5>
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-teal-600 pl-3">
+                      <ShieldCheck size={16} className="text-teal-600" />
+                      Protección de Antivirus
+                    </h5>
+                  </div>
+
+                  {/* Checkbox de Cuenta con Antivirus */}
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-teal-50/70 border border-teal-200/70 p-3.5 rounded-xl">
+                    <label htmlFor="tieneAntivirus" className="flex items-center gap-3 cursor-pointer select-none">
                       <input 
                         type="checkbox"
                         id="tieneAntivirus"
                         checked={formData.tieneAntivirus || false}
-                        onChange={(e) => setFormData({ ...formData, tieneAntivirus: e.target.checked })}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setFormData(prev => ({
+                            ...prev,
+                            tieneAntivirus: checked,
+                            antivirusTieneVigencia: checked ? (prev.antivirusTieneVigencia ?? true) : false,
+                            ...(checked ? {
+                              antivirusMarca: prev.antivirusMarca || 'Trend Micro',
+                              antivirusAplicativo: prev.antivirusAplicativo || 'Apex One Security Agent',
+                              antivirusVigencia: prev.antivirusVigencia || '2026-11-19'
+                            } : {
+                              antivirusMarca: '',
+                              antivirusAplicativo: '',
+                              antivirusVigencia: ''
+                            })
+                          }));
+                        }}
                         className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
                       />
-                      <label htmlFor="tieneAntivirus" className="text-sm font-semibold text-slate-700 cursor-pointer select-none">
-                        ¿Este equipo cuenta con protección de Antivirus?
-                      </label>
-                    </div>
+                      <div>
+                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo cuenta con protección de Antivirus?</span>
+                        <span className="text-[11px] text-slate-500">Agente de seguridad de endpoints y protección activa frente a amenazas.</span>
+                      </div>
+                    </label>
+                    <span className={cn(
+                      "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
+                      formData.tieneAntivirus ? "bg-teal-100 text-teal-800" : "bg-slate-200 text-slate-600"
+                    )}>
+                      {formData.tieneAntivirus ? "Protegido" : "Sin Antivirus"}
+                    </span>
+                  </div>
 
-                    {formData.tieneAntivirus && (
-                      <div className="grid gap-6 sm:grid-cols-3 bg-slate-50 border border-slate-100 p-5 rounded-2xl animate-fade-in">
+                  {formData.tieneAntivirus ? (
+                    <div className="space-y-4 bg-slate-50 border border-slate-100 p-5 rounded-2xl animate-fade-in">
+                      <div className="grid gap-6 sm:grid-cols-2">
                         <div>
                           <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Marca / Distribuidor *</label>
                           <input 
                             type="text" 
                             required={formData.tieneAntivirus}
-                            placeholder="Ej: ESET, Kaspersky, Sophos"
+                            placeholder="Ej: ESET, Kaspersky, Sophos, Trend Micro"
                             value={formData.antivirusMarca || ''}
                             onChange={(e) => setFormData({ ...formData, antivirusMarca: e.target.value })}
                             className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
@@ -4879,25 +5126,61 @@ export default function Equipos() {
                           <input 
                             type="text" 
                             required={formData.tieneAntivirus}
-                            placeholder="Ej: Endpoint Security, Pro"
+                            placeholder="Ej: Endpoint Security, Apex One"
                             value={formData.antivirusAplicativo || ''}
                             onChange={(e) => setFormData({ ...formData, antivirusAplicativo: e.target.value })}
                             className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
                           />
                         </div>
-                        <div>
-                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia (Expiración) *</label>
-                          <input 
-                            type="date"
-                            required={formData.tieneAntivirus}
-                            value={formData.antivirusVigencia || ''}
-                            onChange={(e) => setFormData({ ...formData, antivirusVigencia: e.target.value })}
-                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
-                          />
-                        </div>
                       </div>
-                    )}
-                  </div>
+
+                      {/* Sub-check de Vigencia de Antivirus */}
+                      <div className="pt-3 border-t border-slate-200/60">
+                        <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+                          <label htmlFor="antivirusTieneVigencia" className="flex items-center gap-2 cursor-pointer select-none">
+                            <input 
+                              type="checkbox"
+                              id="antivirusTieneVigencia"
+                              checked={formData.antivirusTieneVigencia ?? Boolean(formData.antivirusVigencia)}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setFormData(prev => ({
+                                  ...prev,
+                                  antivirusTieneVigencia: checked,
+                                  antivirusVigencia: checked ? (prev.antivirusVigencia || '2026-11-19') : ''
+                                }));
+                              }}
+                              className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                            />
+                            <span className="text-xs font-bold text-slate-700">¿La licencia de Antivirus tiene vigencia / fecha límite?</span>
+                          </label>
+                          <span className="text-[10px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 font-mono">
+                            {(formData.antivirusTieneVigencia ?? Boolean(formData.antivirusVigencia)) ? "Con Vigencia" : "Licencia Permanente / Sin Vencimiento"}
+                          </span>
+                        </div>
+
+                        {(formData.antivirusTieneVigencia ?? Boolean(formData.antivirusVigencia)) ? (
+                          <div className="max-w-xs animate-fade-in">
+                            <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia de Licencia (Expiración) *</label>
+                            <input 
+                              type="date"
+                              required={formData.tieneAntivirus && (formData.antivirusTieneVigencia ?? Boolean(formData.antivirusVigencia))}
+                              value={formData.antivirusVigencia || ''}
+                              onChange={(e) => setFormData({ ...formData, antivirusVigencia: e.target.value })}
+                              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-slate-500 italic">La licencia se considera activa sin caducidad; no generará alertas de renovación periódica.</p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-500 flex items-center gap-2.5">
+                      <ShieldCheck size={16} className="text-slate-400 shrink-0" />
+                      <span>Equipo sin antivirus registrado.</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Sección: Adquisición */}
@@ -5116,173 +5399,234 @@ export default function Equipos() {
 
                 {/* Sección: Asignación */}
                 <div className="space-y-6 pt-6 border-t border-slate-100">
-                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-indigo-600 pl-3">
-                    <User size={16} className="text-indigo-600" />
-                    Asignación de Usuario
-                  </h5>
-                  <div className="grid gap-6 sm:grid-cols-2">
-                    <div className="col-span-full">
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del Usuario</label>
-                      <input 
-                        type="text"
-                        placeholder="Ej: Federico Domingo Gomez"
-                        value={formData.usuarioAsignadoNombre || ''}
-                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoNombre: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
-                      />
-                      
-                      <div className="mt-2.5">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">O seleccionar de la plataforma:</span>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setFormData({ 
-                              ...formData, 
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-indigo-600 pl-3">
+                      <User size={16} className="text-indigo-600" />
+                      Asignación de Usuario
+                    </h5>
+                  </div>
+
+                  {/* Checkbox de Asignado */}
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-indigo-50/70 border border-indigo-200/70 p-3.5 rounded-xl">
+                    <label htmlFor="estaAsignado" className="flex items-center gap-3 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        id="estaAsignado"
+                        checked={formData.estaAsignado ?? false}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setFormData(prev => ({
+                            ...prev,
+                            estaAsignado: checked,
+                            estado: checked 
+                              ? (prev.estado === 'Disponible' ? 'En uso' : prev.estado) 
+                              : (prev.estado === 'En uso' ? 'Disponible' : prev.estado),
+                            ...(checked ? {
+                              fechaInicioAsignacion: prev.fechaInicioAsignacion || new Date().toISOString().split('T')[0]
+                            } : {
                               usuarioAsignadoId: '',
                               usuarioAsignadoNombre: '',
+                              usuarioAsignadoPuesto: '',
+                              usuarioAsignadoDireccion: '',
                               area: '',
                               ubicacion: '',
-                              usuarioAsignadoDireccion: '',
-                              usuarioAsignadoPuesto: '',
-                              usuarioAsignadoTipo: 'Interno',
                               usuarioAsignadoNoEmpleado: '',
                               fechaInicioAsignacion: '',
                               fechaFinAsignacion: '',
-                            })}
-                            className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-blue-50 text-blue-600 border border-blue-100 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
-                          >
-                            Nuevo Usuario
-                          </button>
-                          {usuarios.length > 0 && usuarios.slice(0, 5).map(u => (
+                            })
+                          }));
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                      />
+                      <div>
+                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo se encuentra actualmente asignado a un colaborador?</span>
+                        <span className="text-[11px] text-slate-500">Marca si está asignado a un usuario; desmarca si se encuentra disponible en inventario.</span>
+                      </div>
+                    </label>
+                    <span className={cn(
+                      "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
+                      formData.estaAsignado ? "bg-indigo-100 text-indigo-800" : "bg-slate-200 text-slate-600"
+                    )}>
+                      {formData.estaAsignado ? "Asignado (En uso)" : "Disponible (Sin Asignar)"}
+                    </span>
+                  </div>
+
+                  {formData.estaAsignado ? (
+                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 border border-slate-100 p-5 rounded-2xl">
+                      <div className="col-span-full">
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del Usuario *</label>
+                        <input 
+                          type="text"
+                          required={formData.estaAsignado}
+                          placeholder="Ej: Federico Domingo Gomez"
+                          value={formData.usuarioAsignadoNombre || ''}
+                          onChange={(e) => setFormData({ ...formData, usuarioAsignadoNombre: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                        />
+                        
+                        <div className="mt-2.5">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">O seleccionar de la plataforma:</span>
+                          <div className="flex flex-wrap gap-2">
                             <button
-                              key={u.id}
                               type="button"
                               onClick={() => setFormData({ 
                                 ...formData, 
-                                usuarioAsignadoId: u.id,
-                                usuarioAsignadoNombre: u.nombreCompleto,
-                                area: u.area || '',
-                                ubicacion: u.ubicacion || '',
-                                usuarioAsignadoDireccion: u.direccion || 'Dirección de TI',
-                                usuarioAsignadoPuesto: u.puesto || '',
-                                usuarioAsignadoTipo: u.rol === 'Consulta' ? 'Externo' : 'Interno',
-                                usuarioAsignadoNoEmpleado: (u as any).numeroEmpleado || '',
+                                usuarioAsignadoId: '',
+                                usuarioAsignadoNombre: '',
+                                area: '',
+                                ubicacion: '',
+                                usuarioAsignadoDireccion: '',
+                                usuarioAsignadoPuesto: '',
+                                usuarioAsignadoTipo: 'Interno',
+                                usuarioAsignadoNoEmpleado: '',
                                 fechaInicioAsignacion: new Date().toISOString().split('T')[0],
+                                fechaFinAsignacion: '',
                               })}
-                              className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 border border-transparent hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-100 transition-colors cursor-pointer font-sans"
+                              className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-blue-50 text-blue-600 border border-blue-100 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
                             >
-                              {u.nombreCompleto}
+                              Limpiar Selección
                             </button>
-                          ))}
+                            {usuarios.length > 0 && usuarios.slice(0, 5).map(u => (
+                              <button
+                                key={u.id}
+                                type="button"
+                                onClick={() => setFormData({ 
+                                  ...formData, 
+                                  usuarioAsignadoId: u.id,
+                                  usuarioAsignadoNombre: u.nombreCompleto,
+                                  area: u.area || '',
+                                  ubicacion: u.ubicacion || '',
+                                  usuarioAsignadoDireccion: u.direccion || 'Dirección de TI',
+                                  usuarioAsignadoPuesto: u.puesto || '',
+                                  usuarioAsignadoTipo: u.rol === 'Consulta' ? 'Externo' : 'Interno',
+                                  usuarioAsignadoNoEmpleado: (u as any).numeroEmpleado || '',
+                                  fechaInicioAsignacion: new Date().toISOString().split('T')[0],
+                                })}
+                                className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-white text-slate-600 border border-slate-200 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-100 transition-colors cursor-pointer font-sans"
+                              >
+                                {u.nombreCompleto}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Cargo</label>
-                      <input 
-                        type="text" 
-                        placeholder="Ej: Administrador de Bases de Datos"
-                        value={formData.usuarioAsignadoPuesto || ''}
-                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoPuesto: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
-                      />
-                    </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Cargo</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej: Administrador de Bases de Datos"
+                          value={formData.usuarioAsignadoPuesto || ''}
+                          onChange={(e) => setFormData({ ...formData, usuarioAsignadoPuesto: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Dirección a la que pertenece</label>
-                      <input 
-                        type="text" 
-                        placeholder="Ej: Dirección de Tecnologías de la Información"
-                        value={formData.usuarioAsignadoDireccion || ''}
-                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoDireccion: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
-                      />
-                    </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Dirección a la que pertenece</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej: Dirección de Tecnologías de la Información"
+                          value={formData.usuarioAsignadoDireccion || ''}
+                          onChange={(e) => setFormData({ ...formData, usuarioAsignadoDireccion: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Área / Departamento</label>
-                      <input 
-                        type="text" 
-                        placeholder="Ej: Infraestructura TI"
-                        value={formData.area || ''}
-                        onChange={(e) => setFormData({ ...formData, area: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
-                      />
-                    </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Área / Departamento</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej: Infraestructura TI"
+                          value={formData.area || ''}
+                          onChange={(e) => setFormData({ ...formData, area: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Sede</label>
-                      <input 
-                        type="text" 
-                        placeholder="Ej: Presa Falcón - Piso 20 / Home Office"
-                        value={formData.ubicacion || ''}
-                        onChange={(e) => setFormData({ ...formData, ubicacion: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
-                      />
-                    </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Sede</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej: Presa Falcón - Piso 20 / Home Office"
+                          value={formData.ubicacion || ''}
+                          onChange={(e) => setFormData({ ...formData, ubicacion: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Usuario</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setFormData({ ...formData, usuarioAsignadoTipo: 'Interno' })}
-                          className={cn(
-                            "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
-                            formData.usuarioAsignadoTipo === 'Interno'
-                              ? "border-blue-600 bg-blue-50 text-blue-700 shadow-sm"
-                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                          )}
-                        >
-                          👤 Interno
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFormData({ ...formData, usuarioAsignadoTipo: 'Externo' })}
-                          className={cn(
-                            "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
-                            formData.usuarioAsignadoTipo === 'Externo'
-                              ? "border-amber-600 bg-amber-50 text-amber-700 shadow-sm"
-                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                          )}
-                        >
-                          💼 Externo
-                        </button>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Usuario</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, usuarioAsignadoTipo: 'Interno' })}
+                            className={cn(
+                              "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
+                              formData.usuarioAsignadoTipo === 'Interno'
+                                ? "border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                            )}
+                          >
+                            👤 Interno
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, usuarioAsignadoTipo: 'Externo' })}
+                            className={cn(
+                              "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
+                              formData.usuarioAsignadoTipo === 'Externo'
+                                ? "border-amber-600 bg-amber-50 text-amber-700 shadow-sm"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                            )}
+                          >
+                            💼 Externo
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Empleado</label>
+                        <input 
+                          type="text" 
+                          placeholder="Ej: EMP-84920"
+                          value={formData.usuarioAsignadoNoEmpleado || ''}
+                          onChange={(e) => setFormData({ ...formData, usuarioAsignadoNoEmpleado: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-mono font-bold"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Inicio de Asignación</label>
+                        <input 
+                          type="date" 
+                          value={formData.fechaInicioAsignacion || ''}
+                          onChange={(e) => setFormData({ ...formData, fechaInicioAsignacion: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Fin (Opcional)</label>
+                        <input 
+                          type="date" 
+                          value={formData.fechaFinAsignacion || ''}
+                          onChange={(e) => setFormData({ ...formData, fechaFinAsignacion: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans"
+                        />
                       </div>
                     </div>
-
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Empleado</label>
-                      <input 
-                        type="text" 
-                        placeholder="Ej: EMP-84920"
-                        value={formData.usuarioAsignadoNoEmpleado || ''}
-                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoNoEmpleado: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-mono font-bold"
-                      />
+                  ) : (
+                    <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center gap-3 text-slate-600 text-xs">
+                      <div className="h-9 w-9 rounded-xl bg-slate-200/80 flex items-center justify-center shrink-0">
+                        <User size={18} className="text-slate-600" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-slate-700 text-sm">Equipo Disponible en Inventario / Almacén</p>
+                        <p className="text-slate-500 text-xs mt-0.5">El equipo quedará clasificado como "Disponible", sin custodio asignado. Puedes asignarlo a un colaborador en cualquier momento activando la casilla.</p>
+                      </div>
                     </div>
-
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Inicio de Asignación</label>
-                      <input 
-                        type="date" 
-                        value={formData.fechaInicioAsignacion || ''}
-                        onChange={(e) => setFormData({ ...formData, fechaInicioAsignacion: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Fin (Opcional)</label>
-                      <input 
-                        type="date" 
-                        value={formData.fechaFinAsignacion || ''}
-                        onChange={(e) => setFormData({ ...formData, fechaFinAsignacion: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
-                      />
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 <div className="pt-6 border-t border-slate-100">
@@ -5722,17 +6066,25 @@ export default function Equipos() {
                 <div className="fixed bottom-0 right-0 w-full max-w-xl bg-white border-t border-slate-100 p-6 flex gap-4">
                   <button 
                     type="button"
+                    disabled={isSubmittingTicket}
                     onClick={() => setIsTicketModalOpen(false)}
-                    className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                    className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     Cancelar
                   </button>
                   <button 
                     type="submit"
-                    disabled={ticketUploadingFile || ticketUploadingReport}
-                    className="flex-[2] rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-lg hover:opacity-90 transition-all cursor-pointer disabled:opacity-50"
+                    disabled={ticketUploadingFile || ticketUploadingReport || isSubmittingTicket}
+                    className="flex-[2] rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-lg hover:opacity-90 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                   >
-                    Guardar Reporte
+                    {isSubmittingTicket ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin text-white" />
+                        Guardando reporte...
+                      </>
+                    ) : (
+                      'Guardar Reporte'
+                    )}
                   </button>
                 </div>
               </form>
@@ -5837,7 +6189,7 @@ export default function Equipos() {
                           </div>
 
                           {/* Render preview if it is an image */}
-                          {viewingTicket.evidenciaNombre?.match(/\.(jpeg|jpg|png|gif)$/i) ? (
+                          {(viewingTicket.evidenciaNombre?.match(/\.(jpeg|jpg|png|gif|webp)$/i) || viewingTicket.evidenciaUrl?.startsWith('data:image/') || viewingTicket.evidenciaUrl?.match(/\.(jpeg|jpg|png|gif|webp)$/i)) ? (
                             <div className="mb-4 rounded-xl overflow-hidden border border-slate-200/50 max-h-36 bg-white flex items-center justify-center">
                               <img 
                                 src={viewingTicket.evidenciaUrl} 

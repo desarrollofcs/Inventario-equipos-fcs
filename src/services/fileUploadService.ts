@@ -1,10 +1,11 @@
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { storage } from '../lib/firebase';
+import { storage, auth } from '../lib/firebase';
 
 /**
  * Servicio de carga y procesamiento resiliente de archivos, evidencias y documentos.
  * Maneja compresión de imágenes, codificación de PDFs y prevención de bloqueos
- * cuando el bucket de Firebase Storage no está disponible o no responde.
+ * enviando los archivos al endpoint seguro del servidor /api/upload y retornando
+ * URLs ligeras para no exceder los límites de Firestore.
  */
 
 export interface ProcessedFileResult {
@@ -113,8 +114,8 @@ export async function processAndUploadFile(
     skipStorage?: boolean;
   } = {}
 ): Promise<ProcessedFileResult> {
-  const maxSizeMB = options.maxSizeMB || 3.5;
-  const timeoutMs = options.timeoutMs || 2000;
+  const maxSizeMB = options.maxSizeMB || 15;
+  const timeoutMs = options.timeoutMs || 2500;
   const isImage = file.type.startsWith('image/');
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
@@ -128,17 +129,60 @@ export async function processAndUploadFile(
 
   let finalDataUrl = '';
   if (isImage) {
-    // Comprimir imagen a dimensiones optimizadas
-    finalDataUrl = await compressImage(file, 1280, 1280, 0.82);
+    // Comprimir imagen a dimensiones optimizadas para fluidez y nitidez
+    finalDataUrl = await compressImage(file, 1280, 1280, 0.78);
   } else {
     // Para PDFs u otros documentos, leer como Data URL
     finalDataUrl = await readFileAsDataUrl(file);
   }
 
-  let finalUrl = finalDataUrl;
-  let isDataUrl = true;
+  // 1. PRIORIDAD: Subir al endpoint del servidor backend /api/upload
+  // Esto genera una URL liviana ("/api/files/...") evitando que documentos de más de 1MB bloqueen Firestore
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
 
-  // Si no se solicita omitir storage, intentar subir a Firebase Storage con timeout corto
+    const controller = new AbortController();
+    const abortTimeout = setTimeout(() => controller.abort(), 12000);
+
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        data: finalDataUrl,
+        fileName: file.name,
+        mimeType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+        folder: storageFolder
+      }),
+      signal: controller.signal
+    });
+
+    clearTimeout(abortTimeout);
+
+    if (res.ok) {
+      const result = await res.json();
+      if (result.url) {
+        return {
+          url: result.url,
+          fileName: result.fileName || file.name,
+          fileSize: result.fileSize || file.size,
+          mimeType: result.mimeType || file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+          isDataUrl: false
+        };
+      }
+    } else {
+      console.warn('[FileUpload] /api/upload respondió con status:', res.status);
+    }
+  } catch (apiErr) {
+    console.warn('[FileUpload] No se pudo conectar a /api/upload, evaluando alternativas:', apiErr);
+  }
+
+  // 2. Si /api/upload no estuvo disponible y hay Firebase Storage configurado
   if (!options.skipStorage && storage) {
     try {
       const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -152,24 +196,34 @@ export async function processAndUploadFile(
 
       const cloudUrl = await Promise.race([uploadPromise, timeoutPromise]);
       if (cloudUrl) {
-        finalUrl = cloudUrl;
-        isDataUrl = false;
+        return {
+          url: cloudUrl,
+          fileName: file.name,
+          fileSize: file.size,
+          mimeType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+          isDataUrl: false
+        };
       }
     } catch (storageErr) {
-      // Firebase Storage no disponible o bucket inexistente; el fallback en Data URL garantiza que el reporte no se pierda
-      console.info('[FileUpload] Firebase Storage no disponible o timeout superado, utilizando almacenamiento integrado:', storageErr);
-      finalUrl = finalDataUrl;
-      isDataUrl = true;
+      console.info('[FileUpload] Firebase Storage no disponible:', storageErr);
     }
   }
 
-  return {
-    url: finalUrl,
-    fileName: file.name,
-    fileSize: file.size,
-    mimeType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
-    isDataUrl
-  };
+  // 3. Respaldo de contingencia: Data URL (Solo permitido si pesa menos de 650KB para no saturar Firestore)
+  if (finalDataUrl.length <= 650000) {
+    return {
+      url: finalDataUrl,
+      fileName: file.name,
+      fileSize: file.size,
+      mimeType: file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+      isDataUrl: true
+    };
+  }
+
+  // Si supera los 650KB y no se pudo subir al servidor, prevenir que Firestore se congele
+  throw new Error(
+    `No fue posible subir el archivo (${(file.size / 1024 / 1024).toFixed(1)} MB) al servidor. Por favor verifica tu conexión de red o selecciona un archivo menor a 2 MB.`
+  );
 }
 
 /**
