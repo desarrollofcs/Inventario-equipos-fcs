@@ -4,30 +4,40 @@
 ---
 
 ## 1. Visión General del Sistema
-El **Sistema de Control de Inventario y Seguridad TI** es una solución integral diseñada para la gestión de activos tecnológicos, seguimiento de usuarios, monitoreo de salud de licencias/agentes de seguridad (Trend Micro), y administración de alertas y tickets de soporte.
 
-La aplicación utiliza un enfoque híbrido full-stack con **React + Vite** en el cliente, **Express.js** en el servidor de aplicación para servicios seguros de correo (2FA por SMTP) e integraciones backend, y **Firebase Firestore** como base de datos en la nube no relacional con autenticación y reglas de seguridad avanzadas.
+El **Sistema de Control de Inventario y Seguridad TI** es una plataforma integral de nivel empresarial diseñada para la Fundación Carlos Slim. Su objetivo principal es centralizar la gestión de activos informáticos, dar trazabilidad técnica y financiera al ciclo de vida del hardware, supervisar la salud de los agentes de protección perimetral (**Trend Micro Vision One / Apex Central**), automatizar el control de garantías y pólizas de seguro, auditar los accesos forenses de usuarios y proporcionar diagnósticos predictivos mediante **Inteligencia Artificial (Google Gemini)**.
+
+La plataforma implementa una arquitectura híbrida moderna:
+- **Frontend SPA reactivo** en React 18 con TypeScript y Vite.
+- **Backend API & Middleware** en Node.js con Express (`server.ts`) empaquetado para producción con `esbuild`.
+- **Capa de Persistencia y Seguridad** en Google Cloud Firestore y Firebase Authentication, blindado con **Firebase App Check** y reglas de seguridad granulares a nivel de documento y campo (`firestore.rules`).
 
 ---
 
 ## 2. Arquitectura de Tecnologías
 
-### Frontend
-- **Framework:** React 18 con TypeScript
-- **Bundler / Dev Server:** Vite
-- **Estilos:** Tailwind CSS con animaciones fluidas (`framer-motion` / `motion`)
-- **Iconografía:** Lucide React (`lucide-react`)
-- **Visualización de Datos:** Recharts / D3.js
+### 2.1 Frontend
+- **Framework:** React 18.3+ con TypeScript.
+- **Empaquetador y Servidor de Desarrollo:** Vite.
+- **Diseño y Estilos:** Tailwind CSS con tokens de diseño sobrios y accesibles.
+- **Animaciones e Interacciones:** Motion (`motion/react` / `framer-motion`).
+- **Iconografía:** Lucide React (`lucide-react`).
+- **Visualización de Datos:** Recharts y D3.js para métricas en tiempo real y gráficos de distribución.
+- **Exportación e Informes:** XLSX (`xlsx`) para libros de cálculo Excel, `jspdf` y `html2canvas` para generación de reportes y responsivas ejecutivas en PDF.
 
-### Backend & API Proxy
-- **Servidor:** Node.js con Express (`server.ts`)
-- **Transporte de Correo:** Nodemailer (SMTP para el envío de códigos de verificación 2FA de 6 dígitos)
-- **Integraciones:** API REST para Trend Micro Apex Central/Vision One y diagnósticos inteligentes vía Google Gemini AI SDK (`@google/genai`).
+### 2.2 Backend & API Layer (Node.js / Express)
+- **Servidor:** Express.js (`server.ts`) ejecutado en dev con `tsx` y compilado a CJS monobundle (`dist/server.cjs`) para despliegue en contenedores Docker y Cloud Run.
+- **Motor de IA:** SDK oficial de Google GenAI (`@google/genai`) utilizando el modelo **Gemini 2.5 Flash** para extracción de hardware, diagnósticos preventivos y resúmenes ejecutivos.
+- **Transporte de Correo:** Nodemailer configurado con protocolo SMTP (soporte para Microsoft 365, Gmail/Google Workspace, SendGrid, Amazon SES) para entrega de códigos 2FA (OTP), alertas tempranas de vencimiento e invitaciones de acceso.
+- **Protección Perimetral y Rate Limiting:**
+  - `express-rate-limit` y `limiter` para protección contra fuerza bruta por dirección IP.
+  - Limitadores dedicados para endpoints críticos: login, envío de códigos 2FA, verificación de 2FA, reseteo de contraseñas e invitaciones de usuarios.
+  - Middleware de atestación de cliente mediante **Firebase App Check / reCAPTCHA Enterprise**.
 
-### Base de Datos & Autenticación
-- **Base de Datos Principal:** Google Firebase Firestore
-- **Autenticación:** Firebase Authentication (Email/Contraseña + Verificación 2FA obligatoria por correo)
-- **Seguridad y Control de Acceso:** Reglas de seguridad nativas de Firestore (`firestore.rules`) con evaluación de roles y cuentas autorizadas.
+### 2.3 Base de Datos y Autenticación
+- **Base de Datos Principal:** Google Cloud Firestore (NoSQL transaccional y tiempo real).
+- **Autenticación:** Firebase Authentication (Credenciales de Correo/Contraseña + 2FA obligatorio por correo vía OTP de 6 dígitos con expiración de 10 minutos).
+- **Control de Acceso:** Matriz RBAC (Role-Based Access Control) respaldada por `firestore.rules` y validación server-side.
 
 ---
 
@@ -35,115 +45,451 @@ La aplicación utiliza un enfoque híbrido full-stack con **React + Vite** en el
 
 ```text
 .
-├── documentacion/
-│   ├── DOCUMENTACION_TECNICA.md    # Este documento (Arquitectura y Desarrollo)
-│   └── MANUAL_DE_USUARIO.md        # Manual de Usuario y Guía Operativa
+├── Dockerfile                      # Empaquetado de producción multi-etapa
+├── cloudbuild.yaml                 # Pipeline de integración y despliegue continuo en GCP
+├── deploy.sh                       # Script automatizado de despliegue en Google Cloud Run
+├── firebase-applet-config.json     # Configuración de vinculación del proyecto Firebase
+├── firebase-blueprint.json         # Especificación declarativa de esquemas de Firestore
+├── firestore.rules                 # Reglas de seguridad estrictas y control de acceso
+├── documentacion/                  # Documentación oficial del sistema
+│   ├── DOCUMENTACION_TECNICA.md    # Este documento (Arquitectura, APIs y Base de Datos)
+│   ├── MANUAL_DE_USUARIO.md        # Manual de Operación para usuarios y soporte técnico
+│   └── README.md                   # Índice general del centro de documentación
+├── server/                         # Módulos y middlewares desacoplados del servidor Express
+│   └── middleware/
+│       ├── authenticate.ts         # Validación criptográfica de tokens JWT de Firebase
+│       └── verifyAppCheck.ts       # Verificación de integridad de cliente con App Check
+├── server.ts                       # Servidor backend Express (APIs REST, IA, SMTP 2FA)
 ├── src/
-│   ├── components/                 # Componentes reutilizables (Layout, Modales, Tablas)
-│   ├── context/                    # Contextos globales (AuthContext para estado de sesión y 2FA)
-│   ├── lib/                        # Clientes inicializadores (firebase.ts)
-│   ├── pages/                      # Páginas y vistas principales de la aplicación
-│   │   ├── Dashboard.tsx           # Panel principal de control y métricas
-│   │   ├── Equipos.tsx             # Catálogo y gestión de activos TI
-│   │   ├── TrendMicroHealth.tsx    # Monitoreo de salud de antivirus
-│   │   ├── Alertas.tsx             # Gestión de alertas y tickets
-│   │   ├── Reportes.tsx            # Exportación e informes ejecutivos
-│   │   ├── Usuarios.tsx            # Administración de usuarios y roles
-│   │   ├── Perfil.tsx              # Configuración de la cuenta personal
-│   │   └── Home.tsx                # Pantalla de bienvenida / Landing de inicio
-│   ├── services/                   # Servicios de integración y APIs
-│   │   ├── connectionLogService.ts # Registro de bitácora e historial de accesos
-│   │   ├── geminiService.ts        # Diagnósticos y análisis con Inteligencia Artificial
-│   │   └── trendMicroService.ts    # Conexión con servicios de seguridad Trend Micro
-│   ├── types.ts                    # Definiciones de tipos e interfaces de TypeScript
-│   ├── main.tsx                    # Punto de entrada del cliente
-│   └── App.tsx                     # Ruteador principal y flujo de autenticación
-├── server.ts                       # Servidor backend Express (SMTP 2FA, APIs)
-├── firestore.rules                 # Reglas de seguridad para Firestore
-├── firebase-blueprint.json         # Definición de esquema de colecciones
-└── package.json                    # Dependencias y scripts del proyecto
+│   ├── components/                 # Componentes de interfaz (Layout, Modales, Tablas, Gráficos)
+│   ├── context/                    # Estado global (AuthContext para sesión, roles y 2FA)
+│   ├── lib/                        # Clientes e inicializadores
+│   │   ├── fieldSecurity.ts        # Sanitización de campos y control de mutabilidad
+│   │   └── firebase.ts             # Inicialización de Firebase SDK y App Check
+│   ├── pages/                      # Vistas y pantallas de la aplicación
+│   │   ├── Dashboard.tsx           # Panel ejecutivo, KPIs globales y diagnósticos de IA
+│   │   ├── Equipos.tsx             # Catálogo maestro de activos TI, pólizas, garantías e historial
+│   │   ├── TrendMicroHealth.tsx    # Salud de antivirus, endpoints y cumplimiento de seguridad
+│   │   ├── Alertas.tsx             # Centro de incidencias técnicas y tickets de soporte
+│   │   ├── Reportes.tsx            # Generador y exportador de informes en Excel y PDF
+│   │   ├── Usuarios.tsx            # Directorio de colaboradores, asignación de roles y estados
+│   │   ├── Perfil.tsx              # Gestión de datos personales y seguridad del colaborador
+│   │   └── Home.tsx                # Pantalla de acceso, recuperación y verificación 2FA
+│   ├── services/                   # Clientes de servicios externos y lógica de integración
+│   │   ├── apiClient.ts            # Cliente fetch centralizado con inyección de tokens y App Check
+│   │   ├── connectionLogService.ts # Telemetría de conexiones, detección de IP y geolocalización
+│   │   ├── geminiService.ts        # Métodos clientes para consumo de Gemini AI
+│   │   └── trendMicroService.ts    # Lógica de estados y métricas de Trend Micro Vision One
+│   ├── types.ts                    # Modelos de datos e interfaces TypeScript compartidas
+│   ├── main.tsx                    # Punto de entrada de React
+│   └── App.tsx                     # Enrutador principal, guardias de ruta y protección 2FA
+├── package.json                    # Dependencias y scripts de construcción
+├── tsconfig.json                   # Configuración de compilación TypeScript
+└── vite.config.ts                  # Configuración de empaquetado y plugins de Vite
 ```
 
 ---
 
-## 4. Esquema de Base de Datos (Firestore)
+## 4. Catálogo Detallado de APIs y Endpoints del Servidor
 
-El sistema utiliza las siguientes colecciones principales en Firestore:
+Todas las rutas del backend están prefijadas bajo `/api/*` y ejecutan validación de cliente seguro (`verifyAppCheck`), autenticación criptográfica (`authenticateUser`) y control de privilegios según el rol.
 
-### `equipos`
-- **ID:** Autogenerado por Firestore
-- **Campos:** `nombre`, `tipo` (Laptop, Desktop, Servidor, etc.), `marca`, `modelo`, `numeroSerie`, `sucursal`, `departamento`, `responsable`, `estado` (Activo, Mantenimiento, Baja), `saludAntivirus` (Protegido, En Riesgo, Desactualizado), `ultimaRevision`, `observaciones`.
+### 4.1 Autenticación, Sesiones y Seguridad
 
-### `usuarios`
-- **ID:** `uid` del usuario en Firebase Auth
-- **Campos:** `nombre`, `email`, `rol` (`Administrador`, `Soporte TI`, `Usuario`), `estado` (`activo`, `inactivo`), `ultimoAcceso`, `departamento`.
+| Método | Endpoint | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/me` | Autenticado | Devuelve los datos del perfil activo, rol verificado e información de la sesión. |
+| `GET` | `/api/auth/session-status` | Autenticado | Comprueba si la sesión y el token del colaborador siguen vigentes. |
+| `POST` | `/api/auth/check-lockout` | Público (Rate limited) | Comprueba si una cuenta está bloqueada temporalmente por exceso de intentos fallidos. |
+| `POST` | `/api/auth/report-failure` | Público (Rate limited) | Registra un fallo de login e incrementa el contador anti-fuerza bruta. Aplica bloqueo automático a los 5 intentos fallidos. |
+| `POST` | `/api/auth/report-success` | Público (Rate limited) | Restablece el contador de intentos fallidos al completarse un login exitoso. |
+| `POST` | `/api/auth/admin-bypass-check` | Público (Rate limited) | Verifica si la cuenta corresponde a una cuenta de superadministrador autorizada. |
+| `POST` | `/api/auth/send-code` | Público (Rate limited) | Genera un código OTP de 6 dígitos con vigencia de 10 minutos y lo despacha vía SMTP al correo del usuario. |
+| `POST` | `/api/auth/verify-code` | Público (Rate limited) | Valida el código PIN de 6 dígitos ingresado por el usuario para completar el doble factor. |
+| `POST` | `/api/auth/send-password-reset` | Público (Rate limited) | Despacha un enlace oficial de recuperación de contraseña vía Firebase Auth. |
+| `GET` | `/api/auth/smtp-diagnostic` | Administrador | Realiza un test de conexión al servidor SMTP y reporta el diagnóstico del transporte de correo. |
 
-### `historial`
-- **ID:** Autogenerado
-- **Campos:** `equipoId`, `tipoAccion`, `descripcion`, `usuario`, `fecha`.
+### 4.2 Inventario de Activos y Equipos
 
-### `bitacoraConexiones` / `historialConexiones`
-- **ID:** Autogenerado
-- **Campos:** `usuarioId`, `email`, `ip`, `userAgent`, `fechaConexion`, `exitoso`.
+| Método | Endpoint | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/equipos` | Soporte TI / Admin | Registra un nuevo equipo aplicando sanitización estricta de campos permitidos y validación de tipos. |
+| `PATCH` | `/api/equipos/:id` | Soporte TI / Admin | Actualiza las especificaciones, datos financieros, póliza, garantía o asignación del equipo. |
 
-### `alertas`
-- **ID:** Autogenerado
-- **Campos:** `equipoId`, `titulo`, `nivel` (Critica, Alta, Media, Baja), `estado` (Pendiente, En Proceso, Resuelta), `fechaCreacion`.
+### 4.3 Inteligencia Artificial (Google Gemini 2.5 Flash)
+
+| Método | Endpoint | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/hardware-info` | Soporte TI / Admin | Procesa el fabricante y número de serie o modelo para inferir automáticamente especificaciones técnicas detalladas. |
+| `POST` | `/api/dashboard/ai-interpret` | Autenticado | Genera un diagnóstico ejecutivo integral sobre la salud del inventario, obsolescencia y riesgos de seguridad. |
+| `POST` | `/api/equipo/ai-interpret` | Autenticado (con alcance) | Analiza la ficha técnica de un equipo en particular y produce recomendaciones de actualización y mantenimiento. |
+
+### 4.4 Gestión de Colaboradores y Roles
+
+| Método | Endpoint | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `PATCH` | `/api/users/profile` | Autenticado | Permite al usuario en sesión actualizar sus propios datos de contacto (teléfono, fotografía). |
+| `PATCH` | `/api/admin/users/:id/role` | Administrador | Actualiza el rol del colaborador (`Administrador`, `Soporte TI`, `Consulta`) en Firestore. |
+| `PATCH` | `/api/admin/users/:id/status` | Administrador | Cambia el estado de una cuenta (`activo` / `inactivo`). |
+| `PATCH` | `/api/admin/users/:id` | Administrador | Edición integral del expediente del colaborador (puesto, dirección, área, datos laborales). |
+| `POST` | `/api/invite` | Administrador | Genera una invitación de acceso y envía un correo con el enlace de registro pre-autorizado. |
+
+### 4.5 Alertas, Telemetría y Diagnóstico de Plataforma
+
+| Método | Endpoint | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/alerts/notify` | Soporte TI / Admin | Dispara notificaciones por correo electrónico a los custodios de equipos cuyas pólizas o garantías están por vencer. |
+| `POST` | `/api/admin/monitoring/explain` | Administrador | Ejecuta diagnóstico y análisis de ejecución de consultas en Firestore para optimización de lecturas. |
+| `GET` | `/api/client-info` | Público | Retorna la dirección IP y headers de la solicitud para auditoría forense de conexiones. |
+| `GET` | `/health` y `/api/health` | Público | Endpoints de verificación de estado y liveness probe para Kubernetes / Google Cloud Run. |
 
 ---
 
-## 5. Reglas de Seguridad (Firestore Rules)
+## 5. APIs Externas y Servicios de Terceros
 
-El archivo `firestore.rules` implementa un control de acceso estricto basado en roles y estado del usuario:
+1. **Google Gemini API (`@google/genai`):**
+   - Utilizado en el backend de forma segura mediante la clave `GEMINI_API_KEY`.
+   - Emplea el modelo `gemini-2.5-flash` para optimizar velocidad y costo con salidas estructuradas en formato JSON o Markdown.
 
-- **Superusuarios / Admins por Correo:** Cuentas clave como `desarrollo@desarrollofcs.mx` y `ejmora@fundacioncarlosslim.org` tienen privilegios administrativos inmediatos.
-- **Usuarios Activos (`isUserActive`):** Solo usuarios autenticados con estado `'activo'` en la colección `usuarios` pueden leer colecciones del sistema.
-- **Administradores y Soporte TI (`isSupportOrAdmin`):** Tienen permisos de escritura, creación y actualización de equipos, alertas y tickets.
-- **Bitácora de Conexiones:** Permite la creación de registros de inicio de sesión (`historialConexiones` / `bitacoraConexiones`) para cualquier usuario autenticado en el proceso de login.
+2. **Firebase App Check / reCAPTCHA Enterprise:**
+   - Protege los recursos en la nube contra bots, scraping y abusos no autorizados mediante atestación criptográfica en cada petición HTTP y conexión de Firestore.
+
+3. **Servicio SMTP (Nodemailer):**
+   - Encargado de la entrega fiable de correos con formato corporativo institucional (Fundación Carlos Slim).
+
+4. **Ipify API (`https://api.ipify.org`):**
+   - Consumido desde el cliente para resolver con precisión la IP pública de salida del colaborador durante el inicio de sesión.
+
+5. **IPapi Geolocation (`https://ipapi.co/{ip}/json/`):**
+   - Enriquece la bitácora de conexiones identificando país, región, ciudad y proveedor de servicios (ISP) con propósitos de seguridad y prevención de accesos sospechosos.
 
 ---
 
-## 6. Variables de Entorno
+## 6. Esquema de Base de Datos en Cloud Firestore
 
-Las variables de entorno se configuran en el archivo `.env` del servidor o plataforma de despliegue:
+### 6.1 Colección `equipos`
+Representa los activos de hardware registrados en el inventario.
+
+```typescript
+interface Equipo {
+  id?: string;
+  // Identificación y Hardware
+  nombre: string;                        // Ej: "LAP-TI-01"
+  tipo: string;                          // "Laptop" | "Desktop" | "Servidor" | "Impresora" | "Otro"
+  marca: string;                         // Ej: "Lenovo", "Dell", "HP"
+  modelo: string;                        // Ej: "ThinkPad T14 Gen 3"
+  numeroSerie: string;                   // Código único de serie
+  procesador?: string;                   // Ej: "Intel Core i7-1270P"
+  memoriaRam?: string;                   // Ej: "16 GB DDR4"
+  almacenamiento?: string;               // Ej: "512 GB SSD NVMe"
+  sistemaOperativo?: string;             // Ej: "Windows 11 Pro 64-bit"
+  ip?: string;                           // Dirección IP asignada
+  macAddress?: string;                   // Dirección física MAC
+
+  // Asignación de Usuario (Campos Divididos)
+  usuarioAsignadoId?: string;            // ID del colaborador en la colección 'usuarios'
+  usuarioAsignadoNombre?: string;        // Nombre completo del colaborador
+  usuarioAsignadoPuesto?: string;        // Puesto / Cargo laboral
+  usuarioAsignadoDireccion?: string;     // Dirección a la que pertenece (Dirección institucional)
+  area?: string;                         // Área o departamento (ej: "Infraestructura TI")
+  ubicacion?: string;                    // Sede física (ej: "Presa Falcón - Piso 20" / "Home Office")
+  usuarioAsignadoTipo?: 'Interno' | 'Externo';
+  usuarioAsignadoNoEmpleado?: string;    // Número de empleado o clave interna
+  fechaInicioAsignacion?: string;        // Fecha ISO (YYYY-MM-DD)
+  fechaFinAsignacion?: string;           // Fecha estimada de devolución
+  observacionesAsignacion?: string;      // Notas de la asignación
+
+  // Datos Financieros y Adquisición
+  empresa?: string;                      // Razón social o empresa propietaria
+  ordenCompra?: string;                  // Número de orden de compra
+  factura?: string;                      // Folio fiscal de la factura
+  montoFactura?: number;                 // Importe total facturado
+  costoAdquisicion?: number;             // Costo del activo
+  fechaCompra?: string;                  // Fecha de compra
+  proveedor?: string;                    // Nombre del distribuidor o proveedor
+
+  // Póliza de Seguro
+  tienePoliza?: boolean;                 // Indicador de aseguramiento
+  companiaSeguro?: string;               // Nombre de la aseguradora
+  numeroPoliza?: string;                 // Número o folio de la póliza
+  fechaInicioPoliza?: string;            // Inicio de cobertura
+  fechaFinPoliza?: string;               // Término de cobertura
+  sumaAsegurada?: number;                // Monto asegurado
+  deducible?: string;                    // Condiciones de deducible
+  contactoAseguradora?: string;          // Teléfono o contacto de siniestros
+
+  // Garantía del Fabricante / Proveedor
+  fechaInicioGarantia?: string;          // Inicio de vigencia de garantía
+  fechaVencimientoGarantia?: string;     // Fin de garantía
+  tipoGarantia?: string;                 // "On-site", "Carry-in", "Extendida"
+  proveedorGarantia?: string;            // Entidad que otorga el soporte
+
+  // Protección Antivirus (Trend Micro)
+  tieneAntivirus?: boolean;
+  antivirusMarca?: string;               // "Trend Micro"
+  antivirusAplicativo?: string;          // "Trend Micro Vision One Endpoint Security"
+  antivirusVersion?: string;             // Versión del agente instalado
+  antivirusEstado?: 'Protegido' | 'Advertencia' | 'Vulnerable' | 'Sin Protección';
+  antivirusVigencia?: string;            // Fecha de expiración de licencia
+  antivirusUltimaActualizacion?: string; // Última sincronización de firmas
+
+  // Estado del Activo
+  estado: 'Asignado' | 'Disponible' | 'Mantenimiento' | 'Baja';
+  operatividad?: 'Operativo' | 'Dañado' | 'Inoperativo' | 'En Reparación';
+  fechaCreacion?: string;
+  fechaModificacion?: string;
+}
+```
+
+### 6.2 Colección `usuarios`
+Expedientes de los colaboradores y cuentas con acceso al sistema.
+
+```typescript
+interface Usuario {
+  id: string;                            // UID del usuario en Firebase Auth
+  email: string;                         // Correo electrónico institucional
+  nombreCompleto: string;                // Nombre y apellidos
+  rol: 'Administrador' | 'Soporte TI' | 'Consulta';
+  puesto?: string;                       // Puesto o cargo del colaborador
+  direccion?: string;                    // Dirección a la que pertenece
+  area?: string;                         // Área o departamento de adscripción
+  ubicacion?: string;                    // Edificio / Sede / Oficina física
+  telefono?: string;                     // Teléfono o extensión de contacto
+  numeroEmpleado?: string;               // Número de empleado
+  estado: 'activo' | 'inactivo';         // Estado del acceso
+  fotoPerfil?: string;                   // URL o referencia a imagen de perfil
+  intentosFallidos?: number;             // Contador anti-fuerza bruta
+  bloqueadoHasta?: string | null;        // Marca temporal de bloqueo temporal
+  ultimoAcceso?: string;                 // Último inicio de sesión registrado
+  fechaCreacion?: string;
+}
+```
+
+### 6.3 Colección `alertas`
+Gestión de incidencias, tickets de soporte y alertas de vencimiento de garantías y pólizas.
+
+```typescript
+interface Alerta {
+  id?: string;
+  equipoId?: string;
+  equipoNombre?: string;
+  titulo: string;
+  mensaje: string;
+  tipoAlerta: 'Garantía' | 'Póliza' | 'Antivirus' | 'Mantenimiento' | 'Falla Técnica';
+  nivel: 'Crítica' | 'Alta' | 'Media' | 'Baja';
+  estado: 'Pendiente' | 'En Proceso' | 'Resuelta';
+  responsable?: string;
+  notificado?: boolean;
+  fechaCreacion: string;
+  fechaResolucion?: string;
+}
+```
+
+### 6.4 Colección `historial` / Subcolecciones de Auditoría
+Trazabilidad de modificaciones, mantenimientos y cambios de asignación sobre los activos.
+
+```typescript
+interface RegistroHistorial {
+  id?: string;
+  equipoId: string;
+  tipoAccion: 'Creación' | 'Asignación' | 'Desasignación' | 'Mantenimiento' | 'Actualización' | 'Baja';
+  descripcion: string;
+  usuarioEjecutor: string;               // Correo o nombre de quien realizó el cambio
+  datosAnteriores?: Record<string, any>;
+  datosNuevos?: Record<string, any>;
+  fecha: string;
+}
+```
+
+### 6.5 Colección `bitacoraConexiones` / `historialConexiones`
+Registro de telemetría de seguridad para cumplimiento y auditoría de accesos.
+
+```typescript
+interface LogConexion {
+  id?: string;
+  usuarioId: string;
+  email: string;
+  nombre?: string;
+  ip: string;
+  pais?: string;
+  region?: string;
+  ciudad?: string;
+  isp?: string;
+  userAgent: string;
+  exitoso: boolean;
+  metodo2FA?: 'SMTP_EMAIL';
+  motivoFallo?: string;
+  fechaConexion: string;
+}
+```
+
+### 6.6 Colección `tickets`
+Registro formal de reportes de soporte técnico, diagnósticos, mantenimientos preventivos y correctivos vinculados a los activos de cómputo.
+
+```typescript
+interface Ticket {
+  id?: string;
+  equipoId: string;                      // ID del equipo en la colección 'equipos'
+  folio: string;                         // Folio visible del ticket (ej: TK-8492 o correlativo asignado)
+  tipo: 'Falla de Hardware' | 'Soporte de Software' | 'Mantenimiento Preventivo' | 'Reparación Externa' | 'En Garantía';
+  descripcion: string;                   // Detalle de la falla o trabajos ejecutados
+  personalSoporte: string;               // Nombre o correo del ingeniero de soporte técnico
+  fechaTicket: string;                   // Fecha del reporte (YYYY-MM-DD)
+  estado: 'Pendiente' | 'En Proceso' | 'Resuelto' | 'Cancelado';
+  evidenciaUrl?: string;                 // URL o Data URL de la imagen o documento de evidencia
+  evidenciaNombre?: string;              // Nombre del archivo adjunto
+  informeUrl?: string;                   // URL o Data URL del informe técnico externo (PDF)
+  informeNombre?: string;                // Nombre del PDF del informe
+  usuarioAsignadoNombre?: string;        // Nombre del colaborador asignado al momento de la falla
+  usuarioAsignadoId?: string;
+  usuarioAsignadoPuesto?: string;
+  usuarioAsignadoDireccion?: string;
+  creadoPorNombre?: string;
+  creadoEn: any;                         // Timestamp de Firestore
+}
+```
+
+### 6.7 Colección `invitaciones`
+Control de invitaciones emitidas por administradores para nuevos colaboradores.
+
+```typescript
+interface Invitacion {
+  id?: string;
+  token: string;
+  email: string;
+  nombre?: string;
+  rol: 'Administrador' | 'Soporte TI' | 'Consulta';
+  puesto?: string;
+  direccion?: string;
+  area?: string;
+  creadoPor: string;
+  expiraEn: string;
+  usado: boolean;
+}
+```
+
+---
+
+## 7. Arquitectura Resiliente de Adjuntos y Archivos (`fileUploadService.ts`)
+
+Para evitar bloqueos de la interfaz y fallos en caso de indisponibilidad de buckets de almacenamiento en la nube, el sistema implementa un motor de procesamiento resiliente (`src/services/fileUploadService.ts`):
+
+1. **Optimización y Compresión en Cliente**:
+   - **Imágenes (Evidencias fotográficas):** Se procesan automáticamente mediante HTML5 Canvas, escalando proporcionalmente a un máximo de 1280x1280px con compresión JPEG al 82%. Esto reduce archivos de 5-10 MB a un promedio de 80-200 KB sin pérdida apreciable de nitidez para diagnósticos de TI.
+   - **Documentos PDF e Informes:** Se codifican eficientemente a Data URLs Base64 garantizando su conservación e integridad inmediata.
+2. **Estrategia Fallback sin Bloqueos:**
+   - La carga intenta conectarse a Firebase Storage con un temporizador estricto de 1.5 segundos (`Promise.race`).
+   - Si el bucket no se encuentra configurado o no responde, el sistema conmuta instantáneamente al almacenamiento seguro integrado, evitando que los modales se queden en estado de espera infinito ("Subiendo archivo...") y permitiendo guardar los reportes al instante.
+3. **Apertura Universal Segura (`openDocumentOrEvidence`):**
+   - Transforma los Data URLs a objetos `Blob` nativos temporales (`URL.createObjectURL(blob)`), lo cual previene la restricción de seguridad de Google Chrome (*"Not allowed to navigate top frame to data URL"*) y permite visualizar e imprimir PDFs e imágenes en nuevas pestañas sin errores.
+
+---
+
+## 8. Matriz de Permisos y Roles (RBAC)
+
+| Módulo / Acción | Administrador | Soporte TI | Consulta / Usuario |
+| :--- | :---: | :---: | :---: |
+| **Ver Dashboard y Métricas** | ✅ Total | ✅ Total | ✅ Solo Lectura |
+| **Consultar Catálogo de Equipos** | ✅ Total | ✅ Total | ✅ Solo Lectura |
+| **Registrar y Editar Equipos** | ✅ Sí | ✅ Sí | ❌ No |
+| **Eliminar Equipos** | ✅ Sí | ❌ No | ❌ No |
+| **Monitoreo Trend Micro / Antivirus** | ✅ Total | ✅ Total | ✅ Solo Lectura |
+| **Crear y Resolver Tickets / Alertas** | ✅ Sí | ✅ Sí | ❌ No |
+| **Generar Reportes Excel / PDF** | ✅ Total | ✅ Total | ✅ Con filtros |
+| **Administrar Usuarios y Asignar Roles** | ✅ Sí | ❌ No | ❌ No |
+| **Enviar Invitaciones de Colaborador** | ✅ Sí | ❌ No | ❌ No |
+| **Ejecutar Diagnóstico SMTP** | ✅ Sí | ❌ No | ❌ No |
+| **Editar Perfil Personal** | ✅ Sí | ✅ Sí | ✅ Sí |
+
+---
+
+## 9. Flujo de Seguridad y Autenticación 2FA
+
+```text
+[Cliente] Ingreso Correo + Contraseña
+   │
+   ├──▶ [POST /api/auth/check-lockout] -> ¿Cuenta bloqueada?
+   │        ├── Sí: Retorna 429 con tiempo de espera restante.
+   │        └── No: Continúa.
+   │
+   ├──▶ [Firebase Auth] -> Valida hash de credenciales
+   │        ├── Error: [POST /api/auth/report-failure] (Incrementa contador, bloquea si llega a 5)
+   │        └── Éxito: Genera token temporal y solicita 2FA
+   │
+   ├──▶ [POST /api/auth/send-code]
+   │        └── Servidor genera OTP de 6 dígitos criptográficamente seguro (TTL 10 min)
+   │        └── Nodemailer despacha el código por correo SMTP institucional
+   │
+   ├──▶ [Cliente] Usuario introduce PIN de 6 dígitos
+   │
+   └──▶ [POST /api/auth/verify-code]
+            ├── Código incorrecto: Rechaza y contabiliza intentos.
+            └── Código válido:
+                    ├── Registra login exitoso en bitácora de conexiones
+                    ├── [POST /api/auth/report-success] (Limpia bloqueos)
+                    └── Entrega acceso definitivo y redirige al Dashboard
+```
+
+---
+
+## 10. Variables de Entorno y Configuración
+
+El archivo `.env` en la raíz del entorno contiene la configuración requerida:
 
 ```env
-# Configuración de Correo SMTP para envío de 2FA
+# ===================================================
+# CONFIGURACIÓN DEL SERVIDOR DE CORREO (SMTP - 2FA)
+# ===================================================
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=desarrollo@desarrollofcs.mx
-SMTP_PASS=
+SMTP_PASS=tu_clave_de_aplicacion
 SMTP_FROM="Seguridad TI - FCS <desarrollo@desarrollofcs.mx>"
 
-# Credenciales y Configuración de Firebase
-VITE_FIREBASE_API_KEY=...
-VITE_FIREBASE_AUTH_DOMAIN=...
-VITE_FIREBASE_PROJECT_ID=...
-VITE_FIREBASE_STORAGE_BUCKET=...
+# ===================================================
+# FIREBASE & GOOGLE CLOUD PROJECT
+# ===================================================
+GOOGLE_CLOUD_PROJECT=inventario-de-equipo-fcs
+VITE_FIREBASE_API_KEY=AIzaSy...
+VITE_FIREBASE_AUTH_DOMAIN=inventario-de-equipo-fcs.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=inventario-de-equipo-fcs
+VITE_FIREBASE_STORAGE_BUCKET=inventario-de-equipo-fcs.appspot.com
 VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
 
-# Clave de API de Inteligencia Artificial (Opcional)
-GEMINI_API_KEY=...
+# ===================================================
+# GOOGLE GEMINI AI SDK (SERVIDOR)
+# ===================================================
+GEMINI_API_KEY=AIzaSy...
+
+# ===================================================
+# SEGURIDAD RECAPTCHA / APP CHECK (OPCIONAL)
+# ===================================================
+VITE_RECAPTCHA_ENTERPRISE_KEY=
 ```
 
 ---
 
-## 7. Flujo de Autenticación y Verificación en 2 Pasos (2FA)
+## 11. Ciclo de Vida, Compilación y Despliegue
 
-1. **Paso 1 (Credenciales):** El usuario ingresa su correo electrónico y contraseña en la pantalla de inicio de sesión.
-2. **Paso 2 (Validación 2FA):**
-   - El cliente envía una solicitud a `/api/send-2fa` con el correo del usuario.
-   - El servidor Express genera un código aleatorio de 6 dígitos con expiración de 10 minutos y lo envía mediante SMTP de Gmail a la casilla del usuario.
-   - Si no hay contraseña SMTP configurada en el servidor, el sistema entra en modo de prueba/simulación mostrando el código en pantalla para facilitar pruebas locales.
-3. **Paso 3 (Confirmación):** El usuario ingresa los 6 dígitos. Al validarse en `/api/verify-2fa`, la sesión queda completamente establecida y el usuario es redirigido al **Dashboard**.
+### Comandos de Desarrollo y Construcción
+- **Instalación de dependencias:** `npm install`
+- **Servidor local (Full-stack Express + Vite):** `npm run dev`
+- **Auditoría de tipos (TypeScript Linter):** `npm run lint`
+- **Compilación de producción:**
+  ```bash
+  npm run build
+  # Ejecuta: vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs
+  ```
+- **Inicio de producción en contenedor:** `npm start` (ejecuta `node dist/server.cjs`)
 
----
+### Despliegue en Google Cloud Run
+El proyecto incluye automatización directa para desplegar en Google Cloud Run:
+```bash
+# Otorgar permisos de ejecución al script
+chmod +x deploy.sh
 
-## 8. Comandos de Desarrollo y Compilación
-
-- **Instalar dependencias:** `npm install`
-- **Iniciar servidor de desarrollo (Full-Stack):** `npm run dev`
-- **Validar tipos y sintaxis (Linter):** `npm run lint`
-- **Compilar para producción:** `npm run build`
-- **Iniciar en producción:** `npm start`
+# Ejecutar despliegue guiado a Cloud Run
+./deploy.sh
+```
+El contenedor expone el servicio en el puerto estándar configurado (`8080` en Cloud Run o `3000` en entornos de desarrollo), sirviendo de forma unificada tanto la API REST como la aplicación cliente SPA pre-compilada.

@@ -17,6 +17,7 @@ import {
 import { db, storage } from '../lib/firebase';
 import { apiFetch } from '../services/apiClient';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { processAndUploadFile, openDocumentOrEvidence } from '../services/fileUploadService';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { syncAlerts } from '../lib/alerts';
@@ -90,8 +91,10 @@ const FIELD_LABELS: Record<string, string> = {
   estado: 'Estado del Equipo',
   operatividad: 'Operatividad',
   usuarioAsignadoNombre: 'Usuario Asignado',
-  area: 'Área',
-  ubicacion: 'Ubicación',
+  usuarioAsignadoPuesto: 'Puesto / Cargo',
+  usuarioAsignadoDireccion: 'Dirección a la que pertenece',
+  area: 'Área / Departamento',
+  ubicacion: 'Ubicación Física / Sede',
   fechaCompra: 'Fecha de Compra',
   fechaInicioGarantia: 'Inicio de Garantía',
   fechaVencimientoGarantia: 'Vencimiento de Garantía',
@@ -1210,10 +1213,12 @@ export default function Equipos() {
         return;
       }
 
-      const path = `cartas_responsivas/${activeEquipoId}_carta_${Date.now()}_${file.name}`;
-      const storageRef = ref(storage, path);
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
+      const result = await processAndUploadFile(
+        file,
+        `cartas_responsivas/${activeEquipoId}`,
+        { maxSizeMB: 3.5, timeoutMs: 1500 }
+      );
+      const url = result.url;
 
       // Save url inside Firestore
       const docRef = doc(db, 'equipos', activeEquipoId);
@@ -1234,9 +1239,10 @@ export default function Equipos() {
       alert("Carta Responsiva cargada con éxito.");
     } catch (error: any) {
       console.error("Error uploading carta:", error);
-      alert("Error al subir la carta responsiva: " + error.message);
+      alert("Error al procesar la carta responsiva: " + (error.message || 'Error desconocido'));
     } finally {
       setUploadingCarta(false);
+      if (e.target) e.target.value = '';
     }
   };
 
@@ -1280,7 +1286,7 @@ export default function Equipos() {
     if (!file) return;
     
     // Validate PDF
-    if (file.type !== 'application/pdf') {
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
       alert("Por favor sube únicamente archivos en formato PDF.");
       return;
     }
@@ -1293,10 +1299,12 @@ export default function Equipos() {
         return;
       }
 
-      const path = `facturas/${activeEquipoId}_factura_${Date.now()}_${file.name}`;
-      const storageRef = ref(storage, path);
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
+      const result = await processAndUploadFile(
+        file,
+        `facturas/${activeEquipoId}`,
+        { maxSizeMB: 3.5, timeoutMs: 1500 }
+      );
+      const url = result.url;
 
       // Save url inside Firestore
       const docRef = doc(db, 'equipos', activeEquipoId);
@@ -1317,9 +1325,10 @@ export default function Equipos() {
       alert("Copia de Factura en PDF cargada con éxito.");
     } catch (error: any) {
       console.error("Error uploading invoice:", error);
-      alert("Error al subir la factura: " + error.message);
+      alert("Error al procesar la factura: " + (error.message || 'Error desconocido'));
     } finally {
       setUploadingFactura(false);
+      if (e.target) e.target.value = '';
     }
   };
 
@@ -1678,32 +1687,36 @@ export default function Equipos() {
     }
 
     try {
-      const path = `tickets/${viewingEquipo.id}/${field}_${Date.now()}_${file.name}`;
-      const storageRef = ref(storage, path);
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
+      const result = await processAndUploadFile(
+        file, 
+        `tickets/${viewingEquipo.id}`,
+        { maxSizeMB: 3.5, timeoutMs: 1500 }
+      );
 
       if (field === 'evidencia') {
         setTicketFormData(prev => ({
           ...prev,
-          evidenciaUrl: url,
-          evidenciaNombre: file.name
+          evidenciaUrl: result.url,
+          evidenciaNombre: result.fileName
         }));
       } else {
         setTicketFormData(prev => ({
           ...prev,
-          informeUrl: url,
-          informeNombre: file.name
+          informeUrl: result.url,
+          informeNombre: result.fileName
         }));
       }
     } catch (error: any) {
       console.error("Error uploading file:", error);
-      alert("Error al subir el archivo: " + (error.message || 'Intente de nuevo.'));
+      alert("Error al procesar el archivo: " + (error.message || 'Intente de nuevo.'));
     } finally {
       if (field === 'evidencia') {
         setTicketUploadingFile(false);
       } else {
         setTicketUploadingReport(false);
+      }
+      if (e.target) {
+        e.target.value = '';
       }
     }
   };
@@ -1855,11 +1868,12 @@ export default function Equipos() {
       let finalFormData = { ...formData };
 
       if (editingEquipo && pendingFacturaFile) {
-        const path = `facturas/${editingEquipo.id}_factura_${Date.now()}_${pendingFacturaFile.name}`;
-        const storageRef = ref(storage, path);
-        await uploadBytes(storageRef, pendingFacturaFile);
-        const url = await getDownloadURL(storageRef);
-        finalFormData.urlFactura = url;
+        const result = await processAndUploadFile(
+          pendingFacturaFile,
+          `facturas/${editingEquipo.id}`,
+          { maxSizeMB: 3.5, timeoutMs: 1500 }
+        );
+        finalFormData.urlFactura = result.url;
         finalFormData.nombreFactura = pendingFacturaFile.name;
       }
 
@@ -1916,12 +1930,13 @@ export default function Equipos() {
         });
 
         if (pendingFacturaFile) {
-          const path = `facturas/${docRef.id}_factura_${Date.now()}_${pendingFacturaFile.name}`;
-          const storageRef = ref(storage, path);
-          await uploadBytes(storageRef, pendingFacturaFile);
-          const url = await getDownloadURL(storageRef);
+          const result = await processAndUploadFile(
+            pendingFacturaFile,
+            `facturas/${docRef.id}`,
+            { maxSizeMB: 3.5, timeoutMs: 1500 }
+          );
           await updateDoc(docRef, {
-            urlFactura: url,
+            urlFactura: result.url,
             nombreFactura: pendingFacturaFile.name,
             actualizadoEn: serverTimestamp()
           });
@@ -3120,7 +3135,8 @@ export default function Equipos() {
                               )}
                             </div>
                             <p className="text-slate-500 text-xs font-medium mt-1 font-sans">
-                              {(viewingEquipo as any).usuarioAsignadoPuesto || viewingEquipo.area || 'Sin puesto registrado'}
+                              {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto registrado'}
+                              {viewingEquipo.area ? ` • ${viewingEquipo.area}` : ''}
                             </p>
                           </div>
                         </div>
@@ -3140,13 +3156,40 @@ export default function Equipos() {
 
                       {viewingEquipo.usuarioAsignadoNombre ? (
                         <div className="space-y-6 pt-6">
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                             <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                                Ubicación Física / Dirección
+                                Puesto / Cargo
                               </span>
                               <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
-                                {(viewingEquipo as any).usuarioAsignadoDireccion || viewingEquipo.ubicacion || 'Sin especificar'}
+                                {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto registrado'}
+                              </span>
+                            </div>
+
+                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                                Dirección a la que pertenece
+                              </span>
+                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                                {(viewingEquipo as any).usuarioAsignadoDireccion || 'Sin dirección registrada'}
+                              </span>
+                            </div>
+
+                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                                Área / Departamento
+                              </span>
+                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                                {viewingEquipo.area || 'Sin área asignada'}
+                              </span>
+                            </div>
+
+                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                                Ubicación Física / Sede
+                              </span>
+                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                                {viewingEquipo.ubicacion || 'Sin ubicación física'}
                               </span>
                             </div>
 
@@ -5119,9 +5162,9 @@ export default function Equipos() {
                                 usuarioAsignadoId: u.id,
                                 usuarioAsignadoNombre: u.nombreCompleto,
                                 area: u.area || '',
-                                ubicacion: u.area || '',
-                                usuarioAsignadoDireccion: u.direccion || 'Oficina Central',
-                                usuarioAsignadoPuesto: u.puesto || u.area || '',
+                                ubicacion: u.ubicacion || '',
+                                usuarioAsignadoDireccion: u.direccion || 'Dirección de TI',
+                                usuarioAsignadoPuesto: u.puesto || '',
                                 usuarioAsignadoTipo: u.rol === 'Consulta' ? 'Externo' : 'Interno',
                                 usuarioAsignadoNoEmpleado: (u as any).numeroEmpleado || '',
                                 fechaInicioAsignacion: new Date().toISOString().split('T')[0],
@@ -5136,23 +5179,45 @@ export default function Equipos() {
                     </div>
 
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Área</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Cargo</label>
                       <input 
                         type="text" 
-                        placeholder="Ej: TI / Administrador de Servicios"
-                        value={formData.usuarioAsignadoPuesto || formData.area || ''}
-                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoPuesto: e.target.value, area: e.target.value })}
+                        placeholder="Ej: Administrador de Bases de Datos"
+                        value={formData.usuarioAsignadoPuesto || ''}
+                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoPuesto: e.target.value })}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
                       />
                     </div>
 
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Dirección</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Dirección a la que pertenece</label>
                       <input 
                         type="text" 
-                        placeholder="Ej: Home Office / Piso 20, Presa Falcón"
-                        value={formData.usuarioAsignadoDireccion || formData.ubicacion || ''}
-                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoDireccion: e.target.value, ubicacion: e.target.value })}
+                        placeholder="Ej: Dirección de Tecnologías de la Información"
+                        value={formData.usuarioAsignadoDireccion || ''}
+                        onChange={(e) => setFormData({ ...formData, usuarioAsignadoDireccion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Área / Departamento</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej: Infraestructura TI"
+                        value={formData.area || ''}
+                        onChange={(e) => setFormData({ ...formData, area: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Sede</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej: Presa Falcón - Piso 20 / Home Office"
+                        value={formData.ubicacion || ''}
+                        onChange={(e) => setFormData({ ...formData, ubicacion: e.target.value })}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
                       />
                     </div>
@@ -5546,7 +5611,7 @@ export default function Equipos() {
                     <p className="text-[11px] text-slate-500 mb-3">Sube una foto o documento PDF de la falla reportada o estado físico del equipo.</p>
                   </div>
                   
-                  <div className="flex gap-4 items-center">
+                  <div className="flex flex-wrap gap-3 items-center">
                     <button
                       type="button"
                       onClick={() => fileInputEvidenceRef.current?.click()}
@@ -5556,7 +5621,7 @@ export default function Equipos() {
                       {ticketUploadingFile ? (
                         <>
                           <Loader2 size={14} className="animate-spin text-blue-600" />
-                          Subiendo archivo...
+                          Procesando archivo...
                         </>
                       ) : (
                         <>
@@ -5574,9 +5639,24 @@ export default function Equipos() {
                     />
 
                     {ticketFormData.evidenciaNombre && (
-                      <div className="text-xs text-slate-600 flex items-center gap-1 bg-white border border-slate-100 px-3 py-1.5 rounded-xl max-w-xs truncate">
-                        <span className="text-[10px] text-emerald-600 font-bold uppercase py-0.5 px-1 bg-emerald-50 rounded">Listo</span>
-                        <span className="truncate">{ticketFormData.evidenciaNombre}</span>
+                      <div className="text-xs text-slate-700 flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl max-w-sm truncate shadow-xs">
+                        {ticketFormData.evidenciaUrl && ticketFormData.evidenciaNombre?.match(/\.(jpeg|jpg|png|webp|gif)$/i) && (
+                          <img 
+                            src={ticketFormData.evidenciaUrl} 
+                            alt="Preview" 
+                            className="h-6 w-6 rounded object-cover border border-slate-200 shrink-0" 
+                          />
+                        )}
+                        <span className="text-[10px] text-emerald-700 font-bold uppercase py-0.5 px-1.5 bg-emerald-100/70 rounded">Listo</span>
+                        <span className="truncate font-medium">{ticketFormData.evidenciaNombre}</span>
+                        <button
+                          type="button"
+                          onClick={() => setTicketFormData(prev => ({ ...prev, evidenciaUrl: '', evidenciaNombre: '' }))}
+                          className="ml-auto text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer transition-colors"
+                          title="Quitar archivo"
+                        >
+                          <X size={13} />
+                        </button>
                       </div>
                     )}
                   </div>
@@ -5593,7 +5673,7 @@ export default function Equipos() {
                       <p className="text-[11px] text-slate-500 mb-3 font-sans">Requerido: Adjunta el reporte formal en PDF entregado por el taller o personal externo.</p>
                     </div>
 
-                    <div className="flex gap-4 items-center">
+                    <div className="flex flex-wrap gap-3 items-center">
                       <button
                         type="button"
                         onClick={() => fileInputReportRef.current?.click()}
@@ -5603,7 +5683,7 @@ export default function Equipos() {
                         {ticketUploadingReport ? (
                           <>
                             <Loader2 size={14} className="animate-spin text-violet-600" />
-                            Subiendo informe...
+                            Procesando informe...
                           </>
                         ) : (
                           <>
@@ -5621,9 +5701,17 @@ export default function Equipos() {
                       />
 
                       {ticketFormData.informeNombre && (
-                        <div className="text-xs text-slate-600 flex items-center gap-1 bg-white border border-violet-100 px-3 py-1.5 rounded-xl max-w-xs truncate">
-                          <span className="text-[10px] text-violet-600 font-bold uppercase py-0.5 px-1 bg-violet-50 rounded">Cargado</span>
-                          <span className="truncate">{ticketFormData.informeNombre}</span>
+                        <div className="text-xs text-slate-700 flex items-center gap-2 bg-white border border-violet-200 px-3 py-1.5 rounded-xl max-w-sm truncate shadow-xs">
+                          <span className="text-[10px] text-violet-700 font-bold uppercase py-0.5 px-1.5 bg-violet-100/80 rounded">Cargado</span>
+                          <span className="truncate font-medium">{ticketFormData.informeNombre}</span>
+                          <button
+                            type="button"
+                            onClick={() => setTicketFormData(prev => ({ ...prev, informeUrl: '', informeNombre: '' }))}
+                            className="ml-auto text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer transition-colors"
+                            title="Quitar informe"
+                          >
+                            <X size={13} />
+                          </button>
                         </div>
                       )}
                     </div>
@@ -5760,15 +5848,14 @@ export default function Equipos() {
                             </div>
                           ) : null}
 
-                          <a 
-                            href={viewingTicket.evidenciaUrl} 
-                            target="_blank" 
-                            rel="noreferrer"
+                          <button 
+                            type="button"
+                            onClick={() => openDocumentOrEvidence(viewingTicket.evidenciaUrl, viewingTicket.evidenciaNombre || 'evidencia')}
                             className="inline-flex items-center justify-center gap-1.5 w-full bg-slate-900 text-white rounded-xl py-2 px-3 text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer"
                           >
                             <ExternalLink size={12} />
                             Ver Evidencia
-                          </a>
+                          </button>
                         </div>
                       )}
 
@@ -5790,15 +5877,14 @@ export default function Equipos() {
                             Documento PDF Cargado
                           </div>
 
-                          <a 
-                            href={viewingTicket.informeUrl} 
-                            target="_blank" 
-                            rel="noreferrer"
+                          <button 
+                            type="button"
+                            onClick={() => openDocumentOrEvidence(viewingTicket.informeUrl, viewingTicket.informeNombre || 'informe_tecnico.pdf')}
                             className="inline-flex items-center justify-center gap-1.5 w-full bg-violet-600 text-white rounded-xl py-2 px-3 text-xs font-bold hover:bg-violet-700 transition-colors cursor-pointer"
                           >
                             <ExternalLink size={12} />
                             Ver Informe Técnico
-                          </a>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -5890,24 +5976,24 @@ export default function Equipos() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Área</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Cargo</label>
                   <input 
                     type="text"
                     value={historyFormData.usuarioAsignadoPuesto}
                     onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoPuesto: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
-                    placeholder="Ej: Soporte TI"
+                    placeholder="Ej: Administrador de BD / Desarrollador"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Dirección</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Dirección a la que pertenece</label>
                   <input 
                     type="text"
                     value={historyFormData.usuarioAsignadoDireccion}
                     onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoDireccion: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
-                    placeholder="Ej: Lago Zurich 245"
+                    placeholder="Ej: Dirección de Tecnologías de la Información"
                   />
                 </div>
 

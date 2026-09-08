@@ -143,6 +143,7 @@ export default function Perfil() {
     telefono: '',
     area: '',
     puesto: '',
+    direccion: '',
     fotoPerfil: ''
   });
 
@@ -159,6 +160,7 @@ export default function Perfil() {
         telefono: userData.telefono || '',
         area: userData.area || '',
         puesto: userData.puesto || '',
+        direccion: userData.direccion || '',
         fotoPerfil: userData.fotoPerfil || ''
       });
     }
@@ -689,12 +691,16 @@ export default function Perfil() {
                         <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.telefono || 'Sin teléfono registrado'}</span>
                       </div>
                       <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
-                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Área o Departamento</span>
-                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.area || 'No asignada'}</span>
-                      </div>
-                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Puesto o Cargo</span>
                         <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.puesto || 'No registrado'}</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Dirección a la que pertenece</span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.direccion || 'No registrada'}</span>
+                      </div>
+                      <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Área o Departamento</span>
+                        <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{formData.area || 'No asignada'}</span>
                       </div>
                       <div className="rounded-xl border border-slate-50 dark:border-slate-800/40 bg-slate-50/50 dark:bg-slate-900/20 p-3.5">
                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Imagen de Perfil</span>
@@ -718,12 +724,16 @@ export default function Perfil() {
                         <input type="text" value={formData.telefono} onChange={(e) => setFormData({...formData, telefono: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Área</label>
-                        <input type="text" value={formData.area} onChange={(e) => setFormData({...formData, area: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Puesto / Cargo</label>
+                        <input type="text" value={formData.puesto} onChange={(e) => setFormData({...formData, puesto: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Puesto</label>
-                        <input type="text" value={formData.puesto} onChange={(e) => setFormData({...formData, puesto: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Dirección a la que pertenece</label>
+                        <input type="text" value={formData.direccion} onChange={(e) => setFormData({...formData, direccion: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Área o Departamento</label>
+                        <input type="text" value={formData.area} onChange={(e) => setFormData({...formData, area: e.target.value})} className="w-full rounded-xl border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm focus:border-blue-600 outline-none text-slate-800 dark:text-slate-100" />
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-bold text-slate-400 uppercase tracking-wider">URL Imagen (Opcional)</label>

@@ -1673,31 +1673,33 @@ export default function Usuarios() {
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Área</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700">Puesto / Cargo</label>
                           <input 
                             type="text"
-                            value={formData.area}
-                            onChange={(e) => setFormData({ ...formData, area: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
-                          />
-                       </div>
-                       <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Puesto</label>
-                          <input 
-                            type="text"
+                            placeholder="Ej: Administrador de Bases de Datos"
                             value={formData.puesto}
                             onChange={(e) => setFormData({ ...formData, puesto: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Dirección</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700">Dirección a la que pertenece</label>
                           <input 
                             type="text"
-                            placeholder="Ej: Dirección de TI / Piso 4"
+                            placeholder="Ej: Dirección de Tecnologías de la Información"
                             value={formData.direccion || ''}
                             onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
+                          />
+                       </div>
+                       <div>
+                          <label className="mb-2 block text-sm font-bold text-gray-700">Área / Departamento</label>
+                          <input 
+                            type="text"
+                            placeholder="Ej: Infraestructura TI / Soporte Técnico"
+                            value={formData.area}
+                            onChange={(e) => setFormData({ ...formData, area: e.target.value })}
+                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
                           />
                        </div>
                        <div>

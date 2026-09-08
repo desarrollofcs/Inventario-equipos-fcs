@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { collection, query, orderBy, onSnapshot, doc, updateDoc, addDoc, serverTimestamp, getDocs } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { processAndUploadFile } from '../services/fileUploadService';
 import { db, storage } from '../lib/firebase';
 import { syncAlerts } from '../lib/alerts';
 import { Equipo, FacturaGroup, UserRole } from '../types';
@@ -504,11 +505,12 @@ export default function Facturacion() {
 
       // Handle PDF/XML file upload if provided
       if (fileToUpload) {
-        const fileExt = fileToUpload.name.split('.').pop();
-        const fileName = `facturas/${Date.now()}_${formData.numeroFactura || 'doc'}.${fileExt}`;
-        const storageReference = ref(storage, fileName);
-        await uploadBytes(storageReference, fileToUpload);
-        finalUrl = await getDownloadURL(storageReference);
+        const result = await processAndUploadFile(
+          fileToUpload,
+          `facturas/${formData.numeroFactura || 'doc'}`,
+          { maxSizeMB: 3.5, timeoutMs: 1500 }
+        );
+        finalUrl = result.url;
         finalNombre = fileToUpload.name;
       }
 
