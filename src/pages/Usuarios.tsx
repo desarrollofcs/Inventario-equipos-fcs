@@ -482,34 +482,34 @@ export default function Usuarios() {
   const getAvatarStyles = (name: string) => {
     const letter = name.trim().charAt(0).toUpperCase();
     const colors: Record<string, string> = {
-      A: 'bg-indigo-50 text-indigo-700 border-indigo-100',
-      B: 'bg-blue-50 text-blue-700 border-blue-100',
-      C: 'bg-cyan-50 text-cyan-700 border-cyan-100',
-      D: 'bg-emerald-50 text-emerald-700 border-emerald-100',
-      E: 'bg-teal-50 text-teal-700 border-teal-100',
-      F: 'bg-orange-50 text-orange-700 border-orange-100',
-      G: 'bg-pink-50 text-pink-700 border-pink-100',
-      H: 'bg-rose-50 text-rose-700 border-rose-100',
-      I: 'bg-violet-50 text-violet-700 border-violet-100',
-      J: 'bg-blue-50 text-blue-700 border-blue-100',
-      K: 'bg-indigo-50 text-indigo-700 border-indigo-100',
-      L: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-100',
-      M: 'bg-pink-50 text-pink-700 border-pink-100',
-      N: 'bg-purple-50 text-purple-700 border-purple-100',
-      O: 'bg-sky-50 text-sky-700 border-sky-100',
-      P: 'bg-amber-50 text-amber-700 border-amber-100',
-      Q: 'bg-yellow-50 text-yellow-700 border-yellow-100',
-      R: 'bg-rose-50 text-rose-700 border-rose-100',
-      S: 'bg-emerald-50 text-emerald-700 border-emerald-100',
-      T: 'bg-teal-50 text-teal-700 border-teal-100',
-      U: 'bg-violet-50 text-violet-700 border-violet-100',
-      V: 'bg-cyan-50 text-cyan-700 border-cyan-100',
-      W: 'bg-blue-50 text-blue-700 border-blue-100',
-      X: 'bg-indigo-50 text-indigo-700 border-indigo-100',
-      Y: 'bg-purple-50 text-purple-700 border-purple-100',
-      Z: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-100',
+      A: 'bg-indigo-50 text-indigo-700 border-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+      B: 'bg-blue-50 text-blue-700 border-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+      C: 'bg-cyan-50 text-cyan-700 border-cyan-100 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800',
+      D: 'bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+      E: 'bg-teal-50 text-teal-700 border-teal-100 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800',
+      F: 'bg-orange-50 text-orange-700 border-orange-100 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800',
+      G: 'bg-pink-50 text-pink-700 border-pink-100 dark:bg-pink-950/60 dark:text-pink-300 dark:border-pink-800',
+      H: 'bg-rose-50 text-rose-700 border-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+      I: 'bg-violet-50 text-violet-700 border-violet-100 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800',
+      J: 'bg-blue-50 text-blue-700 border-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+      K: 'bg-indigo-50 text-indigo-700 border-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+      L: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-100 dark:bg-fuchsia-950/60 dark:text-fuchsia-300 dark:border-fuchsia-800',
+      M: 'bg-pink-50 text-pink-700 border-pink-100 dark:bg-pink-950/60 dark:text-pink-300 dark:border-pink-800',
+      N: 'bg-purple-50 text-purple-700 border-purple-100 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800',
+      O: 'bg-sky-50 text-sky-700 border-sky-100 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+      P: 'bg-amber-50 text-amber-700 border-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+      Q: 'bg-yellow-50 text-yellow-700 border-yellow-100 dark:bg-yellow-950/60 dark:text-yellow-300 dark:border-yellow-800',
+      R: 'bg-rose-50 text-rose-700 border-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+      S: 'bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+      T: 'bg-teal-50 text-teal-700 border-teal-100 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800',
+      U: 'bg-violet-50 text-violet-700 border-violet-100 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800',
+      V: 'bg-cyan-50 text-cyan-700 border-cyan-100 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800',
+      W: 'bg-blue-50 text-blue-700 border-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+      X: 'bg-indigo-50 text-indigo-700 border-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+      Y: 'bg-purple-50 text-purple-700 border-purple-100 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800',
+      Z: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-100 dark:bg-fuchsia-950/60 dark:text-fuchsia-300 dark:border-fuchsia-800',
     };
-    return colors[letter] || 'bg-slate-50 text-slate-700 border-slate-100';
+    return colors[letter] || 'bg-slate-50 text-slate-700 border-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
   };
 
   // Cálculos para Historial de Conexiones
@@ -562,14 +562,14 @@ export default function Usuarios() {
       {/* Page Title & Actions Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Gestión de Usuarios</h2>
-          <p className="mt-1 text-slate-500 text-sm">Invita nuevos colaboradores y administra sus permisos en el sistema.</p>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gestión de Usuarios</h2>
+          <p className="mt-1 text-slate-500 dark:text-slate-400 text-sm">Invita nuevos colaboradores y administra sus permisos en el sistema.</p>
         </div>
         
         {isAdmin && (
           <button 
             onClick={() => handleOpenModal()}
-            className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-all cursor-pointer"
+            className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all cursor-pointer"
           >
             <UserPlus size={15} />
             Invitar Colaborador
@@ -578,19 +578,19 @@ export default function Usuarios() {
       </div>
 
       {/* Tabs Selector: Colaboradores vs Historial de Conexiones */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800">
         <button
           onClick={() => setActiveTab('usuarios')}
           className={cn(
             "flex items-center gap-2 px-4 py-3 font-bold text-xs tracking-wide transition-all border-b-2 cursor-pointer",
             activeTab === 'usuarios'
-              ? "border-blue-600 text-blue-600 bg-blue-50/40 rounded-t-xl"
-              : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-t-xl"
+              ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/40 dark:bg-blue-950/30 rounded-t-xl"
+              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-t-xl"
           )}
         >
           <Users size={16} />
           <span>Colaboradores</span>
-          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 font-mono font-bold">
+          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono font-bold">
             {usuarios.length}
           </span>
         </button>
@@ -600,13 +600,13 @@ export default function Usuarios() {
           className={cn(
             "flex items-center gap-2 px-4 py-3 font-bold text-xs tracking-wide transition-all border-b-2 cursor-pointer",
             activeTab === 'historial'
-              ? "border-blue-600 text-blue-600 bg-blue-50/40 rounded-t-xl"
-              : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-t-xl"
+              ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/40 dark:bg-blue-950/30 rounded-t-xl"
+              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-t-xl"
           )}
         >
           <History size={16} />
           <span>Historial de Conexiones</span>
-          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-blue-100 text-blue-700 font-mono font-bold">
+          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono font-bold">
             {historialConexiones.length}
           </span>
         </button>
@@ -621,18 +621,18 @@ export default function Usuarios() {
           animate={{ opacity: 1, y: 0 }}
           className={cn(
             "rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs",
-            inviteFeedback.type === 'success' ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900' :
-            inviteFeedback.type === 'warning' ? 'bg-amber-50/90 border-amber-200 text-amber-900' :
-            'bg-rose-50/90 border-rose-200 text-rose-900'
+            inviteFeedback.type === 'success' ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200' :
+            inviteFeedback.type === 'warning' ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200' :
+            'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
           )}
         >
           <div className="flex items-start gap-3">
             {inviteFeedback.type === 'success' ? (
-              <CheckCircle size={20} className="text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle size={20} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             ) : inviteFeedback.type === 'warning' ? (
-              <AlertCircle size={20} className="text-amber-600 shrink-0 mt-0.5" />
+              <AlertCircle size={20} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle size={20} className="text-rose-600 shrink-0 mt-0.5" />
+              <AlertCircle size={20} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
             )}
             <div>
               <p className="text-xs font-bold leading-relaxed">{inviteFeedback.message}</p>
@@ -644,16 +644,16 @@ export default function Usuarios() {
             {inviteFeedback.inviteLink && (
               <button
                 onClick={() => handleCopyInviteLink(inviteFeedback.inviteLink!, 'feedback')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-700 transition-all cursor-pointer"
               >
                 {copiedEmail === 'feedback' ? (
                   <>
-                    <Check size={13} className="text-emerald-600" />
+                    <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
                     <span>¡Enlace copiado!</span>
                   </>
                 ) : (
                   <>
-                    <Copy size={13} className="text-slate-500" />
+                    <Copy size={13} className="text-slate-500 dark:text-slate-400" />
                     <span>Copiar Enlace Directo</span>
                   </>
                 )}
@@ -661,7 +661,7 @@ export default function Usuarios() {
             )}
             <button 
               onClick={() => setInviteFeedback(null)}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
+              className="p-1 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
             >
               <X size={16} />
             </button>
@@ -672,65 +672,65 @@ export default function Usuarios() {
       {/* Summary Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total usuarios */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Users size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricTotal}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">Total usuarios</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">Usuarios registrados</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricTotal}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Total usuarios</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Usuarios registrados</div>
           </div>
         </div>
 
         {/* Activos */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <UserCheck size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricActivos}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">Activos</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">Usuarios activos</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricActivos}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Activos</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Usuarios activos</div>
           </div>
         </div>
 
         {/* Invitaciones pendientes */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
             <UserPlus size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricPendientes}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">Invitaciones pendientes</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">Pendientes de aceptar</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricPendientes}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Invitaciones pendientes</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Pendientes de aceptar</div>
           </div>
         </div>
 
         {/* Roles */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
             <Shield size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricRoles}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">Roles</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">Roles configurados</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricRoles}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Roles</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Roles configurados</div>
           </div>
         </div>
       </div>
 
       {/* Advanced Filters Controls */}
-      <div className="flex flex-col xl:flex-row gap-4 items-end bg-white p-5 rounded-2xl shadow-sm border border-slate-100 w-full">
+      <div className="flex flex-col xl:flex-row gap-4 items-end bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 w-full">
         {/* Search */}
         <div className="relative flex-1 w-full min-w-[250px]">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Buscar</label>
+          <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Buscar</label>
           <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" size={16} />
             <input 
               type="text" 
               placeholder="Buscar por nombre, correo o área..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all text-slate-800 placeholder-slate-400 outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all text-slate-800 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none"
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
@@ -744,14 +744,14 @@ export default function Usuarios() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full xl:w-auto shrink-0 items-end">
           {/* Estado */}
           <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Estado</label>
+            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Estado</label>
             <select
               value={filterEstado}
               onChange={(e) => {
                 setFilterEstado(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
             >
               <option value="Todos">Todos</option>
               <option value="Activo">Activos</option>
@@ -761,14 +761,14 @@ export default function Usuarios() {
 
           {/* Rol */}
           <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Rol</label>
+            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Rol</label>
             <select
               value={filterRol}
               onChange={(e) => {
                 setFilterRol(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
             >
               <option value="Todos">Todos</option>
               <option value="Administrador">Administrador</option>
@@ -779,14 +779,14 @@ export default function Usuarios() {
 
           {/* Área */}
           <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Área</label>
+            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Área</label>
             <select
               value={filterArea}
               onChange={(e) => {
                 setFilterArea(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
             >
               <option value="Todos">Todas las áreas</option>
               {uniqueAreas.map(area => (
@@ -806,30 +806,30 @@ export default function Usuarios() {
               setFilterArea('Todos');
               setCurrentPage(1);
             }}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 transition-all shadow-sm w-full xl:w-auto shrink-0 h-[38px] cursor-pointer"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 transition-all shadow-sm w-full xl:w-auto shrink-0 h-[38px] cursor-pointer"
           >
-            <X size={14} className="text-slate-400" />
+            <X size={14} className="text-slate-400 dark:text-slate-500" />
             <span>Limpiar</span>
           </button>
         )}
       </div>
 
       {/* List / Table Card */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="py-24 text-center font-bold text-slate-300 italic flex flex-col items-center justify-center gap-3">
+          <div className="py-24 text-center font-bold text-slate-300 dark:text-slate-600 italic flex flex-col items-center justify-center gap-3">
             <Loader2 className="animate-spin text-blue-500" size={32} />
             <span>Cargando colaboradores...</span>
           </div>
         ) : filteredUsuarios.length === 0 ? (
-          <div className="py-24 text-center text-slate-400 font-medium font-sans">
+          <div className="py-24 text-center text-slate-400 dark:text-slate-500 font-medium font-sans">
             No se encontraron usuarios que coincidan con la búsqueda o filtros aplicados.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/60 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
                   <th className="pl-6 pr-4 py-3.5">Usuario</th>
                   <th className="px-4 py-3.5">Correo</th>
                   <th className="px-4 py-3.5">Área</th>
@@ -839,7 +839,7 @@ export default function Usuarios() {
                   {isAdmin && <th className="pr-6 pl-4 py-3.5 text-right">Acciones</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {currentItems.map((usuario) => {
                   const isCurrentUser = userData?.correo === usuario.correo;
                   return (
@@ -847,13 +847,13 @@ export default function Usuarios() {
                       layout
                       key={usuario.id}
                       onClick={() => setSelectedUserForDrawer(usuario)}
-                      className="hover:bg-slate-50/60 transition-all group cursor-pointer duration-200"
+                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-all group cursor-pointer duration-200"
                     >
                       {/* 1. Usuario (Avatar + Nombre) */}
                       <td className="pl-6 pr-4 py-4">
                         <div className="flex items-center gap-3">
                            {/* Avatar Circle */}
-                          <div className="h-9 w-9 rounded-full overflow-hidden shrink-0 border border-slate-100 shadow-sm flex items-center justify-center">
+                          <div className="h-9 w-9 rounded-full overflow-hidden shrink-0 border border-slate-100 dark:border-slate-700 shadow-sm flex items-center justify-center">
                             {usuario.fotoPerfil ? (
                               <img 
                                 src={usuario.fotoPerfil} 
@@ -873,11 +873,11 @@ export default function Usuarios() {
                           
                           {/* Nombre completo */}
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-800 text-xs tracking-tight leading-snug">
+                            <span className="font-bold text-slate-800 dark:text-slate-100 text-xs tracking-tight leading-snug">
                               {usuario.nombreCompleto}
                             </span>
                             {isCurrentUser && (
-                              <span className="inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 border border-blue-100/50">
+                              <span className="inline-flex items-center rounded-md bg-blue-50 dark:bg-blue-900/40 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300 border border-blue-100/50 dark:border-blue-800/50">
                                 Tú
                               </span>
                             )}
@@ -887,7 +887,7 @@ export default function Usuarios() {
 
                       {/* 2. Correo */}
                       <td className="px-4 py-4">
-                        <span className="text-xs text-slate-500 font-medium">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium font-mono">
                           {usuario.correo}
                         </span>
                       </td>
@@ -895,11 +895,11 @@ export default function Usuarios() {
                       {/* 3. Área */}
                       <td className="px-4 py-4">
                         {usuario.area ? (
-                          <span className="text-xs text-slate-500 font-medium">
+                          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                             {usuario.area}
                           </span>
                         ) : (
-                          <span className="text-xs text-slate-400 font-medium italic">
+                          <span className="text-xs text-slate-400 dark:text-slate-500 font-medium italic">
                             Sin área asignada
                           </span>
                         )}
@@ -909,9 +909,9 @@ export default function Usuarios() {
                       <td className="px-4 py-4">
                         <span className={cn(
                           "inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-bold border",
-                          usuario.rol === 'Administrador' ? 'bg-blue-50 text-blue-700 border-blue-100' :
-                          usuario.rol === 'Soporte TI' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' :
-                          'bg-indigo-50 text-indigo-700 border-indigo-100' // Consulta / Usuario
+                          usuario.rol === 'Administrador' ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border-blue-100 dark:border-blue-800/50' :
+                          usuario.rol === 'Soporte TI' ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border-emerald-100 dark:border-emerald-800/50' :
+                          'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border-indigo-100 dark:border-indigo-800/50' // Consulta / Usuario
                         )}>
                           {usuario.rol}
                         </span>
@@ -926,7 +926,7 @@ export default function Usuarios() {
                           )} />
                           <span className={cn(
                             "text-xs font-bold capitalize",
-                            usuario.estado === 'activo' ? 'text-emerald-700' : 'text-rose-700'
+                            usuario.estado === 'activo' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
                           )}>
                             {usuario.estado === 'activo' ? 'Activo' : 'Inactivo'}
                           </span>
@@ -935,7 +935,7 @@ export default function Usuarios() {
 
                       {/* 6. Último acceso */}
                       <td className="px-4 py-4">
-                        <span className="text-xs text-slate-500 font-medium">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                           {formatUltimoAcceso(usuario.ultimoAcceso)}
                         </span>
                       </td>
@@ -943,15 +943,15 @@ export default function Usuarios() {
                       {/* 7. Acciones */}
                       {isAdmin && (
                         <td className="pr-6 pl-4 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center justify-end gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
                             <button 
                               onClick={(e) => { e.stopPropagation(); handleResendInvite(usuario); }}
                               disabled={resendingEmail === usuario.correo}
                               title="Reenviar correo de invitación"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer disabled:opacity-50"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
                             >
                               {resendingEmail === usuario.correo ? (
-                                <Loader2 size={13} className="animate-spin text-emerald-600" />
+                                <Loader2 size={13} className="animate-spin text-emerald-600 dark:text-emerald-400" />
                               ) : (
                                 <Send size={13} />
                               )}
@@ -959,14 +959,14 @@ export default function Usuarios() {
                             <button 
                               onClick={(e) => { e.stopPropagation(); handleOpenModal(usuario); }}
                               title="Editar colaborador"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
                             >
                               <Edit2 size={13} />
                             </button>
                             <button 
                               onClick={(e) => { e.stopPropagation(); handleTriggerDelete(usuario); }}
                               title="Eliminar colaborador"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -983,13 +983,13 @@ export default function Usuarios() {
 
         {/* Pagination Row */}
         {filteredUsuarios.length > 0 && (
-          <div className="border-t border-slate-100 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50">
-            <div className="text-xs font-semibold text-slate-500">
-              Mostrando <span className="font-bold text-slate-700">{indexOfFirstItem + 1}</span> a{' '}
-              <span className="font-bold text-slate-700">
+          <div className="border-t border-slate-100 dark:border-slate-800 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50 dark:bg-slate-900/80">
+            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Mostrando <span className="font-bold text-slate-700 dark:text-slate-200">{indexOfFirstItem + 1}</span> a{' '}
+              <span className="font-bold text-slate-700 dark:text-slate-200">
                 {Math.min(indexOfLastItem, filteredUsuarios.length)}
               </span>{' '}
-              de <span className="font-bold text-slate-700">{filteredUsuarios.length}</span> usuarios
+              de <span className="font-bold text-slate-700 dark:text-slate-200">{filteredUsuarios.length}</span> usuarios
             </div>
 
             <div className="flex items-center gap-4">
@@ -1002,7 +1002,7 @@ export default function Usuarios() {
                     setItemsPerPage(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 cursor-pointer outline-none focus:ring-1 focus:ring-blue-500"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer outline-none focus:ring-1 focus:ring-blue-500"
                 >
                   <option value={5}>5</option>
                   <option value={10}>10</option>
@@ -1016,7 +1016,7 @@ export default function Usuarios() {
                 <button
                   onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                   disabled={safeCurrentPage === 1}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500 transition-colors cursor-pointer"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
                 >
                   <ChevronLeft size={16} />
                 </button>
@@ -1035,7 +1035,7 @@ export default function Usuarios() {
                           "h-8 w-8 rounded-lg text-xs font-bold transition-all cursor-pointer",
                           safeCurrentPage === pageNum
                             ? "bg-blue-600 text-white shadow-sm shadow-blue-500/10"
-                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-800"
+                            : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-white"
                         )}
                       >
                         {pageNum}
@@ -1045,7 +1045,7 @@ export default function Usuarios() {
                     pageNum === 2 || 
                     pageNum === totalPages - 1
                   ) {
-                    return <span key={pageNum} className="text-slate-400 text-xs px-0.5">...</span>;
+                    return <span key={pageNum} className="text-slate-400 dark:text-slate-500 text-xs px-0.5">...</span>;
                   }
                   return null;
                 })}
@@ -1053,7 +1053,7 @@ export default function Usuarios() {
                 <button
                   onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
                   disabled={safeCurrentPage === totalPages}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500 transition-colors cursor-pointer"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
                 >
                   <ChevronRight size={16} />
                 </button>
@@ -1070,57 +1070,57 @@ export default function Usuarios() {
         <div className="space-y-6">
           {/* Tarjetas resumen de Conexiones */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="h-12 w-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                 <History size={22} />
               </div>
               <div>
-                <div className="text-2xl font-extrabold text-slate-800 leading-none">{historialConexiones.length}</div>
-                <div className="text-xs font-bold text-slate-500 mt-1">Total Registros</div>
-                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Histórico de conexiones</div>
+                <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{historialConexiones.length}</div>
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Total Registros</div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Histórico de conexiones</div>
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <Wifi size={22} />
               </div>
               <div>
-                <div className="text-2xl font-extrabold text-slate-800 leading-none">{uniqueIpsCount}</div>
-                <div className="text-xs font-bold text-slate-500 mt-1">IPs Públicas Únicas</div>
-                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Direcciones detectadas</div>
+                <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{uniqueIpsCount}</div>
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">IPs Públicas Únicas</div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Direcciones detectadas</div>
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="h-12 w-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
                 <MapPin size={22} />
               </div>
               <div>
-                <div className="text-2xl font-extrabold text-slate-800 leading-none">{uniqueUbicacionesCount}</div>
-                <div className="text-xs font-bold text-slate-500 mt-1">Ubicaciones</div>
-                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Ciudades / Regiones</div>
+                <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{uniqueUbicacionesCount}</div>
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Ubicaciones</div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Ciudades / Regiones</div>
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Activity size={22} />
               </div>
               <div>
-                <div className="text-2xl font-extrabold text-slate-800 leading-none">{todayCount}</div>
-                <div className="text-xs font-bold text-slate-500 mt-1">Conexiones Hoy</div>
-                <div className="text-[10px] text-slate-400 font-medium mt-0.5">Ingresos del día</div>
+                <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{todayCount}</div>
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Conexiones Hoy</div>
+                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Ingresos del día</div>
               </div>
             </div>
           </div>
 
           {/* Filtros e Historial Header */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex-1 flex flex-col sm:flex-row items-center gap-3">
               {/* Buscador */}
               <div className="relative w-full sm:w-80">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
                 <input
                   type="text"
                   placeholder="Buscar por usuario, IP, ciudad o navegador..."
@@ -1129,7 +1129,7 @@ export default function Usuarios() {
                     setSearchTermHistorial(e.target.value);
                     setCurrentPageHistorial(1);
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-4 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-hidden transition-all"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 pl-10 pr-4 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-hidden transition-all"
                 />
               </div>
 
@@ -1141,11 +1141,11 @@ export default function Usuarios() {
                     setFilterUserHistorial(e.target.value);
                     setCurrentPageHistorial(1);
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-hidden transition-all"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-hidden transition-all"
                 >
                   <option value="Todos">Todos los Usuarios</option>
                   {usuarios.map(u => (
-                    <option key={u.id} value={u.correo}>
+                    <option key={u.id} value={u.correo} className="bg-white dark:bg-slate-900">
                       {u.nombreCompleto} ({u.correo})
                     </option>
                   ))}
@@ -1157,7 +1157,7 @@ export default function Usuarios() {
               <button
                 onClick={handleManualRegisterConnection}
                 disabled={registeringLog}
-                className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-blue-600 transition-all cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw size={14} className={cn(registeringLog && "animate-spin")} />
                 <span>Registrar Mi Conexión Actual</span>
@@ -1166,17 +1166,17 @@ export default function Usuarios() {
           </div>
 
           {/* Tabla de Historial de Conexiones */}
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden">
             {loadingHistorial ? (
               <div className="p-12 text-center space-y-3">
                 <Loader2 size={24} className="animate-spin text-blue-600 mx-auto" />
-                <p className="text-xs text-slate-500 font-medium">Cargando historial de conexiones...</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Cargando historial de conexiones...</p>
               </div>
             ) : filteredHistorial.length === 0 ? (
               <div className="p-12 text-center space-y-3">
-                <History size={36} className="text-slate-300 mx-auto stroke-1" />
-                <h4 className="text-sm font-bold text-slate-700">Sin registros de conexión</h4>
-                <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                <History size={36} className="text-slate-300 dark:text-slate-600 mx-auto stroke-1" />
+                <h4 className="text-sm font-bold text-slate-700 dark:text-slate-200">Sin registros de conexión</h4>
+                <p className="text-xs text-slate-400 dark:text-slate-500 max-w-sm mx-auto">
                   No se encontraron accesos registrados con los filtros seleccionados.
                 </p>
               </div>
@@ -1184,7 +1184,7 @@ export default function Usuarios() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/70 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
                       <th className="py-3 px-4">Usuario</th>
                       <th className="py-3 px-4">IP Pública</th>
                       <th className="py-3 px-4">Ubicación (Geolocalización)</th>
@@ -1192,9 +1192,9 @@ export default function Usuarios() {
                       <th className="py-3 px-4">Fecha y Hora</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-700 dark:text-slate-300">
                     {currentItemsHistorial.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50/80 transition-colors">
+                      <tr key={log.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
                             <div className={cn(
@@ -1204,7 +1204,7 @@ export default function Usuarios() {
                               {getInitials(log.usuarioNombre || log.usuarioCorreo || 'U')}
                             </div>
                             <div>
-                              <div className="font-bold text-slate-900 font-sans">{log.usuarioNombre}</div>
+                              <div className="font-bold text-slate-900 dark:text-white font-sans">{log.usuarioNombre}</div>
                               <div className="text-[11px] text-slate-400 font-mono">{log.usuarioCorreo}</div>
                             </div>
                           </div>
@@ -1212,12 +1212,12 @@ export default function Usuarios() {
 
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-slate-900 bg-slate-100/90 border border-slate-200/60 px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-3xs">
-                              <Wifi size={13} className="text-blue-600 shrink-0" />
+                            <span className="font-mono font-bold text-slate-900 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700 px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-3xs">
+                              <Wifi size={13} className="text-blue-600 dark:text-blue-400 shrink-0" />
                               {log.ipPublica || 'N/A'}
                             </span>
                             {log.isp && (
-                              <span className="text-[10px] text-slate-500 bg-slate-50 border border-slate-100 px-2 py-0.5 rounded-md truncate max-w-[140px]" title={log.isp}>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700 px-2 py-0.5 rounded-md truncate max-w-[140px]" title={log.isp}>
                                 {log.isp}
                               </span>
                             )}
@@ -1225,21 +1225,21 @@ export default function Usuarios() {
                         </td>
 
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-1.5 text-slate-800 font-semibold">
+                          <div className="flex items-center gap-1.5 text-slate-800 dark:text-slate-200 font-semibold">
                             <MapPin size={14} className="text-rose-500 shrink-0" />
                             <span>{log.ubicacion || 'Ubicación no disponible'}</span>
                           </div>
                         </td>
 
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-2 text-slate-600">
+                          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                             <Monitor size={14} className="text-slate-400 shrink-0" />
                             <span className="text-xs">{log.dispositivo || 'Navegador Web'}</span>
                           </div>
                         </td>
 
                         <td className="py-3 px-4">
-                          <div className="text-slate-600 font-mono text-xs flex items-center gap-1.5">
+                          <div className="text-slate-600 dark:text-slate-400 font-mono text-xs flex items-center gap-1.5">
                             <Clock size={13} className="text-slate-400 shrink-0" />
                             <span>{formatUltimoAcceso(log.fecha)}</span>
                           </div>
@@ -1253,26 +1253,26 @@ export default function Usuarios() {
 
             {/* Pagination for Connection History */}
             {filteredHistorial.length > 0 && (
-              <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
                 <div>
-                  Mostrando <span className="font-bold text-slate-800">{indexOfFirstItemHistorial + 1}</span> a <span className="font-bold text-slate-800">{Math.min(indexOfLastItemHistorial, filteredHistorial.length)}</span> de <span className="font-bold text-slate-800">{filteredHistorial.length}</span> conexiones
+                  Mostrando <span className="font-bold text-slate-800 dark:text-slate-200">{indexOfFirstItemHistorial + 1}</span> a <span className="font-bold text-slate-800 dark:text-slate-200">{Math.min(indexOfLastItemHistorial, filteredHistorial.length)}</span> de <span className="font-bold text-slate-800 dark:text-slate-200">{filteredHistorial.length}</span> conexiones
                 </div>
 
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => setCurrentPageHistorial(p => Math.max(1, p - 1))}
                     disabled={safePageHistorial === 1}
-                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors cursor-pointer"
                   >
                     <ChevronLeft size={16} />
                   </button>
-                  <span className="px-3 font-semibold text-slate-700">
+                  <span className="px-3 font-semibold text-slate-700 dark:text-slate-300">
                     Página {safePageHistorial} de {totalPagesHistorial}
                   </span>
                   <button
                     onClick={() => setCurrentPageHistorial(p => Math.min(totalPagesHistorial, p + 1))}
                     disabled={safePageHistorial === totalPagesHistorial}
-                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors cursor-pointer"
                   >
                     <ChevronRight size={16} />
                   </button>
@@ -1293,7 +1293,7 @@ export default function Usuarios() {
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedUserForDrawer(null)}
-              className="fixed inset-0 bg-slate-900 z-50 pointer-events-auto"
+              className="fixed inset-0 bg-slate-900/80 z-50 pointer-events-auto"
             />
 
             {/* Slideover Sheet */}
@@ -1302,19 +1302,19 @@ export default function Usuarios() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 24, stiffness: 180 }}
-              className="fixed inset-y-0 right-0 w-full max-w-md bg-white border-l border-slate-100 shadow-2xl z-50 flex flex-col pointer-events-auto"
+              className="fixed inset-y-0 right-0 w-full max-w-md bg-white dark:bg-slate-900 border-l border-slate-100 dark:border-slate-800 shadow-2xl z-50 flex flex-col pointer-events-auto"
             >
               {/* Drawer Header */}
-              <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+              <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-lg bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shadow-xs">
+                  <div className="h-8 w-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-800 text-blue-600 dark:text-blue-400 flex items-center justify-center shadow-xs">
                     <UserIcon size={16} className="stroke-[2.2]" />
                   </div>
-                  <h3 className="font-black text-slate-900 text-sm tracking-tight">Expediente de Colaborador</h3>
+                  <h3 className="font-black text-slate-900 dark:text-white text-sm tracking-tight">Expediente de Colaborador</h3>
                 </div>
                 <button 
                   onClick={() => setSelectedUserForDrawer(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-50 hover:text-slate-600 transition-all cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-300 transition-all cursor-pointer"
                 >
                   <X size={18} />
                 </button>
@@ -1324,8 +1324,8 @@ export default function Usuarios() {
               <div className="flex-1 overflow-y-auto p-6 space-y-6">
                 
                 {/* Profile Card */}
-                <div className="bg-slate-50/70 border border-slate-100/80 rounded-2xl p-5 space-y-4 shadow-3xs flex flex-col items-center text-center">
-                  <div className="h-20 w-20 rounded-full overflow-hidden shrink-0 border border-slate-200/55 shadow-sm flex items-center justify-center bg-white">
+                <div className="bg-slate-50/70 dark:bg-slate-800/50 border border-slate-100/80 dark:border-slate-800 rounded-2xl p-5 space-y-4 shadow-3xs flex flex-col items-center text-center">
+                  <div className="h-20 w-20 rounded-full overflow-hidden shrink-0 border border-slate-200/55 dark:border-slate-700 shadow-sm flex items-center justify-center bg-white dark:bg-slate-800">
                     {selectedUserForDrawer.fotoPerfil ? (
                       <img 
                         src={selectedUserForDrawer.fotoPerfil} 
@@ -1344,20 +1344,20 @@ export default function Usuarios() {
                   </div>
 
                   <div>
-                    <h4 className="text-base font-black text-slate-900 tracking-tight font-sans">{selectedUserForDrawer.nombreCompleto}</h4>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5">{selectedUserForDrawer.puesto || 'Puesto no especificado'}</p>
+                    <h4 className="text-base font-black text-slate-900 dark:text-white tracking-tight font-sans">{selectedUserForDrawer.nombreCompleto}</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{selectedUserForDrawer.puesto || 'Puesto no especificado'}</p>
                     {selectedUserForDrawer.direccion && (
-                      <p className="text-xs text-blue-600 font-medium mt-0.5">{selectedUserForDrawer.direccion}</p>
+                      <p className="text-xs text-blue-600 dark:text-blue-400 font-medium mt-0.5">{selectedUserForDrawer.direccion}</p>
                     )}
-                    <p className="text-[11px] text-slate-400 font-bold uppercase mt-1 tracking-wider">{selectedUserForDrawer.area || 'Área no asignada'}</p>
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500 font-bold uppercase mt-1 tracking-wider">{selectedUserForDrawer.area || 'Área no asignada'}</p>
                   </div>
 
                   <div className="flex items-center gap-2 pt-1">
                     <span className={cn(
                       "inline-flex items-center rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-widest border shadow-3xs",
-                      selectedUserForDrawer.rol === 'Administrador' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                      selectedUserForDrawer.rol === 'Soporte TI' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                      'bg-indigo-50 text-indigo-700 border-indigo-200'
+                      selectedUserForDrawer.rol === 'Administrador' ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' :
+                      selectedUserForDrawer.rol === 'Soporte TI' ? 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' :
+                      'bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
                     )}>
                       {selectedUserForDrawer.rol}
                     </span>
@@ -1365,8 +1365,8 @@ export default function Usuarios() {
                     <span className={cn(
                       "inline-flex items-center rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-widest border shadow-3xs",
                       selectedUserForDrawer.estado === 'activo'
-                        ? "bg-emerald-50 border-emerald-200 text-emerald-600"
-                        : "bg-red-50 border-red-200 text-red-600"
+                        ? "bg-emerald-50 dark:bg-emerald-900/40 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400"
+                        : "bg-red-50 dark:bg-red-900/40 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400"
                     )}>
                       {selectedUserForDrawer.estado === 'activo' ? 'Activo' : 'Inactivo'}
                     </span>
@@ -1377,46 +1377,46 @@ export default function Usuarios() {
                 <div className="space-y-3">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Información de Contacto</span>
                   
-                  <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-3xs space-y-3 text-xs">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-4 shadow-3xs space-y-3 text-xs">
                     <div className="flex items-center gap-3">
-                      <div className="h-7 w-7 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400">
+                      <div className="h-7 w-7 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center text-slate-400">
                         <Mail size={14} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <span className="text-[9px] font-bold text-slate-400 uppercase block leading-none font-sans">CORREO ELECTRÓNICO</span>
-                        <span className="font-extrabold text-slate-700 block mt-1 truncate">{selectedUserForDrawer.correo}</span>
+                        <span className="font-extrabold text-slate-700 dark:text-slate-200 block mt-1 truncate font-mono">{selectedUserForDrawer.correo}</span>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <div className="h-7 w-7 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400">
+                      <div className="h-7 w-7 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center text-slate-400">
                         <Phone size={14} />
                       </div>
                       <div>
                         <span className="text-[9px] font-bold text-slate-400 uppercase block leading-none font-sans">TELÉFONO</span>
-                        <span className="font-extrabold text-slate-700 block mt-1">{selectedUserForDrawer.telefono || 'No registrado'}</span>
+                        <span className="font-extrabold text-slate-700 dark:text-slate-200 block mt-1">{selectedUserForDrawer.telefono || 'No registrado'}</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 border-t border-slate-50 pt-3">
-                      <div className="h-7 w-7 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400">
+                    <div className="flex items-center gap-3 border-t border-slate-50 dark:border-slate-800 pt-3">
+                      <div className="h-7 w-7 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center text-slate-400">
                         <Calendar size={14} />
                       </div>
                       <div>
                         <span className="text-[9px] font-bold text-slate-400 uppercase block leading-none font-sans">FECHA DE REGISTRO</span>
-                        <span className="font-extrabold text-slate-700 block mt-1">
+                        <span className="font-extrabold text-slate-700 dark:text-slate-200 block mt-1">
                           {selectedUserForDrawer.fechaCreacion ? formatUltimoAcceso(selectedUserForDrawer.fechaCreacion) : 'N/A'}
                         </span>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <div className="h-7 w-7 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400">
+                      <div className="h-7 w-7 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center text-slate-400">
                         <Clock size={14} />
                       </div>
                       <div>
                         <span className="text-[9px] font-bold text-slate-400 uppercase block leading-none font-sans">ÚLTIMO ACCESO</span>
-                        <span className="font-extrabold text-slate-700 block mt-1">
+                        <span className="font-extrabold text-slate-700 dark:text-slate-200 block mt-1">
                           {formatUltimoAcceso(selectedUserForDrawer.ultimoAcceso)}
                         </span>
                       </div>
@@ -1428,12 +1428,12 @@ export default function Usuarios() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Historial Reciente de Conexiones</span>
-                    <span className="text-[10px] font-mono font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">
+                    <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 rounded-full border border-blue-100 dark:border-blue-900">
                       {historialConexiones.filter(h => h.usuarioId === selectedUserForDrawer.id || h.usuarioCorreo === selectedUserForDrawer.correo).length} registros
                     </span>
                   </div>
 
-                  <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-3xs space-y-3 text-xs">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-4 shadow-3xs space-y-3 text-xs">
                     {(() => {
                       const userLogs = historialConexiones.filter(h => h.usuarioId === selectedUserForDrawer.id || h.usuarioCorreo === selectedUserForDrawer.correo).slice(0, 5);
                       if (userLogs.length === 0) {
@@ -1444,11 +1444,11 @@ export default function Usuarios() {
                         );
                       }
                       return (
-                        <div className="space-y-3 divide-y divide-slate-100">
+                        <div className="space-y-3 divide-y divide-slate-100 dark:divide-slate-800">
                           {userLogs.map((log) => (
                             <div key={log.id} className="pt-2.5 first:pt-0 space-y-1">
                               <div className="flex items-center justify-between text-xs">
-                                <span className="font-mono font-bold text-slate-800 flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                                   <Wifi size={12} className="text-blue-500 shrink-0" />
                                   {log.ipPublica || 'IP Desconocida'}
                                 </span>
@@ -1456,8 +1456,8 @@ export default function Usuarios() {
                                   {formatUltimoAcceso(log.fecha)}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
-                                <span className="flex items-center gap-1 text-slate-600 truncate">
+                              <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                                <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 truncate">
                                   <MapPin size={11} className="text-rose-500 shrink-0" />
                                   {log.ubicacion || 'Ubicación no disponible'}
                                 </span>
@@ -1481,8 +1481,8 @@ export default function Usuarios() {
                   <div className="space-y-3">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Gestión de Invitación</span>
                     
-                    <div className="bg-slate-50 border border-slate-200/60 rounded-2xl p-4 space-y-3">
-                      <p className="text-[11px] text-slate-600 leading-relaxed font-sans">
+                    <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 rounded-2xl p-4 space-y-3">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed font-sans">
                         Reenvía el correo de invitación con el enlace de acceso e instrucciones de configuración.
                       </p>
 
@@ -1518,33 +1518,33 @@ export default function Usuarios() {
                   <div className="space-y-2.5">
                     {equipos.filter(e => e.usuarioAsignadoId === selectedUserForDrawer.id || (e.usuarioAsignadoNombre && e.usuarioAsignadoNombre === selectedUserForDrawer.nombreCompleto)).length > 0 ? (
                       equipos.filter(e => e.usuarioAsignadoId === selectedUserForDrawer.id || (e.usuarioAsignadoNombre && e.usuarioAsignadoNombre === selectedUserForDrawer.nombreCompleto)).map(equipo => (
-                        <div key={equipo.id} className="bg-white border border-slate-100 p-4 rounded-2xl shadow-3xs flex items-center justify-between gap-4">
+                        <div key={equipo.id} className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-4 rounded-2xl shadow-3xs flex items-center justify-between gap-4">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="h-9 w-9 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-500 shrink-0">
+                            <div className="h-9 w-9 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-400 shrink-0">
                               <Laptop size={18} />
                             </div>
                             <div className="min-w-0 leading-tight">
-                              <span className="font-black text-xs text-slate-800 block truncate">{equipo.marca} {equipo.modelo}</span>
-                              <span className="text-[10px] font-bold text-slate-450 block font-mono mt-0.5">S/N: {equipo.numeroSerie || equipo.serviceTag || 'N/A'}</span>
+                              <span className="font-black text-xs text-slate-800 dark:text-slate-100 block truncate">{equipo.marca} {equipo.modelo}</span>
+                              <span className="text-[10px] font-bold text-slate-400 block font-mono mt-0.5">S/N: {equipo.numeroSerie || equipo.serviceTag || 'N/A'}</span>
                             </div>
                           </div>
                           
                           <span className={cn(
                             "rounded-full px-2 py-0.5 text-[8px] font-black uppercase tracking-wider border shadow-3xs shrink-0",
-                            equipo.estado === 'En uso' ? 'bg-blue-50 border-blue-200 text-blue-600' :
-                            equipo.estado === 'Disponible' ? 'bg-emerald-50 border-emerald-200 text-emerald-600' :
-                            'bg-amber-50 border-amber-200 text-amber-600'
+                            equipo.estado === 'En uso' ? 'bg-blue-50 dark:bg-blue-900/40 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-300' :
+                            equipo.estado === 'Disponible' ? 'bg-emerald-50 dark:bg-emerald-900/40 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-300' :
+                            'bg-amber-50 dark:bg-amber-900/40 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-300'
                           )}>
                             {equipo.estado}
                           </span>
                         </div>
                       ))
                     ) : (
-                      <div className="text-center py-8 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200 px-4">
-                        <div className="h-10 w-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2">
+                      <div className="text-center py-8 bg-slate-50/50 dark:bg-slate-800/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 px-4">
+                        <div className="h-10 w-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-2">
                           <Laptop size={16} />
                         </div>
-                        <span className="text-xs font-extrabold text-slate-700 block">Sin equipos asignados</span>
+                        <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300 block">Sin equipos asignados</span>
                         <p className="text-[10px] text-slate-400 mt-1 max-w-[200px] mx-auto leading-relaxed">
                           Este colaborador no cuenta con equipos de TI asignados en el inventario actual.
                         </p>
@@ -1556,10 +1556,10 @@ export default function Usuarios() {
               </div>
 
               {/* Drawer Footer Actions */}
-              <div className="p-6 border-t border-slate-100 bg-slate-50 flex gap-3 shrink-0">
+              <div className="p-6 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 flex gap-3 shrink-0">
                 <button 
                   onClick={() => setSelectedUserForDrawer(null)}
-                  className="flex-1 rounded-xl border border-slate-200 bg-white py-3 font-bold text-slate-600 hover:bg-slate-50 transition-all font-sans cursor-pointer text-center text-sm"
+                  className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 py-3 font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all font-sans cursor-pointer text-center text-sm"
                 >
                   Cerrar
                 </button>
@@ -1581,7 +1581,7 @@ export default function Usuarios() {
                         setSelectedUserForDrawer(null);
                         handleTriggerDelete(u);
                       }}
-                      className="rounded-xl bg-rose-50 border border-rose-200/80 px-4 py-3 font-bold text-rose-600 hover:bg-rose-100 transition-all font-sans cursor-pointer text-center text-sm flex items-center gap-1.5"
+                      className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-900 px-4 py-3 font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all font-sans cursor-pointer text-center text-sm flex items-center gap-1.5"
                       title="Eliminar colaborador"
                     >
                       <Trash2 size={16} />
@@ -1602,20 +1602,20 @@ export default function Usuarios() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="absolute inset-0 bg-gray-900/40 backdrop-blur-sm"
+                className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm"
                 onClick={() => setIsModalOpen(false)}
              />
              <motion.div 
                 initial={{ scale: 0.95, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.95, opacity: 0 }}
-                className="relative w-full max-w-lg rounded-3xl bg-white p-8 shadow-2xl"
+                className="relative w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-8 shadow-2xl"
              >
                 <div className="mb-6 flex items-center justify-between">
-                   <h3 className="text-xl font-bold text-gray-900">
+                   <h3 className="text-xl font-bold text-gray-900 dark:text-white">
                      {editingUsuario ? 'Editar Colaborador' : 'Invitar Colaborador'}
                    </h3>
-                   <button onClick={() => setIsModalOpen(false)} className="rounded-lg p-2 hover:bg-gray-100 text-gray-500">
+                   <button onClick={() => setIsModalOpen(false)} className="rounded-lg p-2 hover:bg-gray-100 dark:hover:bg-slate-800 text-gray-500 dark:text-slate-400">
                      <X size={24} />
                    </button>
                 </div>
@@ -1624,17 +1624,17 @@ export default function Usuarios() {
                    <div className="grid gap-4 sm:grid-cols-2">
                        <div className="col-span-full">
                           {/* Foto de Perfil */}
-                           <div className="col-span-full flex flex-col items-center gap-3 bg-slate-50 p-4 rounded-xl border border-slate-100 mb-2">
-                              <div className="relative h-20 w-20 rounded-full overflow-hidden bg-gray-100 border-2 border-white shadow">
+                           <div className="col-span-full flex flex-col items-center gap-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-100 dark:border-slate-750 mb-2">
+                              <div className="relative h-20 w-20 rounded-full overflow-hidden bg-gray-100 dark:bg-slate-700 border-2 border-white dark:border-slate-600 shadow">
                                  {formData.fotoPerfil ? (
                                     <img src={formData.fotoPerfil} alt="Previsualización" className="h-full w-full object-cover" />
                                  ) : (
-                                    <div className="flex h-full w-full items-center justify-center text-gray-300">
+                                    <div className="flex h-full w-full items-center justify-center text-gray-300 dark:text-slate-500">
                                        <UserIcon size={32} />
                                     </div>
                                  )}
                               </div>
-                              <label className="cursor-pointer text-xs font-bold text-blue-600 hover:text-blue-700 uppercase tracking-wider transition-colors">
+                              <label className="cursor-pointer text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 uppercase tracking-wider transition-colors">
                                  {uploadingPhoto ? 'Procesando...' : 'Cambiar Foto de Perfil'}
                                  <input 
                                     type="file" 
@@ -1646,95 +1646,95 @@ export default function Usuarios() {
                               </label>
                            </div>
 
-                           <label className="mb-2 block text-sm font-bold text-gray-700">Nombre Completo *</label>
+                           <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Nombre Completo *</label>
                           <input 
                             type="text" required
                             value={formData.nombreCompleto}
                             onChange={(e) => setFormData({ ...formData, nombreCompleto: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600"
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Correo *</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Correo *</label>
                           <input 
                             type="email" required
                             value={formData.correo}
                             onChange={(e) => setFormData({ ...formData, correo: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600"
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Teléfono</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Teléfono</label>
                           <input 
                             type="text"
                             value={formData.telefono}
                             onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600"
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Puesto / Cargo</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Puesto / Cargo</label>
                           <input 
                             type="text"
                             placeholder="Ej: Administrador de Bases de Datos"
                             value={formData.puesto}
                             onChange={(e) => setFormData({ ...formData, puesto: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 font-medium"
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Dirección a la que pertenece</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Dirección a la que pertenece</label>
                           <input 
                             type="text"
                             placeholder="Ej: Dirección de Tecnologías de la Información"
                             value={formData.direccion || ''}
                             onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 font-medium"
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Área / Departamento</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Área / Departamento</label>
                           <input 
                             type="text"
                             placeholder="Ej: Infraestructura TI / Soporte Técnico"
                             value={formData.area}
                             onChange={(e) => setFormData({ ...formData, area: e.target.value })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 font-medium"
                           />
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Rol *</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Rol *</label>
                           <select 
                             value={formData.rol}
                             onChange={(e) => setFormData({ ...formData, rol: e.target.value as UserRole })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600 font-medium"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 font-medium"
                           >
-                            <option value="Consulta">Consulta (Solo lectura sin descargas ni modificaciones)</option>
-                            <option value="Soporte TI">Soporte TI (Crear/Agregar y Editar, sin permiso de eliminar)</option>
-                            <option value="Administrador">Administrador (Control Total del Portal)</option>
+                            <option value="Consulta" className="bg-white dark:bg-slate-900">Consulta (Solo lectura sin descargas ni modificaciones)</option>
+                            <option value="Soporte TI" className="bg-white dark:bg-slate-900">Soporte TI (Crear/Agregar y Editar, sin permiso de eliminar)</option>
+                            <option value="Administrador" className="bg-white dark:bg-slate-900">Administrador (Control Total del Portal)</option>
                           </select>
-                          <p className="mt-1.5 text-[11px] text-slate-500 leading-normal font-normal">
+                          <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 leading-normal font-normal">
                             {formData.rol === 'Consulta' && '• Solo lectura: Podrá ver información del sistema. No podrá descargar reportes/archivos ni modificar datos.'}
                             {formData.rol === 'Soporte TI' && '• Soporte TI: Podrá crear y modificar registros. No podrá eliminar equipos, usuarios ni configuraciones.'}
                             {formData.rol === 'Administrador' && '• Administrador: Acceso y control total del portal, incluyendo eliminación y gestión avanzada.'}
                           </p>
                        </div>
                        <div>
-                          <label className="mb-2 block text-sm font-bold text-gray-700">Estado</label>
+                          <label className="mb-2 block text-sm font-bold text-gray-700 dark:text-slate-300">Estado</label>
                           <select 
                             value={formData.estado}
                             onChange={(e) => setFormData({ ...formData, estado: e.target.value as 'activo' | 'inactivo' })}
-                            className="w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm focus:border-blue-600"
+                            className="w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600"
                           >
-                            <option value="activo">Activo</option>
-                            <option value="inactivo">Inactivo</option>
+                            <option value="activo" className="bg-white dark:bg-slate-900">Activo</option>
+                            <option value="inactivo" className="bg-white dark:bg-slate-900">Inactivo</option>
                           </select>
                        </div>
                    </div>
 
                    <button 
                     type="submit"
-                    className="w-full rounded-xl bg-blue-600 py-4 font-bold text-white shadow-lg shadow-blue-100 hover:bg-blue-700 focus:outline-none transition-all font-sans"
+                    className="w-full rounded-xl bg-blue-600 py-4 font-bold text-white shadow-lg shadow-blue-500/20 hover:bg-blue-700 focus:outline-none transition-all font-sans cursor-pointer"
                    >
                      {editingUsuario ? 'Actualizar Colaborador' : 'Enviar Invitación'}
                    </button>

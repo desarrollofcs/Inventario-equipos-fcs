@@ -5,9 +5,15 @@ export type AlertLevel = 'Alta' | 'Media' | 'Baja';
 export interface HistorialAsignacion {
   usuarioId: string;
   usuarioNombre: string;
+  usuarioAsignado?: string;
   fechaInicio: any;
   fechaFin?: any;
   motivo?: string;
+  puesto?: string;
+  direccion?: string;
+  noEmpleado?: string;
+  tipo?: string;
+  correo?: string;
 }
 
 export interface HistorialPoliza {

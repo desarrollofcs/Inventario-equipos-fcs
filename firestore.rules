@@ -96,12 +96,10 @@ service cloud.firestore {
     }
 
     // 3. Bitácora de Movimientos e Historial de Equipos
-    // Usuarios activos: Lectura y registro de acciones
-    // Inmutable: Ni administradores ni colaboradores pueden alterar o borrar el historial existente desde el frontend
+    // Usuarios activos: Lectura. Soporte y Administradores: Creación, actualización y eliminación de asignaciones/bitácora
     match /historial/{historialId} {
       allow read: if isUserActive();
-      allow create: if isSupportOrAdmin();
-      allow update, delete: if false;
+      allow create, update, delete: if isSupportOrAdmin();
     }
 
     // 4. Historial y Bitácora de Conexiones

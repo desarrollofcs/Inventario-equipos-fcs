@@ -232,7 +232,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <span className={cn(
               "text-[11px] font-semibold uppercase tracking-wider",
               isSidebarLight ? "text-slate-600" : "text-slate-300"
-            )}>Versión 1.5</span>
+            )}>Versión 1.6</span>
           </div>
         </div>
       </aside>

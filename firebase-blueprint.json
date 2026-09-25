@@ -54,14 +54,23 @@
     },
     "Historial": {
       "title": "History",
-      "description": "Log of changes for equipment.",
+      "description": "Log of changes and assignments for equipment.",
       "type": "object",
       "properties": {
         "equipoId": { "type": "string" },
         "accion": { "type": "string" },
         "descripcion": { "type": "string" },
         "usuarioResponsable": { "type": "string" },
-        "fecha": { "type": "string", "format": "date-time" }
+        "fecha": { "type": "string", "format": "date-time" },
+        "usuarioAsignado": { "type": "string" },
+        "usuarioAsignadoId": { "type": "string" },
+        "usuarioAsignadoTipo": { "type": "string" },
+        "usuarioAsignadoNoEmpleado": { "type": "string" },
+        "usuarioAsignadoPuesto": { "type": "string" },
+        "usuarioAsignadoDireccion": { "type": "string" },
+        "usuarioAsignadoCorreo": { "type": "string" },
+        "fechaInicioAsignacion": { "type": "string" },
+        "fechaFinAsignacion": { "type": "string" }
       }
     },
     "Alerta": {

@@ -45,6 +45,10 @@ import {
   Layout,
   Package,
   User,
+  UserPlus,
+  Users,
+  UserCheck,
+  History,
   FileText,
   ShieldCheck,
   ShieldAlert,
@@ -169,6 +173,19 @@ export default function Equipos() {
       setCurrentPage(1);
     }
   }, [searchParams]);
+
+  // Sincronizar equipo seleccionado desde query param id en la URL
+  useEffect(() => {
+    const equipoId = searchParams.get('id');
+    if (equipoId && equipos.length > 0) {
+      const found = equipos.find(e => e.id === equipoId);
+      if (found && (!viewingEquipo || viewingEquipo.id !== found.id)) {
+        handleViewDetails(found, false);
+      }
+    } else if (!equipoId && viewingEquipo) {
+      setViewingEquipo(null);
+    }
+  }, [searchParams, equipos]);
   const [equipoToDelete, setEquipoToDelete] = useState<Equipo | null>(null);
   const [confirmDeleteCheckbox, setConfirmDeleteCheckbox] = useState(false);
   const [historyToDelete, setHistoryToDelete] = useState<{ id: string; descripcion: string } | null>(null);
@@ -982,19 +999,43 @@ export default function Equipos() {
   const formFileInputFacturaRef = useRef<HTMLInputElement>(null);
   const [pendingFacturaFile, setPendingFacturaFile] = useState<File | null>(null);
 
-  // History editing state
+  // History editing & adding state
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [selectedHistoryItem, setSelectedHistoryItem] = useState<any | null>(null);
+  const [isSavingHistory, setIsSavingHistory] = useState(false);
   const [historyFormData, setHistoryFormData] = useState({
     usuarioAsignado: '',
     usuarioAsignadoPuesto: '',
     usuarioAsignadoDireccion: '',
     usuarioAsignadoNoEmpleado: '',
     usuarioAsignadoTipo: 'Interno',
+    usuarioAsignadoCorreo: '',
     fechaInicioAsignacion: '',
     fechaFinAsignacion: '',
     descripcion: '',
+    selectedUserId: '',
+    manualUserEntry: false,
+    esAsignacionActual: false,
   });
+
+  const handleOpenAddPastAssignment = () => {
+    setSelectedHistoryItem(null);
+    setHistoryFormData({
+      usuarioAsignado: '',
+      usuarioAsignadoPuesto: '',
+      usuarioAsignadoDireccion: '',
+      usuarioAsignadoNoEmpleado: '',
+      usuarioAsignadoTipo: 'Interno',
+      usuarioAsignadoCorreo: '',
+      fechaInicioAsignacion: '',
+      fechaFinAsignacion: '',
+      descripcion: '',
+      selectedUserId: '',
+      manualUserEntry: false,
+      esAsignacionActual: false,
+    });
+    setIsHistoryModalOpen(true);
+  };
 
   const handleOpenHistoryEdit = (item: any) => {
     setSelectedHistoryItem(item);
@@ -1004,23 +1045,140 @@ export default function Equipos() {
       usuarioAsignadoDireccion: item.usuarioAsignadoDireccion || '',
       usuarioAsignadoNoEmpleado: item.usuarioAsignadoNoEmpleado || '',
       usuarioAsignadoTipo: item.usuarioAsignadoTipo || 'Interno',
+      usuarioAsignadoCorreo: item.usuarioAsignadoCorreo || '',
       fechaInicioAsignacion: item.fechaInicioAsignacion || '',
       fechaFinAsignacion: item.fechaFinAsignacion || '',
       descripcion: item.descripcion || '',
+      selectedUserId: item.usuarioAsignadoId || '',
+      manualUserEntry: !item.usuarioAsignadoId,
+      esAsignacionActual: Boolean(item.isCurrentActive),
     });
     setIsHistoryModalOpen(true);
   };
 
+  const handleSelectUser = (userId: string) => {
+    if (!userId) {
+      setHistoryFormData(prev => ({
+        ...prev,
+        selectedUserId: '',
+        usuarioAsignado: '',
+        usuarioAsignadoCorreo: '',
+        usuarioAsignadoNoEmpleado: '',
+        usuarioAsignadoPuesto: '',
+        usuarioAsignadoDireccion: '',
+      }));
+      return;
+    }
+    const found = usuarios.find(u => u.id === userId);
+    if (found) {
+      setHistoryFormData(prev => ({
+        ...prev,
+        selectedUserId: userId,
+        usuarioAsignado: found.nombreCompleto || '',
+        usuarioAsignadoCorreo: found.correo || found.email || '',
+        usuarioAsignadoNoEmpleado: found.noEmpleado || found.numeroEmpleado || '',
+        usuarioAsignadoPuesto: found.puesto || '',
+        usuarioAsignadoDireccion: found.direccion || found.area || '',
+        usuarioAsignadoTipo: found.rol === 'Consulta' ? 'Externo' : (found.tipo || 'Interno'),
+      }));
+    }
+  };
+
   const handleSaveHistoryEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedHistoryItem || !viewingEquipo) return;
+    if (!viewingEquipo) return;
+    if (!historyFormData.usuarioAsignado.trim()) {
+      alert("Por favor ingresa o selecciona el nombre del colaborador asignado.");
+      return;
+    }
 
+    setIsSavingHistory(true);
     try {
-      const docRef = doc(db, 'historial', selectedHistoryItem.id);
-      await updateDoc(docRef, {
-        ...historyFormData,
-        actualizadoEn: serverTimestamp(),
-      });
+      if (selectedHistoryItem) {
+        // Editing existing entry
+        if (selectedHistoryItem.id?.startsWith('embedded-')) {
+          const index = parseInt(selectedHistoryItem.id.replace('embedded-', ''), 10);
+          if (Array.isArray(viewingEquipo.historialAsignaciones)) {
+            const updated = [...viewingEquipo.historialAsignaciones];
+            updated[index] = {
+              ...updated[index],
+              usuarioNombre: historyFormData.usuarioAsignado.trim(),
+              usuarioAsignado: historyFormData.usuarioAsignado.trim(),
+              puesto: historyFormData.usuarioAsignadoPuesto.trim(),
+              direccion: historyFormData.usuarioAsignadoDireccion.trim(),
+              noEmpleado: historyFormData.usuarioAsignadoNoEmpleado.trim(),
+              tipo: historyFormData.usuarioAsignadoTipo,
+              fechaInicio: historyFormData.fechaInicioAsignacion,
+              fechaFin: historyFormData.fechaFinAsignacion || null,
+              motivo: historyFormData.descripcion.trim(),
+            };
+            await updateDoc(doc(db, 'equipos', viewingEquipo.id), {
+              historialAsignaciones: updated,
+              actualizadoEn: serverTimestamp()
+            });
+            setViewingEquipo(prev => prev ? ({ ...prev, historialAsignaciones: updated }) : prev);
+          }
+        } else {
+          const docRef = doc(db, 'historial', selectedHistoryItem.id);
+          await updateDoc(docRef, {
+            usuarioAsignado: historyFormData.usuarioAsignado.trim(),
+            usuarioAsignadoPuesto: historyFormData.usuarioAsignadoPuesto.trim(),
+            usuarioAsignadoDireccion: historyFormData.usuarioAsignadoDireccion.trim(),
+            usuarioAsignadoNoEmpleado: historyFormData.usuarioAsignadoNoEmpleado.trim(),
+            usuarioAsignadoTipo: historyFormData.usuarioAsignadoTipo,
+            usuarioAsignadoCorreo: historyFormData.usuarioAsignadoCorreo.trim(),
+            fechaInicioAsignacion: historyFormData.fechaInicioAsignacion,
+            fechaFinAsignacion: historyFormData.fechaFinAsignacion,
+            descripcion: historyFormData.descripcion.trim(),
+            actualizadoEn: serverTimestamp(),
+          });
+        }
+      } else {
+        // Adding NEW assignment record (either past or current)
+        const isPast = Boolean(historyFormData.fechaFinAsignacion);
+        const accion = isPast ? 'Asignación Histórica' : 'Asignación';
+        
+        await addDoc(collection(db, 'historial'), {
+          equipoId: viewingEquipo.id,
+          accion: accion,
+          usuarioAsignado: historyFormData.usuarioAsignado.trim(),
+          usuarioAsignadoId: historyFormData.selectedUserId || '',
+          usuarioAsignadoPuesto: historyFormData.usuarioAsignadoPuesto.trim(),
+          usuarioAsignadoDireccion: historyFormData.usuarioAsignadoDireccion.trim(),
+          usuarioAsignadoNoEmpleado: historyFormData.usuarioAsignadoNoEmpleado.trim(),
+          usuarioAsignadoTipo: historyFormData.usuarioAsignadoTipo,
+          usuarioAsignadoCorreo: historyFormData.usuarioAsignadoCorreo.trim(),
+          fechaInicioAsignacion: historyFormData.fechaInicioAsignacion || '',
+          fechaFinAsignacion: historyFormData.fechaFinAsignacion || '',
+          descripcion: historyFormData.descripcion.trim() || (isPast 
+            ? `Asignación histórica registrada para ${historyFormData.usuarioAsignado.trim()}${historyFormData.fechaInicioAsignacion ? ` (Del ${formatDate(historyFormData.fechaInicioAsignacion)} al ${formatDate(historyFormData.fechaFinAsignacion)})` : ''}.`
+            : `Asignación de equipo registrada para ${historyFormData.usuarioAsignado.trim()}.`),
+          usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+          usuarioEmail: user?.email || '',
+          fecha: historyFormData.fechaInicioAsignacion ? new Date(historyFormData.fechaInicioAsignacion + 'T12:00:00') : serverTimestamp(),
+          creadoEn: serverTimestamp(),
+        });
+
+        // Also update equipment if requested or marked as current
+        if (historyFormData.esAsignacionActual) {
+          const docRef = doc(db, 'equipos', viewingEquipo.id);
+          const equipoUpdatePayload: Partial<Equipo> = {
+            usuarioAsignadoNombre: historyFormData.usuarioAsignado.trim(),
+            usuarioAsignadoId: historyFormData.selectedUserId || '',
+            usuarioAsignadoPuesto: historyFormData.usuarioAsignadoPuesto.trim(),
+            usuarioAsignadoDireccion: historyFormData.usuarioAsignadoDireccion.trim(),
+            usuarioAsignadoNoEmpleado: historyFormData.usuarioAsignadoNoEmpleado.trim(),
+            usuarioAsignadoTipo: historyFormData.usuarioAsignadoTipo,
+            area: historyFormData.usuarioAsignadoDireccion.trim() || viewingEquipo.area || '',
+            estado: 'En uso' as EquipmentStatus,
+            fechaInicioAsignacion: historyFormData.fechaInicioAsignacion || new Date().toISOString().split('T')[0],
+            fechaFinAsignacion: historyFormData.fechaFinAsignacion || '',
+            actualizadoEn: serverTimestamp() as any
+          };
+          await updateDoc(docRef, sanitizeEquipoUpdatePayload(equipoUpdatePayload));
+          setViewingEquipo(prev => prev ? ({ ...prev, ...equipoUpdatePayload } as any) : prev);
+        }
+      }
 
       // Close modal
       setIsHistoryModalOpen(false);
@@ -1035,16 +1193,31 @@ export default function Equipos() {
       const snapHistory = await getDocs(qHistory);
       setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
 
-      alert("Registro de historial actualizado con éxito.");
+      alert(selectedHistoryItem ? "Registro de asignación actualizado con éxito." : "Asignación histórica guardada con éxito en el historial.");
     } catch (err: any) {
-      console.error("Error updating history record:", err);
-      alert("Error al actualizar el registro: " + err.message);
+      console.error("Error saving history record:", err);
+      alert("Error al procesar el registro de asignación: " + (err.message || 'Error de conexión'));
+    } finally {
+      setIsSavingHistory(false);
     }
   };
 
   const executeDeleteHistoryEntry = async (id: string) => {
     try {
-      await deleteDoc(doc(db, 'historial', id));
+      if (id.startsWith('embedded-')) {
+        const index = parseInt(id.replace('embedded-', ''), 10);
+        if (viewingEquipo && Array.isArray(viewingEquipo.historialAsignaciones)) {
+          const updated = [...viewingEquipo.historialAsignaciones];
+          updated.splice(index, 1);
+          await updateDoc(doc(db, 'equipos', viewingEquipo.id), {
+            historialAsignaciones: updated,
+            actualizadoEn: serverTimestamp()
+          });
+          setViewingEquipo(prev => prev ? ({ ...prev, historialAsignaciones: updated }) : prev);
+        }
+      } else {
+        await deleteDoc(doc(db, 'historial', id));
+      }
       
       // Refresh history
       if (viewingEquipo) {
@@ -1062,6 +1235,133 @@ export default function Equipos() {
       alert("Error al eliminar el registro: " + err.message);
     }
   };
+
+  // Helper para calcular duración de custodia
+  const calculateCustodyDuration = (startDateStr?: string, endDateStr?: string) => {
+    if (!startDateStr) return null;
+    try {
+      const start = new Date(startDateStr);
+      const end = endDateStr ? new Date(endDateStr) : new Date();
+      if (isNaN(start.getTime()) || isNaN(end.getTime())) return null;
+
+      let diffYears = end.getFullYear() - start.getFullYear();
+      let diffMonths = end.getMonth() - start.getMonth();
+      let diffDays = end.getDate() - start.getDate();
+
+      if (diffDays < 0) {
+        diffMonths--;
+        const prevMonthLastDay = new Date(end.getFullYear(), end.getMonth(), 0).getDate();
+        diffDays += prevMonthLastDay;
+      }
+      if (diffMonths < 0) {
+        diffYears--;
+        diffMonths += 12;
+      }
+
+      const parts = [];
+      if (diffYears > 0) parts.push(`${diffYears} ${diffYears === 1 ? 'año' : 'años'}`);
+      if (diffMonths > 0) parts.push(`${diffMonths} ${diffMonths === 1 ? 'mes' : 'meses'}`);
+      if (parts.length === 0 && diffDays >= 0) parts.push(`${diffDays} ${diffDays === 1 ? 'día' : 'días'}`);
+
+      return parts.join(' y ') || '1 día';
+    } catch {
+      return null;
+    }
+  };
+
+  // Historial consolidado de asignaciones (colección historial + incrustados)
+  const assignmentHistoryList = React.useMemo(() => {
+    if (!viewingEquipo) return [];
+
+    const list: any[] = [];
+    
+    detailsHistory.forEach((h) => {
+      const isAssignAction = 
+        h.accion?.toLowerCase().includes('asignac') ||
+        h.accion?.toLowerCase().includes('reasignac') ||
+        h.accion?.toLowerCase().includes('desasignac') ||
+        h.accion === 'Creación' ||
+        Boolean(h.usuarioAsignado) ||
+        Boolean(h.usuarioAsignadoNombre);
+
+      if (isAssignAction) {
+        const name = h.usuarioAsignado || h.usuarioAsignadoNombre || (h.accion?.includes('Asignación') ? h.usuarioResponsable : null);
+        if (name && name !== 'Disponible') {
+          const isCurrentActive = Boolean(
+            viewingEquipo.usuarioAsignadoNombre &&
+            viewingEquipo.usuarioAsignadoNombre.trim().toLowerCase() === name.trim().toLowerCase() &&
+            !h.fechaFinAsignacion
+          );
+
+          list.push({
+            id: h.id,
+            usuarioAsignado: name,
+            usuarioAsignadoId: h.usuarioAsignadoId || '',
+            usuarioAsignadoTipo: h.usuarioAsignadoTipo || 'Interno',
+            usuarioAsignadoNoEmpleado: h.usuarioAsignadoNoEmpleado || '',
+            usuarioAsignadoPuesto: h.usuarioAsignadoPuesto || '',
+            usuarioAsignadoDireccion: h.usuarioAsignadoDireccion || h.area || '',
+            usuarioAsignadoCorreo: h.usuarioAsignadoCorreo || '',
+            fechaInicioAsignacion: h.fechaInicioAsignacion || (h.fecha ? (h.fecha.toDate ? h.fecha.toDate().toISOString().split('T')[0] : String(h.fecha).split('T')[0]) : ''),
+            fechaFinAsignacion: h.fechaFinAsignacion || '',
+            descripcion: h.descripcion || '',
+            usuarioResponsable: h.usuarioResponsable || h.usuario || 'Sistema',
+            fecha: h.fecha,
+            accion: h.accion || 'Asignación',
+            isCurrentActive,
+            source: 'db'
+          });
+        }
+      }
+    });
+
+    // Also merge from viewingEquipo.historialAsignaciones if any exists
+    if (Array.isArray(viewingEquipo.historialAsignaciones)) {
+      viewingEquipo.historialAsignaciones.forEach((ha: any, idx: number) => {
+        const name = ha.usuarioNombre || ha.usuarioAsignado;
+        if (name) {
+          const start = ha.fechaInicio ? (ha.fechaInicio.split ? ha.fechaInicio.split('T')[0] : String(ha.fechaInicio)) : '';
+          const already = list.some(item => 
+            item.usuarioAsignado?.trim().toLowerCase() === name.trim().toLowerCase() &&
+            (item.fechaInicioAsignacion === start || !item.fechaInicioAsignacion)
+          );
+          if (!already) {
+            const end = ha.fechaFin ? (ha.fechaFin.split ? ha.fechaFin.split('T')[0] : String(ha.fechaFin)) : '';
+            const isCurrentActive = Boolean(
+              viewingEquipo.usuarioAsignadoNombre &&
+              viewingEquipo.usuarioAsignadoNombre.trim().toLowerCase() === name.trim().toLowerCase() &&
+              !end
+            );
+            list.push({
+              id: `embedded-${idx}`,
+              usuarioAsignado: name,
+              usuarioAsignadoId: ha.usuarioId || '',
+              usuarioAsignadoTipo: ha.tipo || 'Interno',
+              usuarioAsignadoNoEmpleado: ha.noEmpleado || '',
+              usuarioAsignadoPuesto: ha.puesto || '',
+              usuarioAsignadoDireccion: ha.direccion || '',
+              usuarioAsignadoCorreo: '',
+              fechaInicioAsignacion: start,
+              fechaFinAsignacion: end,
+              descripcion: ha.motivo || 'Registro en historial de asignación del equipo',
+              usuarioResponsable: 'Sistema TI',
+              fecha: ha.fechaInicio,
+              accion: 'Asignación Histórica',
+              isCurrentActive,
+              source: 'embedded'
+            });
+          }
+        }
+      });
+    }
+
+    // Sort by start date or fecha descending
+    return list.sort((a, b) => {
+      const dateA = a.fechaInicioAsignacion || (a.fecha?.toDate ? a.fecha.toDate().toISOString() : (a.fecha || ''));
+      const dateB = b.fechaInicioAsignacion || (b.fecha?.toDate ? b.fecha.toDate().toISOString() : (b.fecha || ''));
+      return String(dateB).localeCompare(String(dateA));
+    });
+  }, [detailsHistory, viewingEquipo]);
 
   // Estados para historial de pólizas
   const [isPolizaModalOpen, setIsPolizaModalOpen] = useState(false);
@@ -1841,11 +2141,29 @@ export default function Equipos() {
     }
   };
 
-  const handleViewDetails = async (equipo: Equipo) => {
+  const handleBackToAllEquipos = () => {
+    setViewingEquipo(null);
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.delete('id');
+      return next;
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleViewDetails = async (equipo: Equipo, updateUrl = true) => {
     setViewingEquipo(equipo);
+    if (updateUrl) {
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
+        next.set('id', equipo.id);
+        return next;
+      });
+    }
     setDetailsHistory([]);
     setDetailsTickets([]);
     setActiveTab('Técnico');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
     // Fetch history
     try {
@@ -2288,11 +2606,13 @@ export default function Equipos() {
 
   return (
     <div className="space-y-6">
-      {/* Page Title & Actions Header */}
+      {!viewingEquipo ? (
+        <>
+          {/* Page Title & Actions Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Gestión de Equipos</h2>
-          <p className="mt-1 text-slate-500 text-sm">Administra el inventario completo de hardware TI.</p>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gestión de Equipos</h2>
+          <p className="mt-1 text-slate-500 dark:text-slate-400 text-sm">Administra el inventario completo de hardware TI.</p>
         </div>
         
         {isSupport && (
@@ -2300,7 +2620,7 @@ export default function Equipos() {
             <button 
               onClick={() => applyAxaInsurancePolicyToAll(false)}
               disabled={updatingInsurance}
-              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 border border-slate-800 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
               title="Aplicar Póliza Axa Seguros (Robo / Siniestro) a todos los equipos"
             >
               <ShieldAlert size={15} className="text-blue-400" />
@@ -2309,7 +2629,7 @@ export default function Equipos() {
             <button 
               onClick={() => applyTrendMicroAntivirusExceptPedro(false)}
               disabled={updatingAntivirus}
-              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 border border-slate-800 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
               title="Aplicar Antivirus Trend Micro (Apex One) a todos los equipos excepto Pedro Carrasco Campos"
             >
               <ShieldCheck size={15} className="text-teal-400" />
@@ -2336,68 +2656,68 @@ export default function Equipos() {
       {/* Summary Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Equipos */}
-        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Monitor size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricTotal}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">Total de equipos</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">100% del inventario</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricTotal}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Total de equipos</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">100% del inventario</div>
           </div>
         </div>
 
         {/* En Uso */}
-        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <ShieldCheck size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricEnUso}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">En uso</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentEnUso}% asignados</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricEnUso}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">En uso</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentEnUso}% asignados</div>
           </div>
         </div>
 
         {/* En Reparación */}
-        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
             <Wrench size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricEnReparacion}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">En reparación</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentEnReparacion}% inactivos</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricEnReparacion}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">En reparación</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentEnReparacion}% inactivos</div>
           </div>
         </div>
 
         {/* Disponibles */}
-        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
             <Package size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricDisponible}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">Disponibles</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentDisponible}% en stock</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricDisponible}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Disponibles</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentDisponible}% en stock</div>
           </div>
         </div>
 
         {/* Bajas */}
-        <div className="bg-white p-4.5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+          <div className="h-12 w-12 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
             <Trash2 size={22} />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-slate-800 leading-none">{metricBaja}</div>
-            <div className="text-xs font-bold text-slate-500 mt-1">Bajas</div>
-            <div className="text-[10px] text-slate-400 font-medium mt-0.5">{percentBaja}% desincorporados</div>
+            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricBaja}</div>
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Bajas</div>
+            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentBaja}% desincorporados</div>
           </div>
         </div>
       </div>
 
       {/* Advanced Filters Controls */}
-      <div className="flex flex-col xl:flex-row gap-4 items-end bg-white p-5 rounded-2xl shadow-sm border border-slate-100 w-full">
+      <div className="flex flex-col xl:flex-row gap-4 items-end bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 w-full">
         {/* Search */}
         <div className="relative flex-1 w-full min-w-[250px]">
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Buscar</label>
@@ -2406,7 +2726,7 @@ export default function Equipos() {
             <input 
               type="text" 
               placeholder="Buscar por serie, modelo, marca o usuario..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all text-slate-850 placeholder-slate-400 outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all text-slate-850 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none"
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
@@ -2427,13 +2747,13 @@ export default function Equipos() {
                 setFilterEstado(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
             >
-              <option value="Todos">Todos</option>
-              <option value="En uso">En uso</option>
-              <option value="Disponible">Disponible</option>
-              <option value="En reparación">En reparación</option>
-              <option value="Dado de baja">Bajas</option>
+              <option value="Todos" className="bg-white dark:bg-slate-900">Todos</option>
+              <option value="En uso" className="bg-white dark:bg-slate-900">En uso</option>
+              <option value="Disponible" className="bg-white dark:bg-slate-900">Disponible</option>
+              <option value="En reparación" className="bg-white dark:bg-slate-900">En reparación</option>
+              <option value="Dado de baja" className="bg-white dark:bg-slate-900">Bajas</option>
             </select>
           </div>
 
@@ -2446,11 +2766,11 @@ export default function Equipos() {
                 setFilterMarca(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
             >
-              <option value="Todos">Todas las marcas</option>
+              <option value="Todos" className="bg-white dark:bg-slate-900">Todas las marcas</option>
               {uniqueMarcas.map(marca => (
-                <option key={marca} value={marca}>{marca}</option>
+                <option key={marca} value={marca} className="bg-white dark:bg-slate-900">{marca}</option>
               ))}
             </select>
           </div>
@@ -2464,11 +2784,11 @@ export default function Equipos() {
                 setFilterArea(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full rounded-xl border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:border-blue-500 transition-all cursor-pointer outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
             >
-              <option value="Todos">Todas las áreas</option>
+              <option value="Todos" className="bg-white dark:bg-slate-900">Todas las áreas</option>
               {uniqueAreas.map(area => (
-                <option key={area} value={area}>{area}</option>
+                <option key={area} value={area} className="bg-white dark:bg-slate-900">{area}</option>
               ))}
             </select>
           </div>
@@ -2484,7 +2804,7 @@ export default function Equipos() {
               setFilterArea('Todos');
               setCurrentPage(1);
             }}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 transition-all shadow-sm w-full xl:w-auto shrink-0 h-[38px] cursor-pointer"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 transition-all shadow-sm w-full xl:w-auto shrink-0 h-[38px] cursor-pointer"
           >
             <X size={14} className="text-slate-400" />
             <span>Limpiar</span>
@@ -2493,21 +2813,21 @@ export default function Equipos() {
       </div>
 
       {/* List / Table View */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="py-24 text-center font-bold text-slate-300 italic flex flex-col items-center justify-center gap-3">
+          <div className="py-24 text-center font-bold text-slate-300 dark:text-slate-600 italic flex flex-col items-center justify-center gap-3">
             <Loader2 className="animate-spin text-blue-500" size={32} />
-            <span className="text-slate-500 font-sans">Cargando inventario de equipos...</span>
+            <span className="text-slate-500 dark:text-slate-400 font-sans">Cargando inventario de equipos...</span>
           </div>
         ) : filteredEquipos.length === 0 ? (
-          <div className="py-24 text-center text-slate-400 font-medium font-sans">
+          <div className="py-24 text-center text-slate-400 dark:text-slate-500 font-medium font-sans">
             No se encontraron equipos que coincidan con la búsqueda o filtros aplicados.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[1100px]">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/60 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
                   <th className="pl-6 pr-4 py-3.5">Usuario / Área</th>
                   <th className="px-4 py-3.5">Equipo</th>
                   <th className="px-4 py-3.5">TAG / S.N.</th>
@@ -2516,12 +2836,12 @@ export default function Equipos() {
                   {isSupport && <th className="pr-6 pl-4 py-3.5 text-right">Acciones</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {currentItems.map((equipo) => (
                   <motion.tr 
                     layout
                     key={equipo.id}
-                    className="hover:bg-slate-50/40 transition-colors group"
+                    className="hover:bg-slate-50/40 dark:hover:bg-slate-800/40 transition-colors group"
                   >
                     {/* 1. Usuario Asignado */}
                     <td className="pl-6 pr-4 py-4 cursor-pointer" onClick={() => handleViewDetails(equipo)}>
@@ -2534,23 +2854,23 @@ export default function Equipos() {
                             {equipo.usuarioAsignadoNombre.charAt(0).toUpperCase()}
                           </div>
                           <div className="flex flex-col">
-                            <span className="font-bold text-slate-800 text-xs tracking-tight leading-snug">
+                            <span className="font-bold text-slate-800 dark:text-slate-100 text-xs tracking-tight leading-snug">
                               {equipo.usuarioAsignadoNombre}
                             </span>
                             {equipo.area ? (
-                              <span className="text-[10px] text-slate-400 font-medium mt-0.5">
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">
                                 {equipo.area}
                               </span>
                             ) : (
-                              <span className="text-[10px] text-slate-450 font-medium mt-0.5 italic">
+                              <span className="text-[10px] text-slate-450 dark:text-slate-500 font-medium mt-0.5 italic">
                                 Sin área asignada
                               </span>
                             )}
                           </div>
                         </div>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-200 px-3 py-1.5 text-xs text-slate-400 font-bold bg-slate-50/40">
-                          <User size={13} className="text-slate-300" />
+                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 font-bold bg-slate-50/40 dark:bg-slate-800/30">
+                          <User size={13} className="text-slate-300 dark:text-slate-600" />
                           Disponible en Stock
                         </span>
                       )}
@@ -2559,7 +2879,7 @@ export default function Equipos() {
                     {/* 2. Dispositivo (Equipo) */}
                     <td className="px-4 py-4 cursor-pointer" onClick={() => handleViewDetails(equipo)}>
                       <div className="flex items-center gap-3.5">
-                        <div className="h-11 w-11 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+                        <div className="h-11 w-11 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
                           <img 
                             src={getBrandThumbnail(equipo.marca)} 
                             alt={equipo.marca} 
@@ -2569,19 +2889,19 @@ export default function Equipos() {
                         </div>
                         <div className="flex flex-col">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-slate-800 text-xs leading-none">
+                            <span className="font-bold text-slate-800 dark:text-slate-100 text-xs leading-none">
                               {equipo.marca} {equipo.modelo}
                             </span>
                             {equipo.nombreEquipo && (
-                              <span className="text-[9px] font-black uppercase text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded leading-none shrink-0">
+                              <span className="text-[9px] font-black uppercase text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 px-1.5 py-0.5 rounded leading-none shrink-0">
                                 {equipo.nombreEquipo}
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-medium mt-1">
+                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-400 font-medium mt-1">
                             {equipo.procesador && (
                               <span className="flex items-center gap-0.5 shrink-0">
-                                <Cpu size={10} className="text-slate-300" />
+                                <Cpu size={10} className="text-slate-300 dark:text-slate-500" />
                                 {equipo.procesador}
                               </span>
                             )}
@@ -2590,7 +2910,7 @@ export default function Equipos() {
                             {equipo.ram && equipo.capacidadAlmacenamiento && <span>•</span>}
                             {equipo.capacidadAlmacenamiento && (
                               <span className="flex items-center gap-0.5 shrink-0">
-                                <HardDrive size={10} className="text-slate-300" />
+                                <HardDrive size={10} className="text-slate-300 dark:text-slate-500" />
                                 {equipo.capacidadAlmacenamiento} {equipo.tipoAlmacenamiento || ''}
                               </span>
                             )}
@@ -2602,11 +2922,11 @@ export default function Equipos() {
                     {/* 3. Tag / SN */}
                     <td className="px-4 py-4">
                       <div className="flex flex-col">
-                        <span className="font-mono text-xs font-bold text-slate-700 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200/40 block w-fit">
+                        <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200/40 dark:border-slate-700 block w-fit">
                           {equipo.serviceTag || 'S/N'}
                         </span>
                         {equipo.numeroSerie && equipo.serviceTag && (
-                          <span className="text-[10px] text-slate-400 font-mono block mt-1">
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono block mt-1">
                             S/N: {equipo.numeroSerie}
                           </span>
                         )}
@@ -2626,10 +2946,10 @@ export default function Equipos() {
                       <div className="flex flex-col gap-1 items-start">
                         <span className={cn(
                           "inline-flex items-center rounded-lg px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider border",
-                          equipo.estado === 'Disponible' ? 'bg-blue-50 text-blue-700 border-blue-100' :
-                          equipo.estado === 'En uso' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' :
-                          equipo.estado === 'En reparación' ? 'bg-amber-50 text-amber-700 border-amber-100' : 
-                          'bg-slate-50 text-slate-600 border-slate-200'
+                          equipo.estado === 'Disponible' ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-100 dark:border-blue-800' :
+                          equipo.estado === 'En uso' ? 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border-emerald-100 dark:border-emerald-800' :
+                          equipo.estado === 'En reparación' ? 'bg-amber-50 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border-amber-100 dark:border-amber-800' : 
+                          'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                         )}>
                           {equipo.estado}
                         </span>
@@ -2641,7 +2961,7 @@ export default function Equipos() {
                           )} />
                           <span className={cn(
                             "text-[10px] font-medium",
-                            equipo.operatividad === 'No Operativo' ? 'text-rose-500 font-bold' : 'text-slate-400'
+                            equipo.operatividad === 'No Operativo' ? 'text-rose-500 font-bold' : 'text-slate-400 dark:text-slate-500'
                           )}>
                             {equipo.operatividad || 'Operativo'}
                           </span>
@@ -2656,21 +2976,21 @@ export default function Equipos() {
                           <button 
                             onClick={() => handleViewDetails(equipo)}
                             title="Ver detalles"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 hover:text-slate-700 transition-colors cursor-pointer"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
                           >
                             <Eye size={15} />
                           </button>
                           <button 
                             onClick={() => handleStatusChange(equipo)}
                             title="Cambio de estado rápido"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer"
                           >
                             <RefreshCw size={14} />
                           </button>
                           <button 
                             onClick={() => handleOpenModal(equipo)}
                             title="Editar equipo"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 dark:hover:bg-blue-900/40 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
                           >
                             <Edit2 size={13} />
                           </button>
@@ -2697,7 +3017,7 @@ export default function Equipos() {
                                 }
                               }}
                               title="Eliminar equipo"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-900/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -2714,13 +3034,13 @@ export default function Equipos() {
 
         {/* Pagination Row */}
         {filteredEquipos.length > 0 && (
-          <div className="border-t border-slate-100 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50">
-            <div className="text-xs font-semibold text-slate-500">
-              Mostrando <span className="font-bold text-slate-700">{indexOfFirstItem + 1}</span> a{' '}
-              <span className="font-bold text-slate-700">
+          <div className="border-t border-slate-100 dark:border-slate-800 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50 dark:bg-slate-900/80">
+            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Mostrando <span className="font-bold text-slate-700 dark:text-slate-200">{indexOfFirstItem + 1}</span> a{' '}
+              <span className="font-bold text-slate-700 dark:text-slate-200">
                 {Math.min(indexOfLastItem, filteredEquipos.length)}
               </span>{' '}
-              de <span className="font-bold text-slate-700">{filteredEquipos.length}</span> equipos
+              de <span className="font-bold text-slate-700 dark:text-slate-200">{filteredEquipos.length}</span> equipos
             </div>
 
             <div className="flex items-center gap-4">
@@ -2733,7 +3053,7 @@ export default function Equipos() {
                     setItemsPerPage(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 cursor-pointer outline-none focus:ring-1 focus:ring-blue-500"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer outline-none focus:ring-1 focus:ring-blue-500"
                 >
                   <option value={5}>5</option>
                   <option value={10}>10</option>
@@ -2747,7 +3067,7 @@ export default function Equipos() {
                 <button
                   onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                   disabled={safeCurrentPage === 1}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500 transition-colors cursor-pointer"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
                 >
                   <ChevronLeft size={16} />
                 </button>
@@ -2767,7 +3087,7 @@ export default function Equipos() {
                           "h-8 w-8 rounded-lg text-xs font-bold transition-all cursor-pointer",
                           safeCurrentPage === pageNum
                             ? "bg-blue-600 text-white shadow-sm shadow-blue-500/10"
-                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-800"
+                            : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-white"
                         )}
                       >
                         {pageNum}
@@ -2777,7 +3097,7 @@ export default function Equipos() {
                     pageNum === 2 || 
                     pageNum === totalPages - 1
                   ) {
-                    return <span key={pageNum} className="text-slate-400 text-xs px-0.5">...</span>;
+                    return <span key={pageNum} className="text-slate-400 dark:text-slate-500 text-xs px-0.5">...</span>;
                   }
                   return null;
                 })}
@@ -2785,7 +3105,7 @@ export default function Equipos() {
                 <button
                   onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
                   disabled={safeCurrentPage === totalPages}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500 transition-colors cursor-pointer"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
                 >
                   <ChevronRight size={16} />
                 </button>
@@ -2796,14 +3116,14 @@ export default function Equipos() {
       </div>
 
       {/* Help Banner Section */}
-      <div className="bg-blue-50/50 border border-blue-100 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
+      <div className="bg-blue-50/50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/50 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div className="h-10 w-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Info size={20} />
           </div>
           <div>
-            <h4 className="font-bold text-slate-800 text-sm">¿Necesitas ayuda con la gestión de equipos?</h4>
-            <p className="text-xs text-slate-500 mt-0.5">Consulta la documentación integrada de TI o contacta al soporte técnico para resolver cualquier incidencia.</p>
+            <h4 className="font-bold text-slate-800 dark:text-white text-sm">¿Necesitas ayuda con la gestión de equipos?</h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Consulta la documentación integrada de TI o contacta al soporte técnico para resolver cualquier incidencia.</p>
           </div>
         </div>
         <div className="flex items-center gap-2.5 w-full md:w-auto shrink-0">
@@ -2811,7 +3131,7 @@ export default function Equipos() {
             onClick={() => {
               alert("Documentación de TI: Esta sección contiene directrices de asignación, políticas de hardware y flujos de soporte.");
             }}
-            className="flex-1 md:flex-none justify-center flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 shadow-sm transition-colors cursor-pointer"
+            className="flex-1 md:flex-none justify-center flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 shadow-sm transition-colors cursor-pointer"
           >
             Ver documentación
           </button>
@@ -2824,383 +3144,419 @@ export default function Equipos() {
         </div>
       </div>
 
-      {/* Detailed View Modal */}
-      <AnimatePresence>
-        {viewingEquipo && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
-              onClick={() => setViewingEquipo(null)}
-            />
-            <motion.div 
-              initial={{ scale: 0.95, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 20 }}
-              className="relative w-full max-w-5xl max-h-[90vh] bg-slate-50 rounded-[32px] shadow-2xl overflow-hidden flex flex-col"
-            >
-              {/* Header */}
-              <div className="bg-white px-8 py-6 border-b border-slate-100 flex items-start justify-between">
-                <div className="flex gap-6 items-center">
-                  <button 
-                    onClick={() => setViewingEquipo(null)}
-                    className="flex items-center gap-2 text-slate-500 hover:text-slate-900 transition-colors font-bold text-sm"
-                  >
-                    <ChevronLeft size={20} />
-                    Volver
-                  </button>
-                  <div className="flex-1 min-w-0">
-                    {viewingEquipo.nombreEquipo && (
-                      <div className="text-xs font-black uppercase tracking-wider text-blue-600 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-lg w-fit mb-1 font-sans">
-                        Nombre de Equipo: {viewingEquipo.nombreEquipo}
-                      </div>
-                    )}
-                    {/* Primer renglón: Nombre de equipo y un lado número de serie / service tag un poco más grande */}
-                    <div className="flex items-center gap-3 mb-2 flex-wrap">
-                      <h2 className="text-3xl font-bold text-slate-900">{viewingEquipo.marca} {viewingEquipo.modelo}</h2>
-                      <span className="bg-slate-100 text-slate-800 border border-slate-200 px-3.5 py-1.5 rounded-xl text-sm font-bold font-mono tracking-wide shrink-0">
-                        S/N: {viewingEquipo.numeroSerie || viewingEquipo.serviceTag}
-                      </span>
-                    </div>
-
-                    {/* Segundo renglón: Situación del equipo, su uso e incluyendo opcionalmente la antigüedad */}
-                    <div className="flex items-center gap-2 mb-2 flex-wrap">
-                      <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider shrink-0">
-                        Situación: {viewingEquipo.operatividad || 'Operativo'}
-                      </span>
-                      <span className="bg-emerald-50 text-emerald-600 border border-emerald-100 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider shrink-0">
-                        Uso: {viewingEquipo.estado || 'Disponible'}
-                      </span>
-                      {getAgeString(viewingEquipo) && (() => {
-                        const ageInfo = getAgeInfo(viewingEquipo);
-                        let badgeStyle = "bg-slate-50 text-slate-800 border-slate-200";
-                        let iconStyle = "text-slate-500";
-                        if (ageInfo.colorCategory === 'green') {
-                          badgeStyle = "bg-emerald-50 text-emerald-800 border-emerald-200";
-                          iconStyle = "text-emerald-600";
-                        } else if (ageInfo.colorCategory === 'yellow') {
-                          badgeStyle = "bg-amber-50 text-amber-800 border-amber-200";
-                          iconStyle = "text-amber-600";
-                        } else if (ageInfo.colorCategory === 'red') {
-                          badgeStyle = "bg-rose-50 text-rose-800 border-rose-200";
-                          iconStyle = "text-rose-600";
-                        }
-                        return (
-                          <span className={cn("border px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0", badgeStyle)}>
-                            <Calendar size={12} className={cn("shrink-0", iconStyle)} />
-                            Antigüedad: {getAgeString(viewingEquipo)}
-                          </span>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Tercer renglón: A quién está asignado el equipo actual */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="bg-blue-50 text-blue-700 border border-blue-100 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
-                        Asignado a: <strong className="text-slate-900 font-extrabold">{viewingEquipo.usuarioAsignadoNombre || 'No asignado (Disponible en Stock)'}</strong>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <button 
-                    onClick={generateAiInterpretation}
-                    className="flex items-center gap-2 rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-2.5 text-indigo-600 hover:bg-indigo-100/80 active:bg-indigo-100 transition-all font-sans text-xs font-bold shadow-sm cursor-pointer"
-                  >
-                    <Sparkles size={16} className="text-indigo-500 animate-pulse" />
-                    <span>Interpretación IA</span>
-                  </button>
-                  <button 
-                    onClick={() => {
-                      setViewingEquipo(null);
-                      handleOpenModal(viewingEquipo);
-                    }}
-                    className="rounded-xl bg-slate-100 p-3 text-slate-500 hover:bg-slate-200 hover:text-slate-900 transition-colors"
-                  >
-                    <Edit2 size={20} />
-                  </button>
-                  {isAdmin && (
-                    <button 
-                      onClick={async () => {
-                        if (!viewingEquipo) return;
-                        const targetEquipo = viewingEquipo;
-                        const confirmed = await confirm({
-                          title: 'Dar de Baja / Eliminar Equipo',
-                          message: `¿Estás seguro de que deseas eliminar o dar de baja el equipo ${targetEquipo.marca} ${targetEquipo.modelo}? Esta acción eliminará el activo del inventario y no se podrá deshacer.`,
-                          confirmText: 'Sí, eliminar equipo',
-                          cancelText: 'Cancelar',
-                          variant: 'danger',
-                          requireCheckbox: true,
-                          checkboxLabel: 'Confirmo que entiendo que este equipo será eliminado permanentemente del inventario.',
-                          itemDetails: {
-                            title: `${targetEquipo.marca} ${targetEquipo.modelo}`,
-                            subtitle: `Service Tag / S.N.: ${targetEquipo.serviceTag || targetEquipo.numeroSerie || 'Sin serie'}`,
-                            badge: targetEquipo.estado || 'Equipo',
-                          }
-                        });
-                        if (confirmed) {
-                          setViewingEquipo(null);
-                          handleDelete(targetEquipo.id);
-                        }
-                      }}
-                      className="rounded-xl bg-red-50 p-3 text-red-500 hover:bg-red-100 hover:text-red-600 transition-colors cursor-pointer"
-                      title="Eliminar equipo"
-                    >
-                      <Trash2 size={20} />
-                    </button>
-                  )}
-                </div>
+        </>
+      ) : (
+        /* Sección Completa de Detalle del Equipo */
+        <div className="space-y-6 animate-in fade-in duration-200">
+          {/* Barra de navegación superior con botón Volver y Migas de Pan */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200/80 dark:border-slate-800">
+            <div className="flex items-center gap-3 flex-wrap">
+              <button 
+                onClick={handleBackToAllEquipos}
+                className="inline-flex items-center gap-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200 px-4 py-2.5 text-xs sm:text-sm font-bold shadow-xs hover:shadow-sm transition-all cursor-pointer group"
+              >
+                <ChevronLeft size={18} className="text-slate-500 dark:text-slate-400 group-hover:-translate-x-1 transition-transform" />
+                <span>Volver a todos los equipos</span>
+              </button>
+              <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-400 dark:text-slate-500">
+                <span>/</span>
+                <button 
+                  onClick={handleBackToAllEquipos} 
+                  className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer font-medium"
+                >
+                  Gestión de Equipos
+                </button>
+                <span>/</span>
+                <span className="text-slate-800 dark:text-slate-200 font-bold truncate max-w-xs">{viewingEquipo.marca} {viewingEquipo.modelo}</span>
               </div>
+            </div>
 
-              {/* Tab Bar */}
-              <div className="bg-white px-8 pb-0">
-                <div className="flex gap-1 p-1 bg-slate-100/50 rounded-2xl w-fit">
-                  {['Técnico', 'Garantía', 'Asignación', 'Adquisición', 'Póliza', 'Antivirus', 'Tickets', 'Auditoría'].map((tab) => (
-                    <button
-                      key={tab}
-                      onClick={() => setActiveTab(tab)}
-                      className={cn(
-                        "px-6 py-2.5 rounded-xl text-sm font-bold transition-all",
-                        activeTab === tab 
-                          ? "bg-white text-blue-600 shadow-sm" 
-                          : "text-slate-500 hover:bg-white/50 hover:text-slate-800"
-                      )}
-                    >
-                      {tab}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Content */}
-              <div className="flex-1 overflow-y-auto p-8 bg-slate-50 space-y-6">
-                {/* Conexión directa con otros módulos */}
-                <DeviceQuickConnections 
-                  equipo={viewingEquipo} 
-                  variant="banner" 
-                  excludeModule="equipos" 
-                />
-
-                {activeTab === 'Técnico' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* Indicador de Antigüedad y Calidad de Vida del Equipo */}
-                    {(() => {
-                      const ageInfo = getAgeInfo(viewingEquipo);
-                      let bgGradient = "from-slate-50 via-gray-50 to-slate-100 dark:from-slate-900 dark:to-slate-800/50 border-slate-200 dark:border-slate-800";
-                      let iconBox = "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700";
-                      let titleColor = "text-slate-600 dark:text-slate-400";
-                      let mainTextColor = "text-slate-800 dark:text-slate-200";
-                      let subTextColor = "text-slate-500 dark:text-slate-400";
-                      let pillBg = "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700";
-                      let iconColor = "text-slate-500 dark:text-slate-400";
-                      let lifeBadge = "Sin clasificación";
-                      let lifeBadgeBg = "bg-slate-200 text-slate-700 border-slate-300";
-
-                      if (ageInfo.colorCategory === 'green') {
-                        bgGradient = "from-emerald-50 via-teal-50 to-emerald-50/60 dark:from-emerald-950/40 dark:to-teal-950/30 border-emerald-200/90 dark:border-emerald-900/60";
-                        iconBox = "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800";
-                        titleColor = "text-emerald-800 dark:text-emerald-300";
-                        mainTextColor = "text-emerald-950 dark:text-emerald-100";
-                        subTextColor = "text-emerald-800/80 dark:text-emerald-300/80";
-                        pillBg = "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100 border-emerald-300/80 dark:border-emerald-800";
-                        iconColor = "text-emerald-600 dark:text-emerald-400";
-                        lifeBadge = "Vida útil excelente (< 3 años)";
-                        lifeBadgeBg = "bg-emerald-600 text-white border-emerald-700 shadow-xs";
-                      } else if (ageInfo.colorCategory === 'yellow') {
-                        bgGradient = "from-amber-50 via-yellow-50 to-amber-50/60 dark:from-amber-950/40 dark:to-yellow-950/30 border-amber-200/90 dark:border-amber-900/60";
-                        iconBox = "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800";
-                        titleColor = "text-amber-800 dark:text-amber-300";
-                        mainTextColor = "text-amber-950 dark:text-amber-100";
-                        subTextColor = "text-amber-800/80 dark:text-amber-300/80";
-                        pillBg = "bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 border-amber-300/80 dark:border-amber-800";
-                        iconColor = "text-amber-600 dark:text-amber-400";
-                        lifeBadge = "Vida útil media (3 - 4 años)";
-                        lifeBadgeBg = "bg-amber-500 text-slate-950 border-amber-600 shadow-xs font-black";
-                      } else if (ageInfo.colorCategory === 'red') {
-                        bgGradient = "from-rose-50 via-red-50 to-rose-50/60 dark:from-rose-950/40 dark:to-red-950/30 border-rose-200/90 dark:border-rose-900/60";
-                        iconBox = "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200/80 dark:border-rose-800";
-                        titleColor = "text-rose-800 dark:text-rose-300";
-                        mainTextColor = "text-rose-950 dark:text-rose-100";
-                        subTextColor = "text-rose-800/80 dark:text-rose-300/80";
-                        pillBg = "bg-rose-100 dark:bg-rose-900/60 text-rose-900 dark:text-rose-100 border-rose-300/80 dark:border-rose-800";
-                        iconColor = "text-rose-600 dark:text-rose-400";
-                        lifeBadge = "Vida útil avanzada / Reemplazo sugerido (> 4 años)";
-                        lifeBadgeBg = "bg-rose-600 text-white border-rose-700 shadow-xs";
+            <div className="flex items-center gap-2 flex-wrap">
+              <button 
+                onClick={generateAiInterpretation}
+                className="flex items-center gap-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-3.5 py-2 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50 active:bg-indigo-100 transition-all font-sans text-xs font-bold shadow-xs cursor-pointer"
+              >
+                <Sparkles size={16} className="text-indigo-500 animate-pulse" />
+                <span>Interpretación IA</span>
+              </button>
+              <button 
+                onClick={() => handleOpenModal(viewingEquipo)}
+                className="flex items-center gap-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 px-3.5 py-2 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all font-sans text-xs font-bold shadow-xs cursor-pointer"
+                title="Editar información del equipo"
+              >
+                <Edit2 size={15} />
+                <span>Editar equipo</span>
+              </button>
+              {isAdmin && (
+                <button 
+                  onClick={async () => {
+                    if (!viewingEquipo) return;
+                    const targetEquipo = viewingEquipo;
+                    const confirmed = await confirm({
+                      title: 'Dar de Baja / Eliminar Equipo',
+                      message: `¿Estás seguro de que deseas eliminar o dar de baja el equipo ${targetEquipo.marca} ${targetEquipo.modelo}? Esta acción eliminará el activo del inventario y no se podrá deshacer.`,
+                      confirmText: 'Sí, eliminar equipo',
+                      cancelText: 'Cancelar',
+                      variant: 'danger',
+                      requireCheckbox: true,
+                      checkboxLabel: 'Confirmo que entiendo que este equipo será eliminado permanentemente del inventario.',
+                      itemDetails: {
+                        title: `${targetEquipo.marca} ${targetEquipo.modelo}`,
+                        subtitle: `Service Tag / S.N.: ${targetEquipo.serviceTag || targetEquipo.numeroSerie || 'Sin serie'}`,
+                        badge: targetEquipo.estado || 'Equipo',
                       }
+                    });
+                    if (confirmed) {
+                      handleBackToAllEquipos();
+                      handleDelete(targetEquipo.id);
+                    }
+                  }}
+                  className="flex items-center gap-2 rounded-xl bg-red-50 dark:bg-rose-950/40 border border-red-100 dark:border-rose-900 px-3 py-2 text-red-600 dark:text-rose-400 hover:bg-red-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer text-xs font-bold shadow-xs"
+                  title="Eliminar equipo"
+                >
+                  <Trash2 size={15} />
+                  <span>Eliminar</span>
+                </button>
+              )}
+            </div>
+          </div>
 
+          {/* Hero Header Card del Equipo */}
+          <div className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-7">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+              <div className="flex items-start sm:items-center gap-5">
+                <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center p-2.5 overflow-hidden shrink-0 shadow-xs">
+                  <img 
+                    src={getBrandThumbnail(viewingEquipo.marca)} 
+                    alt={viewingEquipo.marca} 
+                    className="h-full w-full object-contain" 
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  {viewingEquipo.nombreEquipo && (
+                    <div className="text-[11px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 px-2.5 py-0.5 rounded-md w-fit font-sans">
+                      Nombre de Equipo: {viewingEquipo.nombreEquipo}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                      {viewingEquipo.marca} {viewingEquipo.modelo}
+                    </h1>
+                    <span className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 px-3.5 py-1 rounded-xl text-xs sm:text-sm font-bold font-mono tracking-wide shadow-2xs">
+                      S/N: {viewingEquipo.numeroSerie || viewingEquipo.serviceTag || 'Sin serie'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap pt-1">
+                    <span className={cn(
+                      "px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider border shrink-0 shadow-2xs flex items-center gap-1.5",
+                      viewingEquipo.operatividad === 'No Operativo' 
+                        ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900" 
+                        : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+                    )}>
+                      <span className={cn("w-2 h-2 rounded-full", viewingEquipo.operatividad === 'No Operativo' ? "bg-rose-500" : "bg-emerald-500")} />
+                      Situación: {viewingEquipo.operatividad || 'Operativo'}
+                    </span>
+                    <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900 px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider shrink-0 shadow-2xs">
+                      Uso: {viewingEquipo.estado || 'Disponible'}
+                    </span>
+                    {getAgeString(viewingEquipo) && (() => {
+                      const ageInfo = getAgeInfo(viewingEquipo);
+                      let badgeStyle = "bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700";
+                      let iconStyle = "text-slate-500 dark:text-slate-400";
+                      if (ageInfo.colorCategory === 'green') {
+                        badgeStyle = "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900";
+                        iconStyle = "text-emerald-600 dark:text-emerald-400";
+                      } else if (ageInfo.colorCategory === 'yellow') {
+                        badgeStyle = "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900";
+                        iconStyle = "text-amber-600 dark:text-amber-400";
+                      } else if (ageInfo.colorCategory === 'red') {
+                        badgeStyle = "bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-900";
+                        iconStyle = "text-rose-600 dark:text-rose-400";
+                      }
                       return (
-                        <div className={cn("md:col-span-2 bg-gradient-to-r rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs border transition-all", bgGradient)}>
-                          <div className="flex items-center gap-4">
-                            <div className={cn("h-12 w-12 rounded-2xl flex items-center justify-center shrink-0 border", iconBox)}>
-                              <Clock size={24} />
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-2 flex-wrap mb-1">
-                                <span className={cn("text-[10px] font-extrabold uppercase tracking-widest block", titleColor)}>
-                                  Indicador de Antigüedad del Equipo
-                                </span>
-                                {ageInfo.colorCategory !== 'neutral' && (
-                                  <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-bold border tracking-wide uppercase", lifeBadgeBg)}>
-                                    {lifeBadge}
-                                  </span>
-                                )}
-                              </div>
-                              <p className={cn("text-xl font-black leading-tight mt-0.5", mainTextColor)}>
-                                {ageInfo.text}
-                              </p>
-                              <p className={cn("text-xs font-medium mt-0.5", subTextColor)}>
-                                {ageInfo.sourceLabel 
-                                  ? `Calculado a partir de la ${ageInfo.sourceLabel}`
-                                  : 'Registra la fecha de compra o factura en la sección Adquisición'}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span className={cn("inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border shadow-xs", pillBg)}>
-                              <Calendar size={14} className={iconColor} />
-                              {ageInfo.yearsNum !== '0' ? `${ageInfo.yearsNum} años` : 'N/D'}
-                            </span>
-                          </div>
-                        </div>
+                        <span className={cn("border px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0 shadow-2xs", badgeStyle)}>
+                          <Calendar size={12} className={cn("shrink-0", iconStyle)} />
+                          Antigüedad: {getAgeString(viewingEquipo)}
+                        </span>
                       );
                     })()}
-                    {/* Tarjeta Información General */}
-                    <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm space-y-6">
-                      <div className="flex items-center gap-3 text-slate-800 pb-4 border-b border-slate-50">
-                        <Monitor size={20} className="text-blue-500" />
-                        <h4 className="font-bold text-base tracking-tight">Información General</h4>
-                      </div>
-                      <div className="space-y-4">
-                        {viewingEquipo.nombreEquipo && (
-                          <div className="flex justify-between items-center text-sm pb-1 border-b border-dashed border-slate-100">
-                            <span className="text-slate-400 font-medium tracking-tight">Nombre del Equipo</span>
-                            <span className="text-slate-900 font-extrabold text-blue-600 bg-blue-50 px-2 py-0.5 rounded text-xs">{viewingEquipo.nombreEquipo}</span>
+                    <span className="bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border border-blue-200/80 dark:border-blue-900 px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0 shadow-2xs">
+                      <User size={12} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                      Asignado a: <strong className="text-slate-900 dark:text-white font-extrabold ml-0.5">{viewingEquipo.usuarioAsignadoNombre || 'No asignado (Disponible en Stock)'}</strong>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Tab Bar */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm p-2">
+            <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
+              {['Técnico', 'Garantía', 'Asignación', 'Adquisición', 'Póliza', 'Antivirus', 'Tickets', 'Auditoría'].map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={cn(
+                    "px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer",
+                    activeTab === tab 
+                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/20" 
+                      : "text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white"
+                  )}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Content */}
+          <div className="space-y-6">
+            {/* Conexión directa con otros módulos */}
+            <DeviceQuickConnections 
+              equipo={viewingEquipo} 
+              variant="banner" 
+              excludeModule="equipos" 
+            />
+
+            {activeTab === 'Técnico' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Indicador de Antigüedad y Calidad de Vida del Equipo */}
+                {(() => {
+                  const ageInfo = getAgeInfo(viewingEquipo);
+                  let bgGradient = "from-slate-50 via-gray-50 to-slate-100 dark:from-slate-900 dark:to-slate-800/50 border-slate-200 dark:border-slate-800";
+                  let iconBox = "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700";
+                  let titleColor = "text-slate-600 dark:text-slate-400";
+                  let mainTextColor = "text-slate-800 dark:text-slate-200";
+                  let subTextColor = "text-slate-500 dark:text-slate-400";
+                  let pillBg = "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700";
+                  let iconColor = "text-slate-500 dark:text-slate-400";
+                  let lifeBadge = "Sin clasificación";
+                  let lifeBadgeBg = "bg-slate-200 text-slate-700 border-slate-300";
+
+                  if (ageInfo.colorCategory === 'green') {
+                    bgGradient = "from-emerald-50 via-teal-50 to-emerald-50/60 dark:from-emerald-950/40 dark:to-teal-950/30 border-emerald-200/90 dark:border-emerald-900/60";
+                    iconBox = "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800";
+                    titleColor = "text-emerald-800 dark:text-emerald-300";
+                    mainTextColor = "text-emerald-950 dark:text-emerald-100";
+                    subTextColor = "text-emerald-800/80 dark:text-emerald-300/80";
+                    pillBg = "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100 border-emerald-300/80 dark:border-emerald-800";
+                    iconColor = "text-emerald-600 dark:text-emerald-400";
+                    lifeBadge = "Vida útil excelente (< 3 años)";
+                    lifeBadgeBg = "bg-emerald-600 text-white border-emerald-700 shadow-xs";
+                  } else if (ageInfo.colorCategory === 'yellow') {
+                    bgGradient = "from-amber-50 via-yellow-50 to-amber-50/60 dark:from-amber-950/40 dark:to-yellow-950/30 border-amber-200/90 dark:border-amber-900/60";
+                    iconBox = "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800";
+                    titleColor = "text-amber-800 dark:text-amber-300";
+                    mainTextColor = "text-amber-950 dark:text-amber-100";
+                    subTextColor = "text-amber-800/80 dark:text-amber-300/80";
+                    pillBg = "bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 border-amber-300/80 dark:border-amber-800";
+                    iconColor = "text-amber-600 dark:text-amber-400";
+                    lifeBadge = "Vida útil media (3 - 4 años)";
+                    lifeBadgeBg = "bg-amber-500 text-slate-950 border-amber-600 shadow-xs font-black";
+                  } else if (ageInfo.colorCategory === 'red') {
+                    bgGradient = "from-rose-50 via-red-50 to-rose-50/60 dark:from-rose-950/40 dark:to-red-950/30 border-rose-200/90 dark:border-rose-900/60";
+                    iconBox = "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200/80 dark:border-rose-800";
+                    titleColor = "text-rose-800 dark:text-rose-300";
+                    mainTextColor = "text-rose-950 dark:text-rose-100";
+                    subTextColor = "text-rose-800/80 dark:text-rose-300/80";
+                    pillBg = "bg-rose-100 dark:bg-rose-900/60 text-rose-900 dark:text-rose-100 border-rose-300/80 dark:border-rose-800";
+                    iconColor = "text-rose-600 dark:text-rose-400";
+                    lifeBadge = "Vida útil avanzada / Reemplazo sugerido (> 4 años)";
+                    lifeBadgeBg = "bg-rose-600 text-white border-rose-700 shadow-xs";
+                  }
+
+                  return (
+                    <div className={cn("md:col-span-2 bg-gradient-to-r rounded-[24px] p-5 sm:p-6 flex items-center justify-between gap-4 shadow-xs border transition-all", bgGradient)}>
+                      <div className="flex items-center gap-4">
+                        <div className={cn("h-12 w-12 rounded-2xl flex items-center justify-center shrink-0 border shadow-2xs", iconBox)}>
+                          <Clock size={24} />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap mb-1">
+                            <span className={cn("text-[10px] font-extrabold uppercase tracking-widest block", titleColor)}>
+                              Indicador de Antigüedad del Equipo
+                            </span>
+                            {ageInfo.colorCategory !== 'neutral' && (
+                              <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-bold border tracking-wide uppercase shadow-2xs", lifeBadgeBg)}>
+                                {lifeBadge}
+                              </span>
+                            )}
                           </div>
-                        )}
-                        <div className="flex justify-between items-center text-sm">
-                          <span className="text-slate-400 font-medium tracking-tight">Marca</span>
-                          <span className="text-slate-900 font-bold">{viewingEquipo.marca}</span>
+                          <p className={cn("text-xl font-black leading-tight mt-0.5", mainTextColor)}>
+                            {ageInfo.text}
+                          </p>
+                          <p className={cn("text-xs font-medium mt-0.5", subTextColor)}>
+                            {ageInfo.sourceLabel 
+                              ? `Calculado a partir de la ${ageInfo.sourceLabel}`
+                              : 'Registra la fecha de compra o factura en la sección Adquisición'}
+                          </p>
                         </div>
-                        <div className="flex justify-between items-center text-sm">
-                          <span className="text-slate-400 font-medium tracking-tight">Modelo</span>
-                          <span className="text-slate-900 font-bold">{viewingEquipo.modelo || 'Sin especificar'}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-sm">
-                          <span className="text-slate-400 font-medium tracking-tight">Número de Serie</span>
-                          <span className="text-slate-900 font-bold font-mono tracking-wider italic">{viewingEquipo.numeroSerie || viewingEquipo.serviceTag}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-sm">
-                          <span className="text-slate-400 font-medium tracking-tight">Tamaño de Pantalla</span>
-                          <span className="text-slate-900 font-bold">{viewingEquipo.tamanoPantalla || 'N/A'}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-sm">
-                          <span className="text-slate-400 font-medium tracking-tight">Sistema Operativo</span>
-                          <span className="text-slate-900 font-bold">{viewingEquipo.sistemaOperativo || 'No registrado'}</span>
-                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className={cn("inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border shadow-xs", pillBg)}>
+                          <Calendar size={14} className={iconColor} />
+                          {ageInfo.yearsNum !== '0' ? `${ageInfo.yearsNum} años` : 'N/D'}
+                        </span>
                       </div>
                     </div>
+                  );
+                })()}
 
-                    {/* Tarjeta Especificaciones Técnicas */}
-                    <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm space-y-6 md:col-span-2">
-                      <div className="flex items-center gap-3 text-slate-800 pb-4 border-b border-slate-50">
-                        <Cpu size={20} className="text-blue-500" />
-                        <h4 className="font-bold text-base tracking-tight">Especificaciones Técnicas</h4>
+                {/* Tarjeta Información General (Columna 1) */}
+                <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
+                  <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
+                    <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
+                      <Monitor size={17} />
+                    </div>
+                    <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Información General</h4>
+                  </div>
+                  <div className="space-y-3.5 flex-1">
+                    {viewingEquipo.nombreEquipo && (
+                      <div className="flex justify-between items-center text-sm pb-2 border-b border-dashed border-slate-100 dark:border-slate-800">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Nombre del Equipo (Hostname)</span>
+                        <span className="text-blue-700 dark:text-blue-300 font-extrabold bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 px-2.5 py-0.5 rounded-lg text-xs font-mono">{viewingEquipo.nombreEquipo}</span>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                        <div>
-                          <span className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Procesador</span>
-                          <span className="text-sm font-bold text-slate-900 leading-relaxed">{viewingEquipo.procesador || 'No registrado'}</span>
-                        </div>
-                        <div>
-                          <span className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Memoria RAM</span>
-                          <span className="text-sm font-bold text-slate-900 leading-relaxed">{viewingEquipo.ram || 'No registrado'}</span>
-                        </div>
-                        <div>
-                          <span className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Almacenamiento</span>
-                          <span className="text-sm font-bold text-slate-900 leading-relaxed">{viewingEquipo.capacidadAlmacenamiento || 'No registrado'}</span>
-                        </div>
-                      </div>
+                    )}
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Marca</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.marca}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Modelo</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.modelo || 'Sin especificar'}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Número de Serie (S/N)</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold font-mono text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 rounded-md">{viewingEquipo.numeroSerie || viewingEquipo.serviceTag}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Tamaño de Pantalla</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.tamanoPantalla || 'N/A'}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm pt-1">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Sistema Operativo</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.sistemaOperativo || 'No registrado'}</span>
                     </div>
                   </div>
-                )}
+                </div>
+
+                {/* Tarjeta Especificaciones Técnicas (Columna 2) */}
+                <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
+                  <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
+                    <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
+                      <Cpu size={17} />
+                    </div>
+                    <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Especificaciones Técnicas</h4>
+                  </div>
+                  <div className="space-y-3.5 flex-1">
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Procesador</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs text-right max-w-[200px] truncate">{viewingEquipo.procesador || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Memoria RAM</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.ram || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Almacenamiento</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.capacidadAlmacenamiento || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Tipo de Almacenamiento</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.tipoAlmacenamiento || 'SSD'}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Situación Operativa</span>
+                      <span className={cn("text-xs font-bold px-2 py-0.5 rounded-md", viewingEquipo.operatividad === 'No Operativo' ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300')}>
+                        {viewingEquipo.operatividad || 'Operativo'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm pt-1">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Estado en Inventario</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">{viewingEquipo.estado || 'Disponible'}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
                 {activeTab === 'Garantía' && (
                   <div className="max-w-4xl mx-auto space-y-6">
-                    <div className="bg-white rounded-[32px] p-8 border border-slate-100 shadow-sm">
+                    <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
                       <div className="flex items-center gap-3 mb-8">
-                        <ShieldCheck size={24} className="text-slate-800" />
-                        <h4 className="text-lg font-bold text-slate-900">Garantía Técnica</h4>
+                        <ShieldCheck size={24} className="text-slate-800 dark:text-slate-200" />
+                        <h4 className="text-lg font-bold text-slate-900 dark:text-white">Garantía Técnica</h4>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
                         {/* Left: Warranty Info */}
                         <div className="space-y-6">
-                          <h5 className="text-sm font-bold text-slate-800 uppercase tracking-widest">Cobertura de Soporte</h5>
+                          <h5 className="text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-widest">Cobertura de Soporte</h5>
                           <div className="space-y-4">
                             <div className="flex justify-between items-center text-sm">
                               <span className="text-slate-400 font-medium">Estado de Garantía</span>
                               <span className={cn(
                                 "px-2 py-0.5 rounded text-[10px] font-bold uppercase",
-                                getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) > 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                                getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) > 0 ? "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300" : "bg-red-100 dark:bg-rose-950/40 text-red-700 dark:text-rose-300"
                               )}>
                                 {getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) > 0 ? "Activa" : "Vencida"}
                               </span>
                             </div>
                             <div className="flex justify-between items-center text-sm">
                               <span className="text-slate-400 font-medium">Proveedor Técnico</span>
-                              <span className="text-slate-900 font-bold">{viewingEquipo.proveedorGarantia || viewingEquipo.marca}</span>
+                              <span className="text-slate-900 dark:text-slate-100 font-bold">{viewingEquipo.proveedorGarantia || viewingEquipo.marca}</span>
                             </div>
                             <div className="flex justify-between items-center text-sm">
                               <span className="text-slate-400 font-medium">Tipo de Cobertura</span>
-                              <span className="text-slate-900 font-bold">{viewingEquipo.tipoGarantia || 'Soporte Estándar'}</span>
+                              <span className="text-slate-900 dark:text-slate-100 font-bold">{viewingEquipo.tipoGarantia || 'Soporte Estándar'}</span>
                             </div>
                             <div className="flex justify-between items-center text-sm">
                               <span className="text-slate-400 font-medium">Fecha de Inicio</span>
-                              <span className="text-slate-900 font-bold">{formatDate(viewingEquipo.fechaInicioGarantia)}</span>
+                              <span className="text-slate-900 dark:text-slate-100 font-bold">{formatDate(viewingEquipo.fechaInicioGarantia)}</span>
                             </div>
                             <div className="flex justify-between items-center text-sm">
                               <span className="text-slate-400 font-medium">Fecha de Vencimiento</span>
-                              <span className="text-slate-900 font-bold">{formatDate(viewingEquipo.fechaVencimientoGarantia)}</span>
+                              <span className="text-slate-900 dark:text-slate-100 font-bold">{formatDate(viewingEquipo.fechaVencimientoGarantia)}</span>
                             </div>
                           </div>
 
-                          <div className="pt-6 border-t border-slate-50">
-                            <h5 className="text-sm font-bold text-slate-800 mb-4 uppercase tracking-widest">Línea de Tiempo Técnica</h5>
+                          <div className="pt-6 border-t border-slate-50 dark:border-slate-800">
+                            <h5 className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-4 uppercase tracking-widest">Línea de Tiempo Técnica</h5>
                             <div className="space-y-4">
                                <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider">
                                   <span className="text-emerald-500">✓ {getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) > 0 ? getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) : 0} días de cobertura restante</span>
                                </div>
-                               <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                               <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                                   <div 
                                     className="h-full bg-emerald-500 rounded-full transition-all duration-1000" 
                                     style={{ width: `${Math.max(0, Math.min(100, (getDaysRemaining(viewingEquipo.fechaVencimientoGarantia) / 1095) * 100))}%` }}
                                   />
                                </div>
-                               <p className="text-[10px] text-slate-400 italic">Válido para fallas de hardware y soporte oficial.</p>
+                               <p className="text-[10px] text-slate-400 dark:text-slate-500 italic">Válido para fallas de hardware y soporte oficial.</p>
                             </div>
                           </div>
                         </div>
 
                         {/* Right: State Info */}
                         <div className="space-y-6">
-                           <h5 className="text-sm font-bold text-slate-800 uppercase tracking-widest">Resumen de Operatividad</h5>
+                           <h5 className="text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-widest">Resumen de Operatividad</h5>
                            <div className="space-y-4">
                               <div className="flex justify-between items-center text-sm">
                                 <span className="text-slate-400 font-medium">Situación del Equipo</span>
-                                <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider">
+                                <span className="bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider">
                                   {viewingEquipo.operatividad || 'Operativo'}
                                 </span>
                               </div>
                               <div className="flex justify-between items-center text-sm">
                                 <span className="text-slate-400 font-medium">Estado Administrativo</span>
-                                <span className="text-slate-900 font-bold">{viewingEquipo.usuarioAsignadoId || viewingEquipo.usuarioAsignadoNombre ? 'Asignado' : 'Disponible en Stock'}</span>
+                                <span className="text-slate-900 dark:text-slate-100 font-bold">{viewingEquipo.usuarioAsignadoId || viewingEquipo.usuarioAsignadoNombre ? 'Asignado' : 'Disponible en Stock'}</span>
                               </div>
                               <div className="flex justify-between items-center text-sm">
                                 <span className="text-slate-400 font-medium">Ubicación del Activo</span>
-                                <span className="text-slate-900 font-bold max-w-[200px] text-right">{viewingEquipo.ubicacion || 'No definida'}</span>
+                                <span className="text-slate-900 dark:text-slate-100 font-bold max-w-[200px] text-right">{viewingEquipo.ubicacion || 'No definida'}</span>
                               </div>
                            </div>
                         </div>
@@ -3211,17 +3567,40 @@ export default function Equipos() {
 
                 {activeTab === 'Asignación' && (
                   <div className="max-w-4xl mx-auto space-y-6 font-sans">
-                    {/* Tarjeta del Usuario Actual */}
-                    <div className="bg-white rounded-[32px] p-8 border border-slate-100 shadow-sm transition-all hover:shadow-md">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-100">
+                    {/* Barra Superior de Control de Custodia */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-indigo-50/80 via-white to-blue-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/40 border border-indigo-100 dark:border-slate-800 shadow-xs">
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Users size={18} className="text-indigo-600 dark:text-indigo-400" />
+                          Control de Asignaciones y Custodia
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          Consulta el responsable actual y gestiona el historial completo de todas las asignaciones pasadas del equipo.
+                        </p>
+                      </div>
+                      {(isAdmin || isSupport) && (
+                        <button
+                          type="button"
+                          onClick={handleOpenAddPastAssignment}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
+                        >
+                          <UserPlus size={16} />
+                          + Registrar Asignación Antigua
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Tarjeta del Responsable Actual */}
+                    <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm transition-all hover:shadow-md">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-100 dark:border-slate-800">
                         <div className="flex items-center gap-5">
                           <div className={cn(
                             "h-16 w-16 rounded-2xl flex items-center justify-center text-2xl font-bold font-sans",
                             viewingEquipo.usuarioAsignadoNombre 
                               ? (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
-                                ? 'bg-amber-50 text-amber-600 border border-amber-100'
-                                : 'bg-indigo-50 text-indigo-600 border border-indigo-100'
-                              : 'bg-slate-100 text-slate-400'
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-800'
+                                : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-800'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
                           )}>
                             {viewingEquipo.usuarioAsignadoNombre ? (
                               viewingEquipo.usuarioAsignadoNombre.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()
@@ -3231,24 +3610,29 @@ export default function Equipos() {
                           </div>
                           <div>
                             <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block mb-1">
-                              Asignado Actualmente
+                              Responsable en Uso Actual
                             </span>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-xl font-bold text-slate-900 leading-none">
+                              <h3 className="text-xl font-bold text-slate-900 dark:text-white leading-none">
                                 {viewingEquipo.usuarioAsignadoNombre || 'Disponible / Sin asignar'}
                               </h3>
                               {viewingEquipo.usuarioAsignadoNombre && (
-                                <span className={cn(
-                                  "px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider font-sans",
-                                  (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-100'
-                                    : 'bg-indigo-50 text-indigo-700 border border-indigo-100'
-                                )}>
-                                  👤 {(viewingEquipo as any).usuarioAsignadoTipo || 'Interno'}
-                                </span>
+                                <>
+                                  <span className={cn(
+                                    "px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider font-sans",
+                                    (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
+                                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-100 dark:border-amber-800'
+                                      : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800'
+                                  )}>
+                                    👤 {(viewingEquipo as any).usuarioAsignadoTipo || 'Interno'}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-100 dark:border-emerald-800 flex items-center gap-1 font-sans">
+                                    <CheckCircle2 size={10} /> En Uso
+                                  </span>
+                                </>
                               )}
                             </div>
-                            <p className="text-slate-500 text-xs font-medium mt-1 font-sans">
+                            <p className="text-slate-500 dark:text-slate-400 text-xs font-medium mt-1 font-sans">
                               {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto registrado'}
                               {viewingEquipo.area ? ` • ${viewingEquipo.area}` : ''}
                             </p>
@@ -3256,14 +3640,19 @@ export default function Equipos() {
                         </div>
 
                         {viewingEquipo.usuarioAsignadoNombre && (viewingEquipo as any).fechaInicioAsignacion && (
-                          <div className="bg-slate-50 px-5 py-3.5 rounded-2xl border border-slate-100 text-right min-w-[200px]">
+                          <div className="bg-slate-50 dark:bg-slate-800/70 px-5 py-3.5 rounded-2xl border border-slate-100 dark:border-slate-700 text-right min-w-[200px]">
                             <span className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider text-left md:text-right mb-1">
-                              Período de Posesión
+                              Período de Posesión Actual
                             </span>
-                            <p className="text-xs font-bold text-slate-800 flex items-center justify-start md:justify-end gap-1.5 font-sans">
+                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-start md:justify-end gap-1.5 font-sans">
                               📅 {(viewingEquipo as any).fechaInicioAsignacion ? formatDate((viewingEquipo as any).fechaInicioAsignacion) : 'No registrada'}
-                              { (viewingEquipo as any).fechaFinAsignacion ? ` al ${formatDate((viewingEquipo as any).fechaFinAsignacion)}` : ' - Activo' }
+                              { (viewingEquipo as any).fechaFinAsignacion ? ` al ${formatDate((viewingEquipo as any).fechaFinAsignacion)}` : ' - Presente' }
                             </p>
+                            {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion) && (
+                              <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 font-sans block mt-0.5 text-left md:text-right">
+                                Tiempo en custodia: {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion)}
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
@@ -3271,70 +3660,70 @@ export default function Equipos() {
                       {viewingEquipo.usuarioAsignadoNombre ? (
                         <div className="space-y-6 pt-6">
                           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
                                 Puesto / Cargo
                               </span>
-                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
                                 {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto registrado'}
                               </span>
                             </div>
 
-                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
                                 Dirección a la que pertenece
                               </span>
-                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
                                 {(viewingEquipo as any).usuarioAsignadoDireccion || 'Sin dirección registrada'}
                               </span>
                             </div>
 
-                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
                                 Área / Departamento
                               </span>
-                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
                                 {viewingEquipo.area || 'Sin área asignada'}
                               </span>
                             </div>
 
-                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
                                 Ubicación Física / Sede
                               </span>
-                              <span className="text-[13px] font-bold text-slate-800 leading-relaxed font-sans block">
+                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
                                 {viewingEquipo.ubicacion || 'Sin ubicación física'}
                               </span>
                             </div>
 
-                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
                                 Número de Empleado
                               </span>
-                              <span className="text-[13px] font-bold text-slate-800 font-mono tracking-wide block">
+                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 font-mono tracking-wide block">
                                 {(viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A (No tiene)'}
                               </span>
                             </div>
 
-                            <div className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
+                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
                                 Correo electrónico
                               </span>
-                              <span className="text-[13px] font-bold text-slate-800 truncate block font-sans">
-                                {usuarios.find(u => u.id === viewingEquipo.usuarioAsignadoId)?.correo || 'No disponible'}
+                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 truncate block font-sans">
+                                {usuarios.find(u => u.id === viewingEquipo.usuarioAsignadoId)?.correo || (viewingEquipo as any).usuarioAsignadoCorreo || 'No disponible'}
                               </span>
                             </div>
                           </div>
 
                           {/* Sección de la Carta Responsiva (Fundación Carlos Slim) */}
-                          <div className="pt-6 border-t border-slate-100/80">
+                          <div className="pt-6 border-t border-slate-100/80 dark:border-slate-800">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                               <div className="space-y-0.5">
-                                <h5 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 font-sans">
-                                  <FileText size={16} className="text-indigo-600" />
+                                <h5 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 font-sans">
+                                  <FileText size={16} className="text-indigo-600 dark:text-indigo-400" />
                                   Carta Responsiva (Fundación Carlos Slim)
                                 </h5>
-                                <p className="text-[11px] text-slate-500 font-sans">
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-sans">
                                   Sube o consulta el documento PDF donde se detalla el uso y las funciones de este equipo.
                                 </p>
                               </div>
@@ -3346,7 +3735,7 @@ export default function Equipos() {
                                       href={viewingEquipo.cartaResponsivaUrl} 
                                       target="_blank" 
                                       rel="noreferrer"
-                                      className="inline-flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-600 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
+                                      className="inline-flex items-center gap-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 px-4 py-2.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer font-sans"
                                     >
                                       <FileText size={14} />
                                       Ver Carta PDF
@@ -3355,7 +3744,7 @@ export default function Equipos() {
                                       <button
                                         type="button"
                                         onClick={() => handleRemoveCarta('view')}
-                                        className="inline-flex items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 px-3 py-2.5 transition-colors cursor-pointer"
+                                        className="inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 px-3 py-2.5 transition-colors cursor-pointer"
                                         title="Eliminar Carta Responsiva"
                                       >
                                         <Trash2 size={14} />
@@ -3372,7 +3761,7 @@ export default function Equipos() {
                                         type="button"
                                         onClick={() => fileInputCartaRef.current?.click()}
                                         disabled={uploadingCarta}
-                                        className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-white transition-colors cursor-pointer disabled:opacity-50"
+                                        className="inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-4 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
                                       >
                                         {uploadingCarta ? (
                                           <>
@@ -3381,7 +3770,7 @@ export default function Equipos() {
                                           </>
                                         ) : (
                                           <>
-                                            <Upload size={14} className="text-slate-500" />
+                                            <Upload size={14} className="text-slate-500 dark:text-slate-400" />
                                             Subir Carta (PDF)
                                           </>
                                         )}
@@ -3400,130 +3789,228 @@ export default function Equipos() {
                             </div>
 
                             {viewingEquipo.cartaResponsivaNombre && (
-                              <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-1.5 text-xs text-slate-600 font-sans max-w-md truncate">
-                                <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
+                              <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 font-sans max-w-md truncate">
+                                <span className="text-[9px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
                                 <span className="truncate">{viewingEquipo.cartaResponsivaNombre}</span>
                               </div>
                             )}
                           </div>
                         </div>
                       ) : (
-                        <div className="text-center py-6 text-slate-400 text-sm font-sans italic">
-                          El equipo está disponible para asignación. Configura un usuario en "Editar Hardware".
+                        <div className="text-center py-8 space-y-3">
+                          <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                            <Package size={22} />
+                          </div>
+                          <p className="text-slate-500 dark:text-slate-400 text-sm font-sans font-medium">
+                            El equipo se encuentra actualmente <strong className="text-slate-800 dark:text-slate-200">Disponible en Stock</strong>.
+                          </p>
+                          {(isAdmin || isSupport) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleOpenAddPastAssignment();
+                                setHistoryFormData(prev => ({ ...prev, esAsignacionActual: true }));
+                              }}
+                              className="inline-flex items-center gap-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-4 py-2 text-xs font-bold transition-all cursor-pointer"
+                            >
+                              <UserPlus size={14} />
+                              Asignar Responsable Actual
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
 
-                    {/* Historial de Usuarios */}
-                    <div className="bg-white rounded-[32px] p-8 border border-slate-100 shadow-sm">
-                      <h4 className="text-lg font-bold text-slate-900 mb-6 px-1 flex items-center justify-between font-sans">
-                        <span>Historial de Usuarios / Asignaciones</span>
-                        <span className="text-[10px] font-bold text-slate-400 uppercase bg-slate-100 px-2.5 py-1 rounded-lg">
-                          {detailsHistory.filter(h => h.accion === 'Asignación' || h.accion === 'Creación').length} Registros
-                        </span>
-                      </h4>
+                    {/* Historial Completo de Usuarios / Asignaciones */}
+                    <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800 font-sans">
+                        <div>
+                          <h4 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 font-sans">
+                            <History size={20} className="text-indigo-600 dark:text-indigo-400" />
+                            <span>Historial de Asignaciones y Custodia</span>
+                          </h4>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans">
+                            Línea de tiempo con todos los colaboradores que han tenido asignado este activo.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-3 py-1 rounded-xl">
+                            {assignmentHistoryList.length} {assignmentHistoryList.length === 1 ? 'Registro de Custodia' : 'Registros de Custodia'}
+                          </span>
+                          {(isAdmin || isSupport) && (
+                            <button
+                              type="button"
+                              onClick={handleOpenAddPastAssignment}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
+                            >
+                              <UserPlus size={13} />
+                              Agregar Asignación Antigua
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
                       <div className="space-y-4">
-                        {detailsHistory.filter(h => h.accion === 'Asignación' || h.accion === 'Creación').length > 0 ? (
-                          detailsHistory.filter(h => h.accion === 'Asignación' || h.accion === 'Creación').map((h, i, arr) => {
-                            const isAssigned = h.usuarioAsignado && h.usuarioAsignado !== 'Disponible';
+                        {assignmentHistoryList.length > 0 ? (
+                          assignmentHistoryList.map((h, i) => {
+                            const duration = calculateCustodyDuration(h.fechaInicioAsignacion, h.fechaFinAsignacion);
+
                             return (
-                              <div key={h.id} className="relative pl-8 pb-4 border-l border-slate-100 last:border-0 last:pb-0">
+                              <div key={h.id || i} className="relative pl-8 pb-6 border-l border-slate-200 dark:border-slate-800 last:border-0 last:pb-0">
                                 {/* Punto en la línea de tiempo */}
                                 <div className={cn(
-                                  "absolute -left-1.5 top-1.5 h-3 w-3 rounded-full border-2 border-white",
-                                  isAssigned ? "bg-indigo-600 shadow-[0_0_0_3px_rgba(79,70,229,0.15)]" : "bg-slate-400 shadow-[0_0_0_3px_rgba(148,163,184,0.15)]"
-                                )} />
+                                  "absolute -left-2 top-2 h-4 w-4 rounded-full border-2 border-white dark:border-slate-900 transition-all",
+                                  h.isCurrentActive 
+                                    ? "bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.2)] ring-2 ring-emerald-400" 
+                                    : "bg-indigo-600 shadow-[0_0_0_3px_rgba(79,70,229,0.15)]"
+                                )}></div>
 
-                                <div className="bg-slate-50/50 border border-slate-100/70 hover:border-slate-200 rounded-2xl p-5 hover:bg-slate-50 transition-colors">
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
+                                <div className={cn(
+                                  "border rounded-2xl p-5.5 transition-all",
+                                  h.isCurrentActive 
+                                    ? "bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 hover:border-emerald-300 shadow-xs" 
+                                    : "bg-slate-50/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/70 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                                )}>
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2.5">
                                     <div className="flex items-center gap-2 flex-wrap font-sans">
-                                      <p className="font-extrabold text-slate-900 text-sm font-sans">
-                                        {h.usuarioAsignado || h.usuarioResponsable || 'Sistema'}
-                                      </p>
+                                      <span className="font-extrabold text-slate-900 dark:text-white text-sm font-sans flex items-center gap-1.5">
+                                        <User size={15} className={h.isCurrentActive ? "text-emerald-600 dark:text-emerald-400" : "text-indigo-600 dark:text-indigo-400"} />
+                                        {h.usuarioAsignado}
+                                      </span>
+
+                                      {h.isCurrentActive ? (
+                                        <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                                          <CheckCircle2 size={10} /> En Uso Actual
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                                          <Clock size={10} /> Asignación Concluida
+                                        </span>
+                                      )}
+
                                       {h.usuarioAsignadoTipo && (
                                         <span className={cn(
                                           "px-2 py-0.5 rounded text-[8px] font-bold tracking-wide uppercase font-sans",
-                                          h.usuarioAsignadoTipo === 'Externo' ? "bg-amber-50 text-amber-700" : "bg-indigo-50 text-indigo-700"
+                                          h.usuarioAsignadoTipo === 'Externo' ? "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800" : "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
                                         )}>
                                           {h.usuarioAsignadoTipo}
                                         </span>
                                       )}
+
                                       {h.usuarioAsignadoNoEmpleado && (
-                                        <span className="text-[10px] font-mono font-bold text-slate-500 bg-white border border-slate-100 px-1.5 py-0.5 rounded">
+                                        <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded">
                                           #{h.usuarioAsignadoNoEmpleado}
                                         </span>
                                       )}
                                     </div>
+
                                     <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-sans bg-white px-2 py-1 rounded-lg border border-slate-50">
+                                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider font-sans bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-100 dark:border-slate-700 shadow-2xs">
                                         Registro: {formatDate(h.fecha?.toDate?.() || h.fecha)}
                                       </span>
-                                      {isAdmin && (
-                                        <div className="flex items-center gap-1.5 ml-1">
+                                      {(isAdmin || isSupport) && (
+                                        <div className="flex items-center gap-1 ml-1">
                                           <button
                                             type="button"
                                             onClick={() => handleOpenHistoryEdit(h)}
-                                            className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                                            className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
                                             title="Editar este registro de asignación"
                                           >
-                                            <Edit2 size={12} />
+                                            <Edit2 size={13} />
                                           </button>
                                           <button
                                             type="button"
-                                            onClick={() => setHistoryToDelete({ id: h.id, descripcion: h.descripcion || h.accion || 'Registro de historial' })}
-                                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                            onClick={() => setHistoryToDelete({ id: h.id, descripcion: h.descripcion || `Asignación de ${h.usuarioAsignado}` })}
+                                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
                                             title="Eliminar este registro de asignación"
                                           >
-                                            <Trash2 size={12} />
+                                            <Trash2 size={13} />
                                           </button>
                                         </div>
                                       )}
                                     </div>
                                   </div>
 
-                                  <p className="text-xs text-slate-500 leading-relaxed mb-3 font-medium">
-                                    {h.descripcion || 'Sin descripción disponible.'}
-                                  </p>
+                                  {/* Fechas de posesión en el historial con cálculo de duración */}
+                                  <div className="my-2.5 p-3 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-sans">
+                                    <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                                      <Calendar size={14} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                      <span className="text-slate-400 dark:text-slate-500 font-bold uppercase text-[9px]">Período de custodia:</span>
+                                      <strong>
+                                        {h.fechaInicioAsignacion ? formatDate(h.fechaInicioAsignacion) : 'Fecha de entrega no registrada'}
+                                      </strong>
+                                      <span className="text-slate-400 font-bold mx-1">→</span>
+                                      <strong>
+                                        {h.fechaFinAsignacion ? formatDate(h.fechaFinAsignacion) : (h.isCurrentActive ? 'Presente / Activo' : 'Finalizada')}
+                                      </strong>
+                                    </div>
 
-                                  {/* Fechas de posesión en el historial */}
-                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-sans pt-3 border-t border-slate-100/50">
-                                    {h.fechaInicioAsignacion ? (
-                                      <span className="flex items-center gap-1 text-slate-600 font-medium">
-                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Ingreso:</span>
-                                        <strong>{formatDate(h.fechaInicioAsignacion)}</strong>
-                                      </span>
-                                    ) : (
-                                      <span className="text-slate-400 italic">Fecha inicio no registrada</span>
-                                    )}
-
-                                    {h.fechaInicioAsignacion && (
-                                      <span className="flex items-center gap-1 text-slate-600 font-medium border-l border-slate-200 pl-4">
-                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Devolución / Fin:</span>
-                                        <strong>{h.fechaFinAsignacion ? formatDate(h.fechaFinAsignacion) : 'Presente / Activo'}</strong>
+                                    {duration && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] border border-indigo-100 dark:border-indigo-900">
+                                        <Clock size={11} /> Duración: {duration}
                                       </span>
                                     )}
+                                  </div>
 
+                                  {/* Metadatos del colaborador */}
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-sans pt-2 border-t border-slate-200/50 dark:border-slate-700/50">
                                     {h.usuarioAsignadoPuesto && (
-                                      <span className="flex items-center gap-1 text-slate-600 font-medium border-l border-slate-200 pl-4 truncate max-w-xs">
-                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Puesto:</span>
+                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium truncate max-w-xs">
+                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Puesto:</span>
                                         <span className="truncate">{h.usuarioAsignadoPuesto}</span>
                                       </span>
                                     )}
 
                                     {h.usuarioAsignadoDireccion && (
-                                      <span className="flex items-center gap-1 text-slate-600 font-medium border-l border-slate-200 pl-4 truncate max-w-xs">
-                                        <span className="text-slate-400 font-bold uppercase text-[9px]">Ubicación:</span>
+                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 truncate max-w-xs">
+                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Dirección / Área:</span>
                                         <span className="truncate">{h.usuarioAsignadoDireccion}</span>
                                       </span>
                                     )}
+
+                                    {h.usuarioAsignadoCorreo && (
+                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 truncate max-w-xs">
+                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Correo:</span>
+                                        <span className="truncate font-mono text-[10px]">{h.usuarioAsignadoCorreo}</span>
+                                      </span>
+                                    )}
+
+                                    {h.usuarioResponsable && (
+                                      <span className="flex items-center gap-1 text-slate-400 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 text-[10px]">
+                                        <span>Capturado por:</span>
+                                        <strong className="text-slate-600 dark:text-slate-300 font-sans">{h.usuarioResponsable}</strong>
+                                      </span>
+                                    )}
                                   </div>
+
+                                  {h.descripcion && (
+                                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mt-2.5 pt-2 border-t border-dashed border-slate-200/70 dark:border-slate-700 font-sans italic bg-white/40 dark:bg-slate-900/40 p-2 rounded-lg">
+                                      "{h.descripcion}"
+                                    </p>
+                                  )}
                                 </div>
                               </div>
                             );
                           })
                         ) : (
-                          <div className="py-12 text-center text-slate-400 text-sm italic border-2 border-dashed border-slate-100 rounded-3xl font-sans">
-                            No hay historial de cambios de usuario para este equipo.
+                          <div className="py-12 px-6 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl font-sans bg-slate-50/50 dark:bg-slate-800/40 space-y-3">
+                            <div className="mx-auto w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                              <History size={24} />
+                            </div>
+                            <h5 className="font-bold text-slate-800 dark:text-white text-sm">No hay asignaciones registradas en el historial</h5>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                              Puedes registrar asignaciones anteriores o históricas para dejar constancia de quiénes han tenido este equipo bajo su custodia.
+                            </p>
+                            {(isAdmin || isSupport) && (
+                              <button
+                                type="button"
+                                onClick={handleOpenAddPastAssignment}
+                                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-xs font-bold transition-all shadow-sm cursor-pointer"
+                              >
+                                <UserPlus size={14} />
+                                Registrar Primera Asignación Antigua
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -3532,26 +4019,26 @@ export default function Equipos() {
                 )}
 
                 {activeTab === 'Adquisición' && (
-                  <div className="max-w-3xl mx-auto bg-white rounded-3xl p-10 border border-slate-100 shadow-sm relative overflow-hidden">
-                    <div className="absolute top-0 right-0 p-8 text-slate-100 pointer-events-none">
+                  <div className="max-w-3xl mx-auto bg-white dark:bg-slate-900 rounded-3xl p-10 border border-slate-100 dark:border-slate-800 shadow-sm relative overflow-hidden">
+                    <div className="absolute top-0 right-0 p-8 text-slate-100 dark:text-slate-800/40 pointer-events-none">
                        <CreditCard size={120} />
                     </div>
                     <div className="relative z-10 space-y-8">
                       {/* Estatus de Facturación */}
                       <div className={`p-4.5 rounded-2xl border flex items-center justify-between gap-4 font-sans ${
                         viewingEquipo.urlFactura 
-                          ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                          ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-200'
                           : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
-                            ? 'border-amber-200 bg-amber-50/80 text-amber-950'
-                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                            ? 'border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
                       }`}>
                         <div className="flex items-center gap-3.5">
                           <div className={`p-2.5 rounded-xl ${
                             viewingEquipo.urlFactura 
-                              ? 'bg-emerald-100 text-emerald-700'
+                              ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
                               : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
-                                ? 'bg-amber-100 text-amber-700'
-                                : 'bg-slate-200 text-slate-600'
+                                ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
+                                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                           }`}>
                             {viewingEquipo.urlFactura ? (
                               <CheckCircle2 size={22} />
@@ -3584,42 +4071,42 @@ export default function Equipos() {
                       </div>
 
                       <div>
-                        <h4 className="text-slate-400 font-bold text-[10px] uppercase tracking-[0.2em] mb-4">Detalle de Compra</h4>
+                        <h4 className="text-slate-400 dark:text-slate-500 font-bold text-[10px] uppercase tracking-[0.2em] mb-4">Detalle de Compra</h4>
                         <div className="grid grid-cols-2 gap-y-8 gap-x-12 font-sans">
                           <div>
-                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Fecha de Compra</span>
-                            <span className="text-xl font-bold text-slate-900">
+                            <span className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Fecha de Compra</span>
+                            <span className="text-xl font-bold text-slate-900 dark:text-white">
                               {viewingEquipo.fechaCompra ? formatDate(viewingEquipo.fechaCompra) : (viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No registrada')}
                             </span>
                           </div>
                           <div>
-                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Número de Factura</span>
-                            <span className="text-xl font-bold text-slate-900">{viewingEquipo.numeroFactura || 'Factura no registrada'}</span>
+                            <span className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Número de Factura</span>
+                            <span className="text-xl font-bold text-slate-900 dark:text-white">{viewingEquipo.numeroFactura || 'Factura no registrada'}</span>
                           </div>
                           <div>
-                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Fecha de Facturación</span>
-                            <span className="text-xl font-bold text-slate-900">{viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No disponible'}</span>
+                            <span className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Fecha de Facturación</span>
+                            <span className="text-xl font-bold text-slate-900 dark:text-white">{viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No disponible'}</span>
                           </div>
                           <div>
-                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Proveedor</span>
-                            <span className="text-xl font-bold text-slate-900">{viewingEquipo.proveedor || 'Sin especificar'}</span>
+                            <span className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Proveedor</span>
+                            <span className="text-xl font-bold text-slate-900 dark:text-white">{viewingEquipo.proveedor || 'Sin especificar'}</span>
                           </div>
                           <div>
-                            <span className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Monto del Equipo (Pesos Mexicanos)</span>
-                            <span className="text-2xl font-bold text-blue-600">${viewingEquipo.costo ? viewingEquipo.costo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} <span className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md font-sans">MXN (Pesos Mexicanos)</span></span>
+                            <span className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Monto del Equipo (Pesos Mexicanos)</span>
+                            <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">${viewingEquipo.costo ? viewingEquipo.costo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} <span className="text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-md font-sans">MXN (Pesos Mexicanos)</span></span>
                           </div>
                         </div>
                       </div>
 
                       {/* Copia de Factura en PDF */}
-                      <div className="border-t border-slate-100 pt-8 mt-8 space-y-4">
+                      <div className="border-t border-slate-100 dark:border-slate-800 pt-8 mt-8 space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div>
-                            <h5 className="flex items-center gap-2 font-bold text-slate-800 text-sm font-sans mb-1">
-                              <FileText size={18} className="text-blue-600" />
+                            <h5 className="flex items-center gap-2 font-bold text-slate-800 dark:text-white text-sm font-sans mb-1">
+                              <FileText size={18} className="text-blue-600 dark:text-blue-400" />
                               Copia Digital de Factura (PDF)
                             </h5>
-                            <p className="text-xs text-slate-500 font-sans">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 font-sans">
                               Sube o consulta el documento PDF para auditorías fiscales y garantías.
                             </p>
                           </div>
@@ -3631,7 +4118,7 @@ export default function Equipos() {
                                   href={viewingEquipo.urlFactura} 
                                   target="_blank" 
                                   rel="noreferrer"
-                                  className="inline-flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-600 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
+                                  className="inline-flex items-center gap-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 px-4 py-2.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors cursor-pointer font-sans"
                                 >
                                   <FileText size={14} />
                                   Ver Factura PDF
@@ -3640,7 +4127,7 @@ export default function Equipos() {
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveFactura('view')}
-                                    className="inline-flex items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 px-3 py-2.5 transition-colors cursor-pointer"
+                                    className="inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 px-3 py-2.5 transition-colors cursor-pointer"
                                     title="Eliminar Factura"
                                   >
                                     <Trash2 size={14} />
@@ -3649,7 +4136,7 @@ export default function Equipos() {
                               </>
                             ) : (
                               <>
-                                <span className="text-xs text-slate-400 italic font-sans pr-2">
+                                <span className="text-xs text-slate-400 dark:text-slate-500 italic font-sans pr-2">
                                   Sin factura digital cargada
                                 </span>
                                 {isSupport && (
@@ -3657,7 +4144,7 @@ export default function Equipos() {
                                     type="button"
                                     onClick={() => fileInputFacturaRef.current?.click()}
                                     disabled={uploadingFactura}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-white transition-colors cursor-pointer disabled:opacity-50"
+                                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-4 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
                                   >
                                     {uploadingFactura ? (
                                       <>
@@ -3666,7 +4153,7 @@ export default function Equipos() {
                                       </>
                                     ) : (
                                       <>
-                                        <Upload size={14} className="text-slate-500" />
+                                        <Upload size={14} className="text-slate-500 dark:text-slate-400" />
                                         Subir Factura (PDF)
                                       </>
                                     )}
@@ -3685,8 +4172,8 @@ export default function Equipos() {
                         </div>
 
                         {viewingEquipo.nombreFactura && (
-                          <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-1.5 text-xs text-slate-600 font-sans max-w-xl truncate">
-                            <span className="text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
+                          <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700/60 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 font-sans max-w-xl truncate">
+                            <span className="text-[9px] font-bold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/60 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
                             <span className="truncate">{viewingEquipo.nombreFactura}</span>
                           </div>
                         )}
@@ -3746,11 +4233,11 @@ export default function Equipos() {
                     </div>
 
                     {/* Historial de Pólizas */}
-                    <div className="bg-white rounded-[24px] border border-slate-100 p-6 space-y-6 shadow-sm">
-                      <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+                    <div className="bg-white dark:bg-slate-900 rounded-[24px] border border-slate-100 dark:border-slate-800 p-6 space-y-6 shadow-sm">
+                      <div className="flex justify-between items-center pb-4 border-b border-slate-100 dark:border-slate-800">
                         <div>
-                          <h3 className="font-bold text-slate-800 text-base">Historial de Pólizas de Seguro</h3>
-                          <p className="text-xs text-slate-400 mt-0.5">Control de pólizas históricas del equipo (anteriores o futuras).</p>
+                          <h3 className="font-bold text-slate-800 dark:text-white text-base">Historial de Pólizas de Seguro</h3>
+                          <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Control de pólizas históricas del equipo (anteriores o futuras).</p>
                         </div>
                         {isSupport && (
                           <button
@@ -3766,7 +4253,7 @@ export default function Equipos() {
                               });
                               setIsPolizaModalOpen(true);
                             }}
-                            className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
+                            className="inline-flex items-center gap-2 rounded-xl bg-slate-950 dark:bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors shadow-sm cursor-pointer"
                           >
                             <Plus size={14} />
                             Registrar Póliza
@@ -3776,10 +4263,10 @@ export default function Equipos() {
 
                       {!viewingEquipo.historialPolizas || viewingEquipo.historialPolizas.length === 0 ? (
                         <div className="text-center py-8">
-                          <p className="text-sm text-slate-400">No hay otras pólizas registradas en el historial de este equipo.</p>
+                          <p className="text-sm text-slate-400 dark:text-slate-500">No hay otras pólizas registradas en el historial de este equipo.</p>
                         </div>
                       ) : (
-                        <div className="divide-y divide-slate-100">
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
                           {viewingEquipo.historialPolizas.map((poliza: HistorialPoliza, idx: number) => {
                             const daysRemaining = getDaysRemaining(poliza.vigenciaPolizaFin);
                             const isVigente = daysRemaining > 0;
@@ -3789,28 +4276,28 @@ export default function Equipos() {
                               <div key={poliza.id || idx} className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row justify-between sm:items-start gap-4 group">
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-mono font-bold text-sm text-slate-800 tracking-wide">{poliza.numeroPoliza}</span>
+                                    <span className="font-mono font-bold text-sm text-slate-800 dark:text-white tracking-wide">{poliza.numeroPoliza}</span>
                                     {isActiva && (
-                                      <span className="bg-indigo-50 text-indigo-600 text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border border-indigo-100">
+                                      <span className="bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border border-indigo-100 dark:border-indigo-800">
                                         Activa Actual
                                       </span>
                                     )}
                                     <span className={cn(
                                       "text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full select-none",
                                       isVigente 
-                                        ? "bg-emerald-50 text-emerald-600 border border-emerald-100" 
-                                        : "bg-red-50 text-red-600 border border-red-100"
+                                        ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-800" 
+                                        : "bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-800"
                                     )}>
                                       {isVigente ? "Vigente" : "Vencida"}
                                     </span>
                                   </div>
-                                  <div className="flex items-center gap-x-4 text-xs text-slate-500 flex-wrap">
+                                  <div className="flex items-center gap-x-4 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
                                     <span><strong>Aseguradora:</strong> {poliza.aseguradora}</span>
-                                    <span className="hidden sm:inline text-slate-200">|</span>
+                                    <span className="hidden sm:inline text-slate-200 dark:text-slate-700">|</span>
                                     <span><strong>Vigencia:</strong> {formatDate(poliza.vigenciaPolizaInicio)} - {formatDate(poliza.vigenciaPolizaFin)}</span>
                                   </div>
                                   {poliza.observaciones && (
-                                    <p className="text-xs text-slate-400 italic font-sans pl-2 border-l border-slate-200 mt-1">
+                                    <p className="text-xs text-slate-400 dark:text-slate-500 italic font-sans pl-2 border-l border-slate-200 dark:border-slate-700 mt-1">
                                       “{poliza.observaciones}”
                                     </p>
                                   )}
@@ -3838,7 +4325,7 @@ export default function Equipos() {
                                           executeDeletePolizaHistory(poliza.id);
                                         }
                                       }}
-                                      className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 sm:transition-opacity cursor-pointer"
+                                      className="rounded-lg p-2 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-500 dark:hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 sm:transition-opacity cursor-pointer"
                                       title="Eliminar de historial"
                                     >
                                       <Trash2 size={16} />
@@ -3938,8 +4425,8 @@ export default function Equipos() {
                   <div className="max-w-4xl mx-auto space-y-6">
                     <div className="flex justify-between items-center px-2">
                        <div>
-                         <h4 className="text-lg font-bold text-slate-900 font-sans">Historial de Reportes</h4>
-                         <p className="text-xs text-slate-500 mt-0.5 font-sans">Control de reparaciones del equipo por personal interno, externo o garantía.</p>
+                         <h4 className="text-lg font-bold text-slate-900 dark:text-white font-sans">Historial de Reportes</h4>
+                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans">Control de reparaciones del equipo por personal interno, externo o garantía.</p>
                        </div>
                        <button 
                          onClick={() => {
@@ -3957,7 +4444,7 @@ export default function Equipos() {
                            });
                            setIsTicketModalOpen(true);
                          }}
-                         className="flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 transition-all font-sans cursor-pointer"
+                         className="flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 dark:hover:bg-blue-500 transition-all font-sans cursor-pointer"
                        >
                           <Plus size={14} />
                           Reportar Incidente
@@ -3970,51 +4457,51 @@ export default function Equipos() {
                           <div 
                             key={t.id} 
                             onClick={() => setViewingTicket(t)}
-                            className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm hover:border-blue-400 hover:shadow-md transition-all cursor-pointer group relative overflow-hidden"
+                            className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-100 dark:border-slate-800 shadow-sm hover:border-blue-400 dark:hover:border-blue-500 hover:shadow-md transition-all cursor-pointer group relative overflow-hidden"
                           >
                             <div className="flex justify-between items-start mb-4">
                               <div className="flex items-center gap-3">
                                 <div className={cn(
                                   "h-10 w-10 rounded-xl flex items-center justify-center font-bold",
-                                  t.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-600' :
-                                  t.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-600' :
-                                  'bg-emerald-50 text-emerald-600'
+                                  t.tipo === 'Reparación Interna' ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400' :
+                                  t.tipo === 'Reparación Externa' ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400' :
+                                  'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
                                 )}>
                                   <Ticket size={20} />
                                 </div>
                                 <div>
-                                  <h5 className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors flex items-center gap-2">
+                                  <h5 className="font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors flex items-center gap-2">
                                     #{t.folio || String(t.id).slice(0, 6)}
                                     <span className={cn(
                                       "px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase font-sans",
-                                      t.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-700' :
-                                      t.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-700' :
-                                      'bg-emerald-50 text-emerald-700'
+                                      t.tipo === 'Reparación Interna' ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300' :
+                                      t.tipo === 'Reparación Externa' ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300' :
+                                      'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                                     )}>
                                       {t.tipo}
                                     </span>
                                   </h5>
-                                  <p className="text-xs text-slate-500 font-medium font-sans mt-0.5">
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium font-sans mt-0.5">
                                     Fecha de Reparación: {t.fechaTicket || formatDate(t.creadoEn?.toDate?.() || t.creadoEn)}
                                   </p>
                                 </div>
                               </div>
-                              <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest bg-emerald-100 text-emerald-800 font-sans">
+                              <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-sans border border-emerald-200 dark:border-emerald-800/60">
                                 {t.estado || 'Resuelto'}
                               </span>
                             </div>
 
-                            <p className="text-sm text-slate-600 leading-relaxed mb-4 line-clamp-2">{t.descripcion}</p>
+                            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4 line-clamp-2">{t.descripcion}</p>
 
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-50 text-[10px] text-slate-500 font-bold uppercase tracking-wider font-sans">
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-50 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider font-sans">
                               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 animate-none">
-                                <span className="flex items-center gap-1.5 text-slate-500">
-                                  <User size={12} className="text-slate-400" />
-                                  Realizado por: <span className="text-slate-800 font-extrabold">{t.personalSoporte || t.creadoPorNombre || 'Soporte'}</span>
+                                <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                                  <User size={12} className="text-slate-400 dark:text-slate-500" />
+                                  Realizado por: <span className="text-slate-800 dark:text-white font-extrabold">{t.personalSoporte || t.creadoPorNombre || 'Soporte'}</span>
                                 </span>
                                 {t.usuarioAsignadoNombre && (
-                                  <span className="flex items-center gap-1.5 text-blue-600 bg-blue-50/60 px-2.5 py-1 rounded-lg">
-                                    <span className="text-[9px] text-slate-400 font-bold uppercase font-sans">Asignado a:</span>
+                                  <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 bg-blue-50/60 dark:bg-blue-950/40 px-2.5 py-1 rounded-lg border border-blue-100/60 dark:border-blue-900/40">
+                                    <span className="text-[9px] text-slate-400 dark:text-slate-500 font-bold uppercase font-sans">Asignado a:</span>
                                     <span className="font-extrabold font-sans">{t.usuarioAsignadoNombre}</span>
                                   </span>
                                 )}
@@ -4022,13 +4509,13 @@ export default function Equipos() {
                               
                               <div className="flex items-center gap-3">
                                 {t.evidenciaUrl && (
-                                  <span className="flex items-center gap-1 text-blue-600 bg-blue-50 px-2 py-1 rounded-lg">
+                                  <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-1 rounded-lg border border-blue-100 dark:border-blue-900/40">
                                     <Paperclip size={10} />
                                     Evidencia
                                   </span>
                                 )}
                                 {t.informeUrl && (
-                                  <span className="flex items-center gap-1 text-violet-600 bg-violet-50 px-2 py-1 rounded-lg">
+                                  <span className="flex items-center gap-1 text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 px-2 py-1 rounded-lg border border-violet-100 dark:border-violet-900/40">
                                     <FileText size={10} />
                                     Informe Externo (PDF)
                                   </span>
@@ -4039,12 +4526,12 @@ export default function Equipos() {
                         ))}
                       </div>
                     ) : (
-                      <div className="bg-white rounded-3xl p-12 border border-slate-100 shadow-sm text-center">
-                        <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 text-slate-300 mb-4">
+                      <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 border border-slate-100 dark:border-slate-800 shadow-sm text-center">
+                        <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 dark:bg-slate-800 text-slate-300 dark:text-slate-600 mb-4">
                           <Ticket size={32} />
                         </div>
-                        <h4 className="text-lg font-bold text-slate-900 mb-1">Sin Tickets Activos</h4>
-                        <p className="text-slate-500 text-sm max-w-sm mx-auto leading-relaxed">No hay reportes de soporte vinculados a este equipo actualmente. Haz clic en 'Reportar Incidente' para agregar uno.</p>
+                        <h4 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Sin Tickets Activos</h4>
+                        <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto leading-relaxed">No hay reportes de soporte vinculados a este equipo actualmente. Haz clic en 'Reportar Incidente' para agregar uno.</p>
                       </div>
                     )}
                   </div>
@@ -4053,23 +4540,23 @@ export default function Equipos() {
                 {activeTab === 'Auditoría' && (
                   <div className="max-w-5xl mx-auto space-y-6 font-sans">
                     {/* Header Banner de Auditoría */}
-                    <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <ShieldCheck className="text-indigo-600" size={22} />
-                          <h4 className="text-lg font-extrabold text-slate-900 tracking-tight">Registro y Bitácora de Auditoría</h4>
+                          <ShieldCheck className="text-indigo-600 dark:text-indigo-400" size={22} />
+                          <h4 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Registro y Bitácora de Auditoría</h4>
                         </div>
-                        <p className="text-xs text-slate-500 font-medium">Historial inmutable de modificaciones, autoría de cambios y diferencias campo por campo de este activo.</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Historial inmutable de modificaciones, autoría de cambios y diferencias campo por campo de este activo.</p>
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <div className="bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl text-center min-w-[100px]">
-                          <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Cambios</span>
-                          <span className="text-base font-black text-slate-900">{detailsHistory.length}</span>
+                        <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 px-4 py-2 rounded-xl text-center min-w-[100px]">
+                          <span className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Total Cambios</span>
+                          <span className="text-base font-black text-slate-900 dark:text-white">{detailsHistory.length}</span>
                         </div>
-                        <div className="bg-indigo-50/60 border border-indigo-100 px-4 py-2 rounded-xl text-center min-w-[120px]">
-                          <span className="block text-[10px] font-bold text-indigo-500 uppercase tracking-widest">Campos Modificados</span>
-                          <span className="text-base font-black text-indigo-700">
+                        <div className="bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/40 px-4 py-2 rounded-xl text-center min-w-[120px]">
+                          <span className="block text-[10px] font-bold text-indigo-500 dark:text-indigo-400 uppercase tracking-widest">Campos Modificados</span>
+                          <span className="text-base font-black text-indigo-700 dark:text-indigo-300">
                             {detailsHistory.reduce((acc, curr) => acc + (curr.cambios?.length || 0), 0)}
                           </span>
                         </div>
@@ -4077,7 +4564,7 @@ export default function Equipos() {
                     </div>
 
                     {/* Buscador y Filtros */}
-                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-100 shadow-sm">
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm">
                       <div className="relative w-full sm:w-80">
                         <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input 
@@ -4085,7 +4572,7 @@ export default function Equipos() {
                           value={auditSearchQuery}
                           onChange={(e) => setAuditSearchQuery(e.target.value)}
                           placeholder="Buscar por campo, usuario o acción..."
-                          className="w-full bg-slate-50 border border-slate-100 rounded-xl pl-9 pr-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all"
+                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-all"
                         />
                       </div>
 
@@ -4099,7 +4586,7 @@ export default function Equipos() {
                               "px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all whitespace-nowrap cursor-pointer",
                               auditActionFilter === filter
                                 ? "bg-indigo-600 text-white shadow-sm"
-                                : "bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                                : "bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-white"
                             )}
                           >
                             {filter}
@@ -4118,17 +4605,17 @@ export default function Equipos() {
                           const isDoc = h.accion?.includes('Carta') || h.accion?.includes('Factura') || h.accion?.includes('Póliza') || h.accion?.includes('Documento');
 
                           return (
-                            <div key={h.id || index} className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover:border-slate-200 transition-all">
+                            <div key={h.id || index} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm hover:border-slate-200 dark:hover:border-slate-700 transition-all">
                               {/* Header del registro */}
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                                 <div className="flex items-center gap-3">
                                   <div className={cn(
                                     "h-10 w-10 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 shadow-sm",
-                                    isEdit ? "bg-indigo-50 text-indigo-600 border border-indigo-100" :
-                                    isAssign ? "bg-purple-50 text-purple-600 border border-purple-100" :
-                                    isStatus ? "bg-amber-50 text-amber-600 border border-amber-100" :
-                                    isDoc ? "bg-cyan-50 text-cyan-600 border border-cyan-100" :
-                                    "bg-slate-100 text-slate-600 border border-slate-200"
+                                    isEdit ? "bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-800" :
+                                    isAssign ? "bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 border border-purple-100 dark:border-purple-800" :
+                                    isStatus ? "bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-800" :
+                                    isDoc ? "bg-cyan-50 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400 border border-cyan-100 dark:border-cyan-800" :
+                                    "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
                                   )}>
                                     {isEdit ? <Edit2 size={18} /> :
                                      isAssign ? <User size={18} /> :
@@ -4141,55 +4628,55 @@ export default function Equipos() {
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <span className={cn(
                                         "px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider font-sans",
-                                        isEdit ? "bg-indigo-50 text-indigo-700 border border-indigo-100" :
-                                        isAssign ? "bg-purple-50 text-purple-700 border border-purple-100" :
-                                        isStatus ? "bg-amber-50 text-amber-700 border border-amber-100" :
-                                        isDoc ? "bg-cyan-50 text-cyan-700 border border-cyan-100" :
-                                        "bg-slate-100 text-slate-700 border border-slate-200"
+                                        isEdit ? "bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800" :
+                                        isAssign ? "bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800" :
+                                        isStatus ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-100 dark:border-amber-800" :
+                                        isDoc ? "bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300 border border-cyan-100 dark:border-cyan-800" :
+                                        "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
                                       )}>
                                         {h.accion || 'Auditoría'}
                                       </span>
-                                      <span className="text-xs font-black text-slate-900">
+                                      <span className="text-xs font-black text-slate-900 dark:text-white">
                                         {h.usuarioResponsable || h.usuarioEmail || 'Usuario de Sistema'}
                                       </span>
                                       {h.usuarioEmail && (
-                                        <span className="text-[11px] font-mono text-slate-400 font-medium">
+                                        <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 font-medium">
                                           ({h.usuarioEmail})
                                         </span>
                                       )}
                                     </div>
-                                    <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
+                                    <p className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold mt-0.5">
                                       Fecha de Modificación: {formatDate(h.fecha?.toDate?.() || h.fecha)}
                                     </p>
                                   </div>
                                 </div>
 
-                                <div className="text-[10px] font-mono font-bold text-slate-400 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100 self-start sm:self-center">
+                                <div className="text-[10px] font-mono font-bold text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-100 dark:border-slate-700 self-start sm:self-center">
                                   ID: {h.id ? h.id.slice(0, 10) : 'AUTO'}
                                 </div>
                               </div>
 
                               {/* Descripción principal */}
-                              <p className="text-xs text-slate-600 leading-relaxed my-3 font-medium">
+                              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed my-3 font-medium">
                                 {h.descripcion}
                               </p>
 
                               {/* Comparativa campo por campo */}
                               {h.cambios && Array.isArray(h.cambios) && h.cambios.length > 0 && (
-                                <div className="mt-3 bg-slate-50/70 rounded-xl p-3 border border-slate-100 space-y-2">
-                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">
+                                <div className="mt-3 bg-slate-50/70 dark:bg-slate-800/50 rounded-xl p-3 border border-slate-100 dark:border-slate-800 space-y-2">
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-400 block mb-1">
                                     Campos Modificados ({h.cambios.length}):
                                   </span>
                                   <div className="grid gap-2 grid-cols-1 md:grid-cols-2">
                                     {h.cambios.map((c: any, cIdx: number) => (
-                                      <div key={cIdx} className="bg-white rounded-lg p-2.5 border border-slate-200/60 shadow-2xs text-xs space-y-1">
-                                        <span className="font-bold text-slate-800 text-[11px] block">{c.etiqueta || c.campo}</span>
+                                      <div key={cIdx} className="bg-white dark:bg-slate-900 rounded-lg p-2.5 border border-slate-200/60 dark:border-slate-800 shadow-2xs text-xs space-y-1">
+                                        <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px] block">{c.etiqueta || c.campo}</span>
                                         <div className="flex items-center gap-2 flex-wrap text-[11px] font-sans">
-                                          <span className="bg-rose-50 text-rose-700 border border-rose-200/60 px-2 py-0.5 rounded font-mono line-through max-w-[140px] truncate" title={c.valorAnterior}>
+                                          <span className="bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border border-rose-200/60 dark:border-rose-900/40 px-2 py-0.5 rounded font-mono line-through max-w-[140px] truncate" title={c.valorAnterior}>
                                             {c.valorAnterior}
                                           </span>
                                           <span className="text-slate-400 font-bold">➔</span>
-                                          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/60 px-2 py-0.5 rounded font-mono font-bold max-w-[140px] truncate" title={c.valorNuevo}>
+                                          <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/40 px-2 py-0.5 rounded font-mono font-bold max-w-[140px] truncate" title={c.valorNuevo}>
                                             {c.valorNuevo}
                                           </span>
                                         </div>
@@ -4203,21 +4690,19 @@ export default function Equipos() {
                         })}
                       </div>
                     ) : (
-                      <div className="bg-white rounded-3xl p-12 border border-slate-100 shadow-sm text-center">
-                        <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 text-slate-300 mb-4">
+                      <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 border border-slate-100 dark:border-slate-800 shadow-sm text-center">
+                        <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 dark:bg-slate-800 text-slate-300 dark:text-slate-600 mb-4">
                           <ShieldCheck size={32} />
                         </div>
-                        <h4 className="text-lg font-bold text-slate-900 mb-1">Sin Registros de Auditoría</h4>
-                        <p className="text-slate-500 text-sm max-w-sm mx-auto leading-relaxed">No se encontraron modificaciones que coincidan con la búsqueda o filtro seleccionado.</p>
+                        <h4 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Sin Registros de Auditoría</h4>
+                        <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto leading-relaxed">No se encontraron modificaciones que coincidan con la búsqueda o filtro seleccionado.</p>
                       </div>
                     )}
                   </div>
                 )}
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+            </div>
+          )}
 
       {/* Confirmation Modal for Equipment Delete */}
       <AnimatePresence>
@@ -4435,22 +4920,22 @@ export default function Equipos() {
               initial={{ scale: 0.95, y: 15, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.95, y: 15, opacity: 0 }}
-              className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative w-full max-w-4xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]"
             >
-              <div className="flex items-center justify-between px-8 py-5 border-b border-slate-100 bg-slate-50">
+              <div className="flex items-center justify-between px-8 py-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80">
                 <div className="flex items-center gap-3">
-                  <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl">
+                  <div className="p-2 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 rounded-xl">
                     <FileSpreadsheet size={20} />
                   </div>
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900">Importación Masiva de Equipos</h3>
-                    <p className="text-xs text-slate-500">Registra múltiples activos tecnológicos desde un archivo Excel de forma ágil.</p>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">Importación Masiva de Equipos</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Registra múltiples activos tecnológicos desde un archivo Excel de forma ágil.</p>
                   </div>
                 </div>
                 <button 
                   onClick={() => { if (!isImporting) { setIsImportModalOpen(false); resetImportState(); } }}
                   disabled={isImporting}
-                  className="rounded-xl p-2 hover:bg-slate-200 text-slate-400 hover:text-slate-600 transition-colors disabled:opacity-40 cursor-pointer"
+                  className="rounded-xl p-2 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors disabled:opacity-40 cursor-pointer"
                 >
                   <X size={18} />
                 </button>
@@ -4459,14 +4944,14 @@ export default function Equipos() {
               <div className="flex-1 overflow-y-auto p-8 space-y-6">
                 {/* Alerta inicial */}
                 {!importResult && (
-                  <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4 flex gap-3 text-xs text-blue-800">
+                  <div className="rounded-2xl border border-blue-100 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-950/40 p-4 flex gap-3 text-xs text-blue-800 dark:text-blue-200">
                     <Info className="text-blue-500 shrink-0 mt-0.5" size={16} />
                     <div>
                       <span className="font-extrabold block mb-1">Pautas para la importación y actualización masiva</span>
                       <p className="leading-relaxed">El importador asocia de forma dinámica los encabezados. Rellene de manera obligatoria las columnas: <span className="font-bold underline">Service Tag / Serie</span>, <span className="font-bold underline">Marca</span> y <span className="font-bold underline">Modelo</span>. Si un equipo ya existe en el inventario, el sistema verificará si hay datos nuevos (Póliza, Ubicación, Antivirus, Usuario, etc.) y actualizará el registro masivamente.</p>
                       <button
                         onClick={handleDescargarPlantilla}
-                        className="mt-2.5 inline-flex items-center gap-1.5 font-bold text-blue-600 hover:text-blue-700 cursor-pointer transition-colors underline"
+                        className="mt-2.5 inline-flex items-center gap-1.5 font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer transition-colors underline"
                       >
                         Descargar Plantilla de Ejemplo (.xlsx)
                       </button>
@@ -4477,36 +4962,36 @@ export default function Equipos() {
                 {/* Resultado de la importación */}
                 {importResult && (
                   <div className="space-y-4">
-                    <div className="p-6 rounded-2xl border bg-emerald-50 border-emerald-100 text-emerald-900 flex flex-col md:flex-row items-center justify-between gap-4">
+                    <div className="p-6 rounded-2xl border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-100 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 flex flex-col md:flex-row items-center justify-between gap-4">
                       <div>
                         <h4 className="text-base font-bold mb-1">¡Proceso de Importación y Actualización Finalizado!</h4>
                         <p className="text-xs opacity-90 leading-relaxed">Se ha completado el procesamiento y la actualización masiva de los equipos descritos en el archivo.</p>
                       </div>
                       <div className="flex gap-3 shrink-0 flex-wrap">
-                        <div className="bg-white rounded-xl px-4 py-2 border border-emerald-200 text-center shadow-sm">
-                          <span className="block text-2xl font-black text-emerald-600">{importResult.successCount}</span>
-                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Creados</span>
+                        <div className="bg-white dark:bg-slate-900 rounded-xl px-4 py-2 border border-emerald-200 dark:border-emerald-800 text-center shadow-sm">
+                          <span className="block text-2xl font-black text-emerald-600 dark:text-emerald-400">{importResult.successCount}</span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-widest font-extrabold">Creados</span>
                         </div>
-                        <div className="bg-white rounded-xl px-4 py-2 border border-blue-200 text-center shadow-sm">
-                          <span className="block text-2xl font-black text-blue-600">{importResult.updatedCount || 0}</span>
-                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Actualizados</span>
+                        <div className="bg-white dark:bg-slate-900 rounded-xl px-4 py-2 border border-blue-200 dark:border-blue-800 text-center shadow-sm">
+                          <span className="block text-2xl font-black text-blue-600 dark:text-blue-400">{importResult.updatedCount || 0}</span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-widest font-extrabold">Actualizados</span>
                         </div>
-                        <div className="bg-white rounded-xl px-4 py-2 border border-orange-200 text-center shadow-sm">
-                          <span className="block text-2xl font-black text-orange-600">{importResult.failedCount}</span>
-                          <span className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold">Sin Cambios / Alerta</span>
+                        <div className="bg-white dark:bg-slate-900 rounded-xl px-4 py-2 border border-orange-200 dark:border-orange-800 text-center shadow-sm">
+                          <span className="block text-2xl font-black text-orange-600 dark:text-orange-400">{importResult.failedCount}</span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-widest font-extrabold">Sin Cambios / Alerta</span>
                         </div>
                       </div>
                     </div>
 
                     {importResult.errors.length > 0 && (
-                      <div className="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50">
-                        <div className="px-5 py-3 border-b border-slate-200 bg-slate-100/60 flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-700">Detalles de Registros Procesados ({importResult.errors.length})</span>
-                          <span className="text-[10px] bg-slate-200 text-slate-600 px-2.5 py-0.5 rounded-full font-bold">Bitácora</span>
+                      <div className="border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden bg-slate-50 dark:bg-slate-800/60">
+                        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-800 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Detalles de Registros Procesados ({importResult.errors.length})</span>
+                          <span className="text-[10px] bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-2.5 py-0.5 rounded-full font-bold">Bitácora</span>
                         </div>
-                        <div className="p-4 max-h-[160px] overflow-y-auto font-mono text-[11px] text-slate-600 space-y-1.5 bg-white/50">
+                        <div className="p-4 max-h-[160px] overflow-y-auto font-mono text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 bg-white/50 dark:bg-slate-900/50">
                           {importResult.errors.map((err, idx) => (
-                            <div key={idx} className="flex gap-2 items-start py-1 border-b border-slate-100 last:border-0">
+                            <div key={idx} className="flex gap-2 items-start py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
                               <span className="text-blue-500 font-extrabold select-none shrink-0">ℹ</span>
                               <p className="leading-relaxed">{err}</p>
                             </div>
@@ -4519,7 +5004,7 @@ export default function Equipos() {
 
                 {/* File picker */}
                 {!importResult && importPreviewData.length === 0 && (
-                  <div className="border-2 border-dashed border-slate-200 hover:border-emerald-400 bg-slate-50 hover:bg-emerald-50/25 rounded-2xl p-10 text-center transition-all group flex flex-col items-center justify-center relative">
+                  <div className="border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-emerald-400 dark:hover:border-emerald-500 bg-slate-50 dark:bg-slate-800/40 hover:bg-emerald-50/25 dark:hover:bg-emerald-950/20 rounded-2xl p-10 text-center transition-all group flex flex-col items-center justify-center relative">
                     <input 
                       type="file" 
                       accept=".xlsx, .xls, .csv" 
@@ -4527,33 +5012,33 @@ export default function Equipos() {
                       onChange={handleSelectImportFile}
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     />
-                    <div className="h-14 w-14 bg-white shadow-sm border border-slate-150 rounded-2xl flex items-center justify-center text-slate-400 group-hover:text-emerald-500 group-hover:scale-110 group-hover:shadow-lg group-hover:shadow-emerald-500/5 transition-all duration-300 mb-4">
+                    <div className="h-14 w-14 bg-white dark:bg-slate-800 shadow-sm border border-slate-150 dark:border-slate-700 rounded-2xl flex items-center justify-center text-slate-400 group-hover:text-emerald-500 group-hover:scale-110 group-hover:shadow-lg group-hover:shadow-emerald-500/5 transition-all duration-300 mb-4">
                       <Upload size={24} />
                     </div>
-                    <span className="font-extrabold text-sm text-slate-800">Seleccionar o soltar archivo Excel (.xlsx, .csv)</span>
-                    <span className="text-xs text-slate-500 mt-1.5">Carga una hoja de cálculo con el listado de nuevos dispositivos de hardware.</span>
+                    <span className="font-extrabold text-sm text-slate-800 dark:text-white">Seleccionar o soltar archivo Excel (.xlsx, .csv)</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Carga una hoja de cálculo con el listado de nuevos dispositivos de hardware.</span>
                   </div>
                 )}
 
                 {/* Previsualización tabla de registros */}
                 {!importResult && importPreviewData.length > 0 && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between bg-slate-100 rounded-xl px-4 py-2.5">
-                      <div className="flex items-center gap-1.5 text-xs text-slate-600 font-bold">
+                    <div className="flex items-center justify-between bg-slate-100 dark:bg-slate-800 rounded-xl px-4 py-2.5">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-bold">
                         <span>Registros identificados en archivo:</span>
-                        <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md font-black">{importPreviewData.length}</span>
+                        <span className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-md font-black">{importPreviewData.length}</span>
                       </div>
                       <button 
                         onClick={resetImportState}
-                        className="text-xs text-slate-500 hover:text-red-650 font-bold hover:underline cursor-pointer"
+                        className="text-xs text-slate-500 dark:text-slate-400 hover:text-red-650 font-bold hover:underline cursor-pointer"
                       >
                         Cambiar Archivo
                       </button>
                     </div>
 
-                    <div className="border border-slate-200 rounded-2xl overflow-hidden max-h-[300px] overflow-y-auto bg-white shadow-sm">
+                    <div className="border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden max-h-[300px] overflow-y-auto bg-white dark:bg-slate-900 shadow-sm">
                       <table className="w-full text-left text-xs border-collapse">
-                        <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-extrabold border-b border-slate-100 sticky top-0 z-10">
+                        <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[10px] tracking-wider font-extrabold border-b border-slate-100 dark:border-slate-700 sticky top-0 z-10">
                           <tr>
                             <th className="px-4 py-3">Service Tag *</th>
                             <th className="px-4 py-3">Marca / Modelo *</th>
@@ -4562,7 +5047,7 @@ export default function Equipos() {
                             <th className="px-4 py-3">Estado Inicial</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                           {importPreviewData.map((row, idx) => {
                             const hasRequired = (row.serviceTag || row.numeroSerie) && row.marca && row.modelo;
                             const isDuplicated = hasRequired && equipos.some(e => {
@@ -4573,23 +5058,23 @@ export default function Equipos() {
                             
                             return (
                               <tr key={idx} className={cn(
-                                "hover:bg-slate-50/80 transition-colors",
+                                "hover:bg-slate-50/80 dark:hover:bg-slate-800/80 transition-colors",
                                 !hasRequired ? "bg-red-50/20" : isDuplicated ? "bg-orange-50/20" : ""
                               )}>
-                                <td className="px-4 py-3 font-semibold font-mono text-slate-700">
+                                <td className="px-4 py-3 font-semibold font-mono text-slate-700 dark:text-slate-200">
                                   {row.serviceTag || row.numeroSerie || <span className="text-red-500 italic">No especificado</span>}
                                 </td>
                                 <td className="px-4 py-3">
-                                  <div className="font-bold text-slate-900">{row.marca && row.marca !== 'undefined' ? row.marca : <span className="text-red-500 italic">Sin marca</span>}</div>
-                                  <div className="text-[11px] text-slate-500 mt-0.5">{row.modelo && row.modelo !== 'undefined' ? row.modelo : <span className="text-red-500 italic">Sin modelo</span>}</div>
+                                  <div className="font-bold text-slate-900 dark:text-white">{row.marca && row.marca !== 'undefined' ? row.marca : <span className="text-red-500 italic">Sin marca</span>}</div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{row.modelo && row.modelo !== 'undefined' ? row.modelo : <span className="text-red-500 italic">Sin modelo</span>}</div>
                                 </td>
-                                <td className="px-4 py-3 text-slate-605">
+                                <td className="px-4 py-3 text-slate-605 dark:text-slate-300">
                                   <span>{row.ram || '8 GB'} RAM</span>
                                   {row.capacidadAlmacenamiento && (
                                     <span className="block text-[10px] text-slate-400 mt-0.5">{row.capacidadAlmacenamiento} {row.tipoAlmacenamiento}</span>
                                   )}
                                 </td>
-                                <td className="px-4 py-3 text-slate-600 font-medium">
+                                <td className="px-4 py-3 text-slate-600 dark:text-slate-300 font-medium">
                                   {row.usuarioAsignadoNombre ? (
                                     <div className="flex items-center gap-1">
                                       <User size={12} className="text-slate-400 animate-pulse" />
@@ -4620,10 +5105,10 @@ export default function Equipos() {
                 )}
               </div>
 
-              <div className="px-8 py-5 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
+              <div className="px-8 py-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between">
                 <div>
                   {!importResult && importPreviewData.length > 0 && (
-                    <span className="text-xs text-slate-500 font-bold">
+                    <span className="text-xs text-slate-500 dark:text-slate-400 font-bold">
                       Se registrarán los equipos nuevos y se actualizarán los existentes que contengan datos diferentes.
                     </span>
                   )}
@@ -4637,7 +5122,7 @@ export default function Equipos() {
                       setIsImportModalOpen(false);
                       resetImportState();
                     }}
-                    className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-100 transition-colors disabled:opacity-40 cursor-pointer"
+                    className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold text-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40 cursor-pointer"
                   >
                     {importResult ? 'Cerrar' : 'Cancelar'}
                   </button>
@@ -4685,13 +5170,13 @@ export default function Equipos() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="relative h-full w-full max-w-xl bg-white shadow-2xl overflow-y-auto font-sans"
+              className="relative h-full w-full max-w-xl bg-white dark:bg-slate-900 shadow-2xl overflow-y-auto font-sans"
             >
-              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-8 py-6">
-                <h3 className="text-xl font-bold text-slate-900">
+              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 px-8 py-6">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">
                   {editingEquipo ? 'Actualizar Hardware' : 'Registrar Nuevo Hardware'}
                 </h3>
-                <button onClick={() => setIsModalOpen(false)} className="rounded-lg p-2 hover:bg-slate-100 text-slate-400">
+                <button onClick={() => setIsModalOpen(false)} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 dark:text-slate-300">
                   <X size={24} />
                 </button>
               </div>
@@ -4732,71 +5217,71 @@ export default function Equipos() {
 
                 {/* Sección: Información Básica */}
                 <div className="space-y-6">
-                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
-                    <Package size={16} className="text-blue-600" />
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white border-l-4 border-blue-600 pl-3">
+                    <Package size={16} className="text-blue-600 dark:text-blue-400" />
                     Información General
                   </h5>
                   <div className="grid gap-6 sm:grid-cols-2">
                     <div className="col-span-full">
-                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del equipo / Hostname</label>
+                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Nombre del equipo / Hostname</label>
                        <input 
                          type="text"
                          placeholder="Ej: LAPTOP-ADMIN, DESKTOP-DIS-02"
                          value={formData.nombreEquipo || ''}
                          onChange={(e) => setFormData({ ...formData, nombreEquipo: e.target.value })}
-                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                         className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                        />
                     </div>
                     <div className="col-span-full">
-                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Service Tag / Nº de Serie *</label>
+                       <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Service Tag / Nº de Serie *</label>
                        <input 
                          type="text" required
                          placeholder="Ej: PF5GS5BNs"
                          value={formData.serviceTag || formData.numeroSerie}
                          onChange={(e) => setFormData({ ...formData, serviceTag: e.target.value.toUpperCase(), numeroSerie: e.target.value.toUpperCase() })}
-                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-mono"
+                         className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-mono"
                        />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Marca *</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Marca *</label>
                       <input 
                         type="text" required
                         value={formData.marca}
                         onChange={(e) => setFormData({ ...formData, marca: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Modelo *</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Modelo *</label>
                       <input 
                         type="text" required
                         value={formData.modelo}
                         onChange={(e) => setFormData({ ...formData, modelo: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tamaño de Pantalla</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Tamaño de Pantalla</label>
                       <input 
                         type="text"
                         placeholder="Ej: 14 pulgadas"
                         value={formData.tamanoPantalla}
                         onChange={(e) => setFormData({ ...formData, tamanoPantalla: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       />
                     </div>
                     <div className="col-span-full">
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Sistema Operativo</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Sistema Operativo</label>
                       <input 
                         type="text"
                         placeholder="Ej: Windows 11 Pro"
                         value={formData.sistemaOperativo}
                         onChange={(e) => setFormData({ ...formData, sistemaOperativo: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Estado Inventario</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Estado Inventario</label>
                       <select 
                         required
                         value={formData.estado}
@@ -4808,7 +5293,7 @@ export default function Equipos() {
                             estaAsignado: newStatus === 'En uso' ? true : (newStatus === 'Disponible' ? false : prev.estaAsignado)
                           }));
                         }}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
                       >
                         <option value="Disponible">Disponible</option>
                         <option value="En uso">En uso</option>
@@ -4817,11 +5302,11 @@ export default function Equipos() {
                       </select>
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Operatividad</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Operatividad</label>
                       <select 
                         value={formData.operatividad}
                         onChange={(e) => setFormData({ ...formData, operatividad: e.target.value as any })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       >
                         <option value="Operativo">Operativo</option>
                         <option value="No Operativo">No Operativo</option>
@@ -4831,40 +5316,40 @@ export default function Equipos() {
                 </div>
 
                 {/* Sección: Hardware */}
-                <div className="space-y-6 pt-6 border-t border-slate-100">
-                  <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
-                    <Cpu size={16} className="text-blue-600" />
+                <div className="space-y-6 pt-6 border-t border-slate-100 dark:border-slate-800">
+                  <h5 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white border-l-4 border-blue-600 pl-3">
+                    <Cpu size={16} className="text-blue-600 dark:text-blue-400" />
                     Especificaciones Técnicas
                   </h5>
                   <div className="grid gap-6 sm:grid-cols-3">
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Procesador</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Procesador</label>
                       <input 
                         type="text"
                         placeholder="Ej: Intel Core i7 12va Gen"
                         value={formData.procesador}
                         onChange={(e) => setFormData({ ...formData, procesador: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Memoria RAM</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Memoria RAM</label>
                       <input 
                         type="text"
                         placeholder="Ej: 16 GB DDR5"
                         value={formData.ram}
                         onChange={(e) => setFormData({ ...formData, ram: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Almacenamiento</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Almacenamiento</label>
                       <input 
                         type="text"
                         placeholder="Ej: 512 GB SSD NVMe"
                         value={formData.capacidadAlmacenamiento}
                         onChange={(e) => setFormData({ ...formData, capacidadAlmacenamiento: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all"
                       />
                     </div>
                   </div>
@@ -4873,14 +5358,14 @@ export default function Equipos() {
                 {/* Sección: Garantía Técnica */}
                 <div className="space-y-6 pt-6 border-t border-slate-100">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-emerald-600 pl-3">
-                      <ShieldCheck size={16} className="text-emerald-600" />
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white border-l-4 border-emerald-600 pl-3">
+                      <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400" />
                       Garantía (Hardware / Soporte)
                     </h5>
                   </div>
 
                   {/* Checkbox de Vigencia de Garantía */}
-                  <div className="flex items-center justify-between flex-wrap gap-3 bg-emerald-50/70 border border-emerald-200/70 p-3.5 rounded-xl">
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800 p-3.5 rounded-xl">
                     <label htmlFor="tieneGarantia" className="flex items-center gap-3 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -4899,63 +5384,63 @@ export default function Equipos() {
                             })
                           }));
                         }}
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                       />
                       <div>
-                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo cuenta con Garantía técnica vigente?</span>
-                        <span className="text-[11px] text-slate-500">Habilita el seguimiento de soporte de fabricante y alertas de vencimiento de garantía.</span>
+                        <span className="text-sm font-bold text-slate-800 dark:text-white block">¿Este equipo cuenta con Garantía técnica vigente?</span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Habilita el seguimiento de soporte de fabricante y alertas de vencimiento de garantía.</span>
                       </div>
                     </label>
                     <span className={cn(
                       "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
-                      formData.tieneGarantia ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
+                      formData.tieneGarantia ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
                     )}>
                       {formData.tieneGarantia ? "Con Vigencia" : "Sin Vigencia"}
                     </span>
                   </div>
 
                   {formData.tieneGarantia ? (
-                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 border border-slate-100 p-5 rounded-2xl">
+                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/60 p-5 rounded-2xl">
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Proveedor de Soporte</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Proveedor de Soporte</label>
                         <input 
                           type="text" placeholder="Ej: Lenovo Premier Support / Dell ProSupport"
                           value={formData.proveedorGarantia || ''}
                           onChange={(e) => setFormData({ ...formData, proveedorGarantia: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-600 focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Cobertura</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Tipo de Cobertura</label>
                         <input 
                           type="text" placeholder="Ej: En sitio 3 años / NBD"
                           value={formData.tipoGarantia || ''}
                           onChange={(e) => setFormData({ ...formData, tipoGarantia: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-600 focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha Inicio Garantía</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Fecha Inicio Garantía</label>
                         <input 
                           type="date"
                           value={formData.fechaInicioGarantia || ''}
                           onChange={(e) => setFormData({ ...formData, fechaInicioGarantia: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-600 focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vencimiento Garantía *</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Vencimiento Garantía *</label>
                         <input 
                           type="date"
                           required={formData.tieneGarantia}
                           value={formData.fechaVencimientoGarantia || ''}
                           onChange={(e) => setFormData({ ...formData, fechaVencimientoGarantia: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-emerald-600 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-600 focus:outline-none"
                         />
                       </div>
                     </div>
                   ) : (
-                    <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-500 flex items-center gap-2.5">
+                    <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2.5">
                       <ShieldCheck size={16} className="text-slate-400 shrink-0" />
                       <span>Equipo registrado sin garantía técnica vigente. No generará avisos ni recordatorios de expiración de soporte.</span>
                     </div>
@@ -4963,16 +5448,16 @@ export default function Equipos() {
                 </div>
 
                 {/* Sección: Póliza de Seguro */}
-                <div className="space-y-6 pt-6 border-t border-slate-100">
+                <div className="space-y-6 pt-6 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-blue-600 pl-3">
-                      <ShieldAlert size={16} className="text-blue-600" />
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white border-l-4 border-blue-600 pl-3">
+                      <ShieldAlert size={16} className="text-blue-600 dark:text-blue-400" />
                       Póliza de Seguro (Robo / Siniestro)
                     </h5>
                   </div>
 
                   {/* Checkbox de Vigencia de Póliza */}
-                  <div className="flex items-center justify-between flex-wrap gap-3 bg-blue-50/70 border border-blue-200/70 p-3.5 rounded-xl">
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-800 p-3.5 rounded-xl">
                     <label htmlFor="tienePolizaSeguro" className="flex items-center gap-3 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -4996,63 +5481,63 @@ export default function Equipos() {
                             })
                           }));
                         }}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
                       />
                       <div>
-                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo cuenta con Póliza de Seguro vigente?</span>
-                        <span className="text-[11px] text-slate-500">Cobertura activa contra siniestros, extravío o daños materiales.</span>
+                        <span className="text-sm font-bold text-slate-800 dark:text-white block">¿Este equipo cuenta con Póliza de Seguro vigente?</span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Cobertura activa contra siniestros, extravío o daños materiales.</span>
                       </div>
                     </label>
                     <span className={cn(
                       "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
-                      formData.tienePolizaSeguro ? "bg-blue-100 text-blue-800" : "bg-slate-200 text-slate-600"
+                      formData.tienePolizaSeguro ? "bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
                     )}>
                       {formData.tienePolizaSeguro ? "Con Vigencia" : "Sin Póliza"}
                     </span>
                   </div>
 
                   {formData.tienePolizaSeguro ? (
-                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 border border-slate-100 p-5 rounded-2xl">
+                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/60 p-5 rounded-2xl">
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Aseguradora</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Aseguradora</label>
                         <input 
                           type="text" placeholder="Ej: AXA Seguros / GNP"
                           value={formData.aseguradora || ''}
                           onChange={(e) => setFormData({ ...formData, aseguradora: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Póliza</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Número de Póliza</label>
                         <input 
                           type="text" placeholder="Número de certificado"
                           value={formData.numeroPoliza || ''}
                           onChange={(e) => setFormData({ ...formData, numeroPoliza: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none font-mono"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:outline-none font-mono"
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Desde</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Vigencia Desde</label>
                         <input 
                           type="date"
                           value={formData.vigenciaPolizaInicio || ''}
                           onChange={(e) => setFormData({ ...formData, vigenciaPolizaInicio: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia Hasta *</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Vigencia Hasta *</label>
                         <input 
                           type="date"
                           required={formData.tienePolizaSeguro}
                           value={formData.vigenciaPolizaFin || ''}
                           onChange={(e) => setFormData({ ...formData, vigenciaPolizaFin: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-blue-600 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:outline-none"
                         />
                       </div>
                     </div>
                   ) : (
-                    <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-500 flex items-center gap-2.5">
+                    <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2.5">
                       <ShieldAlert size={16} className="text-slate-400 shrink-0" />
                       <span>Equipo sin póliza de seguro asignada. No generará alertas de vencimiento de cobertura.</span>
                     </div>
@@ -5062,14 +5547,14 @@ export default function Equipos() {
                 {/* Sección: Protección de Antivirus */}
                 <div className="space-y-6 pt-6 border-t border-slate-100">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-teal-600 pl-3">
-                      <ShieldCheck size={16} className="text-teal-600" />
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white border-l-4 border-teal-600 pl-3">
+                      <ShieldCheck size={16} className="text-teal-600 dark:text-teal-400" />
                       Protección de Antivirus
                     </h5>
                   </div>
 
                   {/* Checkbox de Cuenta con Antivirus */}
-                  <div className="flex items-center justify-between flex-wrap gap-3 bg-teal-50/70 border border-teal-200/70 p-3.5 rounded-xl">
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-800 p-3.5 rounded-xl">
                     <label htmlFor="tieneAntivirus" className="flex items-center gap-3 cursor-pointer select-none">
                       <input 
                         type="checkbox"
@@ -5092,50 +5577,50 @@ export default function Equipos() {
                             })
                           }));
                         }}
-                        className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-teal-600 focus:ring-teal-500 cursor-pointer"
                       />
                       <div>
-                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo cuenta con protección de Antivirus?</span>
-                        <span className="text-[11px] text-slate-500">Agente de seguridad de endpoints y protección activa frente a amenazas.</span>
+                        <span className="text-sm font-bold text-slate-800 dark:text-white block">¿Este equipo cuenta con protección de Antivirus?</span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Agente de seguridad de endpoints y protección activa frente a amenazas.</span>
                       </div>
                     </label>
                     <span className={cn(
                       "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
-                      formData.tieneAntivirus ? "bg-teal-100 text-teal-800" : "bg-slate-200 text-slate-600"
+                      formData.tieneAntivirus ? "bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-300" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
                     )}>
                       {formData.tieneAntivirus ? "Protegido" : "Sin Antivirus"}
                     </span>
                   </div>
 
                   {formData.tieneAntivirus ? (
-                    <div className="space-y-4 bg-slate-50 border border-slate-100 p-5 rounded-2xl animate-fade-in">
+                    <div className="space-y-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/60 p-5 rounded-2xl animate-fade-in">
                       <div className="grid gap-6 sm:grid-cols-2">
                         <div>
-                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Marca / Distribuidor *</label>
+                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Marca / Distribuidor *</label>
                           <input 
                             type="text" 
                             required={formData.tieneAntivirus}
                             placeholder="Ej: ESET, Kaspersky, Sophos, Trend Micro"
                             value={formData.antivirusMarca || ''}
                             onChange={(e) => setFormData({ ...formData, antivirusMarca: e.target.value })}
-                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Aplicativo / Software *</label>
+                          <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Aplicativo / Software *</label>
                           <input 
                             type="text" 
                             required={formData.tieneAntivirus}
                             placeholder="Ej: Endpoint Security, Apex One"
                             value={formData.antivirusAplicativo || ''}
                             onChange={(e) => setFormData({ ...formData, antivirusAplicativo: e.target.value })}
-                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
                           />
                         </div>
                       </div>
 
                       {/* Sub-check de Vigencia de Antivirus */}
-                      <div className="pt-3 border-t border-slate-200/60">
+                      <div className="pt-3 border-t border-slate-200/60 dark:border-slate-700">
                         <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
                           <label htmlFor="antivirusTieneVigencia" className="flex items-center gap-2 cursor-pointer select-none">
                             <input 
@@ -5150,33 +5635,33 @@ export default function Equipos() {
                                   antivirusVigencia: checked ? (prev.antivirusVigencia || '2026-11-19') : ''
                                 }));
                               }}
-                              className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                              className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-teal-600 focus:ring-teal-500 cursor-pointer"
                             />
-                            <span className="text-xs font-bold text-slate-700">¿La licencia de Antivirus tiene vigencia / fecha límite?</span>
+                            <span className="text-xs font-bold text-slate-700 dark:text-slate-200">¿La licencia de Antivirus tiene vigencia / fecha límite?</span>
                           </label>
-                          <span className="text-[10px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 font-mono">
+                          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-mono">
                             {(formData.antivirusTieneVigencia ?? Boolean(formData.antivirusVigencia)) ? "Con Vigencia" : "Licencia Permanente / Sin Vencimiento"}
                           </span>
                         </div>
 
                         {(formData.antivirusTieneVigencia ?? Boolean(formData.antivirusVigencia)) ? (
                           <div className="max-w-xs animate-fade-in">
-                            <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Vigencia de Licencia (Expiración) *</label>
+                            <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Vigencia de Licencia (Expiración) *</label>
                             <input 
                               type="date"
                               required={formData.tieneAntivirus && (formData.antivirusTieneVigencia ?? Boolean(formData.antivirusVigencia))}
                               value={formData.antivirusVigencia || ''}
                               onChange={(e) => setFormData({ ...formData, antivirusVigencia: e.target.value })}
-                              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-teal-600 focus:outline-none"
+                              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
                             />
                           </div>
                         ) : (
-                          <p className="text-[11px] text-slate-500 italic">La licencia se considera activa sin caducidad; no generará alertas de renovación periódica.</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 italic">La licencia se considera activa sin caducidad; no generará alertas de renovación periódica.</p>
                         )}
                       </div>
                     </div>
                   ) : (
-                    <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-500 flex items-center gap-2.5">
+                    <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2.5">
                       <ShieldCheck size={16} className="text-slate-400 shrink-0" />
                       <span>Equipo sin antivirus registrado.</span>
                     </div>
@@ -5184,23 +5669,23 @@ export default function Equipos() {
                 </div>
 
                 {/* Sección: Adquisición */}
-                <div className="space-y-6 pt-6 border-t border-slate-100">
+                <div className="space-y-6 pt-6 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-amber-600 pl-3">
-                      <CreditCard size={16} className="text-amber-600" />
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white border-l-4 border-amber-600 pl-3">
+                      <CreditCard size={16} className="text-amber-600 dark:text-amber-400" />
                       Detalles de Adquisición
                     </h5>
                     <div>
                       {(formData.urlFactura || pendingFacturaFile) ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                           <CheckCircle2 size={13} /> Facturación Completada
                         </span>
                       ) : (formData.numeroFactura || formData.fechaFactura || formData.proveedor || formData.costo) ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                           <AlertCircle size={13} /> Facturación Incompleta (Falta copia PDF)
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                           Pendiente de Facturación
                         </span>
                       )}
@@ -5209,7 +5694,7 @@ export default function Equipos() {
 
                   {/* Aviso informativo de estado de Facturación */}
                   {!(formData.urlFactura || pendingFacturaFile) ? (
-                    <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900">
+                    <div className="flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-200">
                       <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
                       <div>
                         <p className="font-bold mb-0.5">Estatus de Facturación:</p>
@@ -5219,7 +5704,7 @@ export default function Equipos() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs font-medium text-emerald-900">
+                    <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 p-3 text-xs font-medium text-emerald-900 dark:text-emerald-200">
                       <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
                       <span><strong>Facturación Completada:</strong> Se ha adjuntado la copia de la factura en PDF. Todos los datos de facturación han quedado validados y completos.</span>
                     </div>
@@ -5227,7 +5712,7 @@ export default function Equipos() {
 
                   <div className="grid gap-6 sm:grid-cols-2">
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Compra</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Fecha de Compra</label>
                       <input 
                         type="date"
                         value={formData.fechaCompra || ''}
@@ -5240,20 +5725,20 @@ export default function Equipos() {
                             fechaFactura: prev.fechaFactura || val
                           }));
                         }}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 font-sans"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 font-sans"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">No. Factura</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">No. Factura</label>
                       <input 
                         type="text"
                         value={formData.numeroFactura}
                         onChange={(e) => setFormData({ ...formData, numeroFactura: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha Factura</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Fecha Factura</label>
                       <input 
                         type="date"
                         value={formData.fechaFactura || ''}
@@ -5266,53 +5751,53 @@ export default function Equipos() {
                             fechaCompra: prev.fechaCompra || val
                           }));
                         }}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Proveedor</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Proveedor</label>
                       <input 
                         type="text" placeholder="Ej: Dell México"
                         value={formData.proveedor}
                         onChange={(e) => setFormData({ ...formData, proveedor: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800"
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Monto del Equipo ($ MXN - Pesos Mexicanos)</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Monto del Equipo ($ MXN - Pesos Mexicanos)</label>
                       <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">$</span>
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 font-bold text-sm">$</span>
                         <input 
                           type="number"
                           step="0.01"
                           placeholder="0.00"
                           value={formData.costo || ''}
                           onChange={(e) => setFormData({ ...formData, costo: Number(e.target.value), moneda: 'MXN' })}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-16 py-3 text-sm focus:border-blue-600 font-mono font-bold"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-16 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 font-mono font-bold"
                         />
-                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded font-mono">MXN</span>
+                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-700 px-2 py-0.5 rounded font-mono">MXN</span>
                       </div>
                     </div>
 
                     {/* Copia digital de la Factura (PDF) */}
                     <div className="col-span-full">
-                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Copia de Factura en PDF</label>
+                      <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Copia de Factura en PDF</label>
                       
                       {formData.urlFactura ? (
-                        <div className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+                        <div className="flex items-center justify-between rounded-xl border border-blue-100 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/40 p-4">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="h-9 w-9 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+                            <div className="h-9 w-9 rounded-lg bg-blue-100 dark:bg-blue-900/60 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
                               <FileText size={18} />
                             </div>
                             <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-800 truncate">
+                              <p className="text-xs font-bold text-slate-800 dark:text-white truncate">
                                 {formData.nombreFactura || 'Factura Cargada'}
                               </p>
                               <a 
                                 href={formData.urlFactura}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-[11px] font-bold text-blue-600 hover:underline"
+                                className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
                               >
                                 Ver archivo actual
                               </a>
@@ -5332,23 +5817,23 @@ export default function Equipos() {
                                 setFormData(prev => ({ ...prev, urlFactura: '', nombreFactura: '' }));
                               }
                             }}
-                            className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                            className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
                             title="Desasociar factura"
                           >
                             <Trash2 size={16} />
                           </button>
                         </div>
                       ) : pendingFacturaFile ? (
-                        <div className="flex items-center justify-between rounded-xl border border-amber-100 bg-amber-50/50 p-4">
+                        <div className="flex items-center justify-between rounded-xl border border-amber-100 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/40 p-4">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="h-9 w-9 rounded-lg bg-amber-100 flex items-center justify-center text-amber-600 shrink-0">
+                            <div className="h-9 w-9 rounded-lg bg-amber-100 dark:bg-amber-900/60 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
                               <FileText size={18} />
                             </div>
                             <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-800 truncate">
+                              <p className="text-xs font-bold text-slate-800 dark:text-white truncate">
                                 {pendingFacturaFile.name}
                               </p>
-                              <p className="text-[10px] text-amber-600 font-medium">
+                              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
                                 Pendiente de guardar (se subirá al guardar el equipo)
                               </p>
                             </div>
@@ -5356,7 +5841,7 @@ export default function Equipos() {
                           <button
                             type="button"
                             onClick={() => setPendingFacturaFile(null)}
-                            className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                            className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
                             title="Quitar archivo"
                           >
                             <Trash2 size={16} />
@@ -5365,13 +5850,13 @@ export default function Equipos() {
                       ) : (
                         <div 
                           onClick={() => formFileInputFacturaRef.current?.click()}
-                          className="flex flex-col items-center justify-center border-2 border-dashed border-slate-200 hover:border-blue-500 rounded-2xl p-6 bg-slate-50 hover:bg-white transition-all cursor-pointer text-slate-500 group"
+                          className="flex flex-col items-center justify-center border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-500 rounded-2xl p-6 bg-slate-50 dark:bg-slate-800/40 hover:bg-white dark:hover:bg-slate-800 transition-all cursor-pointer text-slate-500 dark:text-slate-400 group"
                         >
-                          <Upload size={20} className="text-slate-400 group-hover:text-blue-500 mb-2 transition-colors" />
-                          <span className="text-xs font-bold text-slate-700 group-hover:text-blue-600">
+                          <Upload size={20} className="text-slate-400 dark:text-slate-500 group-hover:text-blue-500 dark:group-hover:text-blue-400 mb-2 transition-colors" />
+                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400">
                             Haga clic aquí para examinar
                           </span>
-                          <span className="text-[10px] text-slate-400 mt-0.5">
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
                             Formato admitido: PDF únicamente
                           </span>
                         </div>
@@ -5398,16 +5883,16 @@ export default function Equipos() {
                 </div>
 
                 {/* Sección: Asignación */}
-                <div className="space-y-6 pt-6 border-t border-slate-100">
+                <div className="space-y-6 pt-6 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h5 className="flex items-center gap-2 font-bold text-slate-900 border-l-4 border-indigo-600 pl-3">
-                      <User size={16} className="text-indigo-600" />
+                    <h5 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white border-l-4 border-indigo-600 pl-3">
+                      <User size={16} className="text-indigo-600 dark:text-indigo-400" />
                       Asignación de Usuario
                     </h5>
                   </div>
 
                   {/* Checkbox de Asignado */}
-                  <div className="flex items-center justify-between flex-wrap gap-3 bg-indigo-50/70 border border-indigo-200/70 p-3.5 rounded-xl">
+                  <div className="flex items-center justify-between flex-wrap gap-3 bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-800 p-3.5 rounded-xl">
                     <label htmlFor="estaAsignado" className="flex items-center gap-3 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -5436,36 +5921,36 @@ export default function Equipos() {
                             })
                           }));
                         }}
-                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                       />
                       <div>
-                        <span className="text-sm font-bold text-slate-800 block">¿Este equipo se encuentra actualmente asignado a un colaborador?</span>
-                        <span className="text-[11px] text-slate-500">Marca si está asignado a un usuario; desmarca si se encuentra disponible en inventario.</span>
+                        <span className="text-sm font-bold text-slate-800 dark:text-white block">¿Este equipo se encuentra actualmente asignado a un colaborador?</span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Marca si está asignado a un usuario; desmarca si se encuentra disponible en inventario.</span>
                       </div>
                     </label>
                     <span className={cn(
                       "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
-                      formData.estaAsignado ? "bg-indigo-100 text-indigo-800" : "bg-slate-200 text-slate-600"
+                      formData.estaAsignado ? "bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-300" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
                     )}>
                       {formData.estaAsignado ? "Asignado (En uso)" : "Disponible (Sin Asignar)"}
                     </span>
                   </div>
 
                   {formData.estaAsignado ? (
-                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 border border-slate-100 p-5 rounded-2xl">
+                    <div className="grid gap-6 sm:grid-cols-2 animate-fade-in bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-700 p-5 rounded-2xl">
                       <div className="col-span-full">
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del Usuario *</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Nombre del Usuario *</label>
                         <input 
                           type="text"
                           required={formData.estaAsignado}
                           placeholder="Ej: Federico Domingo Gomez"
                           value={formData.usuarioAsignadoNombre || ''}
                           onChange={(e) => setFormData({ ...formData, usuarioAsignadoNombre: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
                         />
                         
                         <div className="mt-2.5">
-                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">O seleccionar de la plataforma:</span>
+                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block mb-2">O seleccionar de la plataforma:</span>
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
@@ -5482,7 +5967,7 @@ export default function Equipos() {
                                 fechaInicioAsignacion: new Date().toISOString().split('T')[0],
                                 fechaFinAsignacion: '',
                               })}
-                              className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-blue-50 text-blue-600 border border-blue-100 hover:bg-blue-100 transition-colors cursor-pointer font-sans"
+                              className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors cursor-pointer font-sans"
                             >
                               Limpiar Selección
                             </button>
@@ -5502,7 +5987,7 @@ export default function Equipos() {
                                   usuarioAsignadoNoEmpleado: (u as any).numeroEmpleado || '',
                                   fechaInicioAsignacion: new Date().toISOString().split('T')[0],
                                 })}
-                                className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-white text-slate-600 border border-slate-200 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-100 transition-colors cursor-pointer font-sans"
+                                className="text-[10px] font-bold px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-100 dark:hover:border-indigo-900 transition-colors cursor-pointer font-sans"
                               >
                                 {u.nombreCompleto}
                               </button>
@@ -5512,51 +5997,51 @@ export default function Equipos() {
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Cargo</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Puesto / Cargo</label>
                         <input 
                           type="text" 
                           placeholder="Ej: Administrador de Bases de Datos"
                           value={formData.usuarioAsignadoPuesto || ''}
                           onChange={(e) => setFormData({ ...formData, usuarioAsignadoPuesto: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
                         />
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Dirección a la que pertenece</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Dirección a la que pertenece</label>
                         <input 
                           type="text" 
                           placeholder="Ej: Dirección de Tecnologías de la Información"
                           value={formData.usuarioAsignadoDireccion || ''}
                           onChange={(e) => setFormData({ ...formData, usuarioAsignadoDireccion: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
                         />
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Área / Departamento</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Área / Departamento</label>
                         <input 
                           type="text" 
                           placeholder="Ej: Infraestructura TI"
                           value={formData.area || ''}
                           onChange={(e) => setFormData({ ...formData, area: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
                         />
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Ubicación Física / Sede</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Ubicación Física / Sede</label>
                         <input 
                           type="text" 
                           placeholder="Ej: Presa Falcón - Piso 20 / Home Office"
                           value={formData.ubicacion || ''}
                           onChange={(e) => setFormData({ ...formData, ubicacion: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
                         />
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Usuario</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Tipo de Usuario</label>
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
@@ -5564,8 +6049,8 @@ export default function Equipos() {
                             className={cn(
                               "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
                               formData.usuarioAsignadoTipo === 'Interno'
-                                ? "border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                ? "border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 shadow-sm"
+                                : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
                             )}
                           >
                             👤 Interno
@@ -5576,8 +6061,8 @@ export default function Equipos() {
                             className={cn(
                               "rounded-xl py-2.5 text-xs font-bold border transition-all cursor-pointer font-sans",
                               formData.usuarioAsignadoTipo === 'Externo'
-                                ? "border-amber-600 bg-amber-50 text-amber-700 shadow-sm"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                ? "border-amber-600 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shadow-sm"
+                                : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
                             )}
                           >
                             💼 Externo
@@ -5586,65 +6071,65 @@ export default function Equipos() {
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Empleado</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Número de Empleado</label>
                         <input 
                           type="text" 
                           placeholder="Ej: EMP-84920"
                           value={formData.usuarioAsignadoNoEmpleado || ''}
                           onChange={(e) => setFormData({ ...formData, usuarioAsignadoNoEmpleado: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-mono font-bold"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-mono font-bold"
                         />
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Inicio de Asignación</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Fecha de Inicio de Asignación</label>
                         <input 
                           type="date" 
                           value={formData.fechaInicioAsignacion || ''}
                           onChange={(e) => setFormData({ ...formData, fechaInicioAsignacion: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans"
                         />
                       </div>
 
                       <div>
-                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Fin (Opcional)</label>
+                        <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Fecha de Fin (Opcional)</label>
                         <input 
                           type="date" 
                           value={formData.fechaFinAsignacion || ''}
                           onChange={(e) => setFormData({ ...formData, fechaFinAsignacion: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none transition-all font-sans"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans"
                         />
                       </div>
                     </div>
                   ) : (
-                    <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center gap-3 text-slate-600 text-xs">
-                      <div className="h-9 w-9 rounded-xl bg-slate-200/80 flex items-center justify-center shrink-0">
-                        <User size={18} className="text-slate-600" />
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700 rounded-2xl flex items-center gap-3 text-slate-600 dark:text-slate-300 text-xs">
+                      <div className="h-9 w-9 rounded-xl bg-slate-200/80 dark:bg-slate-700 flex items-center justify-center shrink-0">
+                        <User size={18} className="text-slate-600 dark:text-slate-300" />
                       </div>
                       <div>
-                        <p className="font-bold text-slate-700 text-sm">Equipo Disponible en Inventario / Almacén</p>
-                        <p className="text-slate-500 text-xs mt-0.5">El equipo quedará clasificado como "Disponible", sin custodio asignado. Puedes asignarlo a un colaborador en cualquier momento activando la casilla.</p>
+                        <p className="font-bold text-slate-700 dark:text-white text-sm">Equipo Disponible en Inventario / Almacén</p>
+                        <p className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">El equipo quedará clasificado como "Disponible", sin custodio asignado. Puedes asignarlo a un colaborador en cualquier momento activando la casilla.</p>
                       </div>
                     </div>
                   )}
                 </div>
 
-                <div className="pt-6 border-t border-slate-100">
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Observaciones</label>
+                <div className="pt-6 border-t border-slate-100 dark:border-slate-800">
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Observaciones</label>
                   <textarea 
                     rows={4}
                     value={formData.observaciones}
                     onChange={(e) => setFormData({ ...formData, observaciones: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 md:resize-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 md:resize-none"
                     placeholder="Detalles adicionales sobre el estado o historial del equipo..."
                   />
                 </div>
 
-                <div className="fixed bottom-0 right-0 w-full max-w-xl bg-white border-t border-slate-100 p-6 flex gap-4">
+                <div className="fixed bottom-0 right-0 w-full max-w-xl bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 p-6 flex gap-4">
                   <button 
                     type="button"
                     onClick={() => setIsModalOpen(false)}
-                    className="flex-1 rounded-xl border border-slate-200 py-3 font-bold text-slate-600 hover:bg-slate-50 transition-colors"
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-3 font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     Cerrar
                   </button>
@@ -5676,23 +6161,23 @@ export default function Equipos() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="relative w-full max-w-lg bg-white rounded-3xl p-8 shadow-2xl flex flex-col z-[190]"
+              className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-8 shadow-2xl flex flex-col z-[190] border border-slate-100 dark:border-slate-800"
             >
               {/* Header */}
-              <div className="flex justify-between items-start border-b border-slate-100 pb-5 mb-6">
+              <div className="flex justify-between items-start border-b border-slate-100 dark:border-slate-800 pb-5 mb-6">
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-sm shrink-0">
+                  <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/60 flex items-center justify-center text-blue-600 dark:text-blue-400 shadow-sm shrink-0">
                     <ShieldAlert size={20} />
                   </div>
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900">Registrar Póliza de Seguro</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">{viewingEquipo.marca} {viewingEquipo.modelo} (S/N: {viewingEquipo.numeroSerie})</p>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">Registrar Póliza de Seguro</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{viewingEquipo.marca} {viewingEquipo.modelo} (S/N: {viewingEquipo.numeroSerie})</p>
                   </div>
                 </div>
                 <button 
                   type="button"
                   onClick={() => setIsPolizaModalOpen(false)} 
-                  className="rounded-lg p-1.5 hover:bg-slate-100 text-slate-400 cursor-pointer transition-colors"
+                  className="rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer transition-colors"
                 >
                   <X size={20} />
                 </button>
@@ -5701,60 +6186,60 @@ export default function Equipos() {
               {/* Form */}
               <form onSubmit={handleAddPolizaHistory} className="space-y-5">
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Número de Póliza / Certificado *</label>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Número de Póliza / Certificado *</label>
                   <input 
                     type="text" 
                     required 
                     placeholder="Ej: POL-92813-A-FCS"
                     value={polizaFormData.numeroPoliza}
                     onChange={(e) => setPolizaFormData({ ...polizaFormData, numeroPoliza: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Aseguradora *</label>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Aseguradora *</label>
                   <input 
                     type="text" 
                     required 
                     placeholder="Ej: AXA Seguros / GNP / Qualitas"
                     value={polizaFormData.aseguradora}
                     onChange={(e) => setPolizaFormData({ ...polizaFormData, aseguradora: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Vigencia Desde *</label>
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Vigencia Desde *</label>
                     <input 
                       type="date" 
                       required 
                       value={polizaFormData.vigenciaPolizaInicio}
                       onChange={(e) => setPolizaFormData({ ...polizaFormData, vigenciaPolizaInicio: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all text-slate-800 dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Vigencia Hasta *</label>
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Vigencia Hasta *</label>
                     <input 
                       type="date" 
                       required 
                       value={polizaFormData.vigenciaPolizaFin}
                       onChange={(e) => setPolizaFormData({ ...polizaFormData, vigenciaPolizaFin: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none transition-all text-slate-800"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 outline-none transition-all text-slate-800 dark:text-white"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Observaciones o Notas</label>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Observaciones o Notas</label>
                   <textarea 
                     rows={2}
                     placeholder="Detalles adicionales sobre coberturas, deducibles o exclusiones..."
                     value={polizaFormData.observaciones}
                     onChange={(e) => setPolizaFormData({ ...polizaFormData, observaciones: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white outline-none resize-none transition-all text-slate-800"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 outline-none resize-none transition-all text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
                 </div>
 
@@ -5766,17 +6251,17 @@ export default function Equipos() {
                     onChange={(e) => setPolizaFormData({ ...polizaFormData, establecerComoActiva: e.target.checked })}
                     className="h-4 w-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer"
                   />
-                  <label htmlFor="chkEstablecerActiva" className="text-xs text-slate-700 cursor-pointer font-medium select-none">
+                  <label htmlFor="chkEstablecerActiva" className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer font-medium select-none">
                     Establecer como la póliza activa actual del equipo
                   </label>
                 </div>
 
                 {/* Footer Buttons */}
-                <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
                   <button 
                     type="button"
                     onClick={() => setIsPolizaModalOpen(false)}
-                    className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 px-5 py-2.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -5810,16 +6295,16 @@ export default function Equipos() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="relative h-full w-full max-w-xl bg-white shadow-2xl overflow-y-auto"
+              className="relative h-full w-full max-w-xl bg-white dark:bg-slate-900 shadow-2xl overflow-y-auto"
             >
-              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-8 py-6">
+              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 px-8 py-6">
                 <div>
-                  <h3 className="text-xl font-bold text-slate-900">Registrar Reporte de Soporte</h3>
-                  <p className="text-xs text-slate-500 mt-1">{viewingEquipo.marca} {viewingEquipo.modelo} (S/N: {viewingEquipo.numeroSerie})</p>
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white">Registrar Reporte de Soporte</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{viewingEquipo.marca} {viewingEquipo.modelo} (S/N: {viewingEquipo.numeroSerie})</p>
                 </div>
                 <button 
                   onClick={() => setIsTicketModalOpen(false)} 
-                  className="rounded-lg p-2 hover:bg-slate-100 text-slate-400 cursor-pointer"
+                  className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                 >
                   <X size={24} />
                 </button>
@@ -5827,21 +6312,21 @@ export default function Equipos() {
 
               <form onSubmit={handleTicketSubmit} className="p-8 space-y-6 pb-28">
                 {/* Equipo Asignado Actualmente */}
-                <div className="bg-blue-50/50 border border-blue-100 p-4 rounded-2xl flex items-center justify-between font-sans">
+                <div className="bg-blue-50/50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/60 p-4 rounded-2xl flex items-center justify-between font-sans">
                   <div>
-                    <span className="block text-[9px] font-bold text-blue-600 uppercase tracking-widest mb-1">
+                    <span className="block text-[9px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-widest mb-1">
                       Equipo Asignado Actualmente A:
                     </span>
-                    <span className="text-sm font-bold text-slate-800">
+                    <span className="text-sm font-bold text-slate-800 dark:text-white">
                       {viewingEquipo.usuarioAsignadoNombre || 'Disponible en Stock (Sin asignar)'}
                     </span>
                     {viewingEquipo.usuarioAsignadoNombre && (
-                      <span className="block text-[11px] text-slate-500 mt-1">
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                         No. Empleado: {(viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A'} • Puesto: {(viewingEquipo as any).usuarioAsignadoPuesto || viewingEquipo.area || 'Sin registrar'}
                       </span>
                     )}
                   </div>
-                  <div className="h-10 w-10 rounded-full bg-blue-100/50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+                  <div className="h-10 w-10 rounded-full bg-blue-100/50 dark:bg-blue-900/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
                     <User size={18} />
                   </div>
                 </div>
@@ -5849,29 +6334,29 @@ export default function Equipos() {
                 {/* Folio y Tipo de Reparación */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Ticket / Folio</label>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Número de Ticket / Folio</label>
                     <input 
                       type="text"
                       value={ticketFormData.numeroTicket}
                       onChange={(e) => setTicketFormData(prev => ({ ...prev, numeroTicket: e.target.value }))}
                       placeholder="Ej: TK-5829"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-all font-mono"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 transition-all font-mono"
                     />
                   </div>
                   <div>
-                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 font-sans">Fecha Exacta</label>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 font-sans">Fecha Exacta</label>
                     <input 
                       type="date"
                       required
                       value={ticketFormData.fechaTicket}
                       onChange={(e) => setTicketFormData(prev => ({ ...prev, fechaTicket: e.target.value }))}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-colors"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 transition-colors"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Reparación / Canal</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Tipo de Reparación / Canal</label>
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       { value: 'Reparación Interna', label: '🛠️ Personal Interno' },
@@ -5885,8 +6370,8 @@ export default function Equipos() {
                         className={cn(
                           "py-3 px-2 text-xs font-bold rounded-xl border text-center transition-all cursor-pointer",
                           ticketFormData.tipoReparacion === opt.value
-                            ? "border-blue-600 bg-blue-50 text-blue-700 shadow-sm"
-                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                            ? "border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 shadow-sm"
+                            : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                         )}
                       >
                         {opt.label}
@@ -5896,7 +6381,7 @@ export default function Equipos() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Estado del Ticket</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Estado del Ticket</label>
                   <div className="grid grid-cols-2 gap-2">
                     {[
                       { value: 'Resuelto', label: '✅ Resuelto / Concluido' },
@@ -5910,9 +6395,9 @@ export default function Equipos() {
                           "py-3 px-2 text-xs font-bold rounded-xl border text-center transition-all cursor-pointer",
                           ticketFormData.estado === opt.value
                             ? (opt.value === 'Resuelto' 
-                                ? "border-emerald-600 bg-emerald-50 text-emerald-700 shadow-sm" 
-                                : "border-amber-600 bg-amber-50 text-amber-700 shadow-sm")
-                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                                ? "border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shadow-sm" 
+                                : "border-amber-600 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shadow-sm")
+                            : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                         )}
                       >
                         {opt.label}
@@ -5922,37 +6407,37 @@ export default function Equipos() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Personal que lo realizó (Datos de contacto / Nombre)</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Personal que lo realizó (Datos de contacto / Nombre)</label>
                   <input 
                     type="text"
                     required
                     value={ticketFormData.personalSoporte}
                     onChange={(e) => setTicketFormData(prev => ({ ...prev, personalSoporte: e.target.value }))}
                     placeholder="Ej: Ing. Carlos Slim Domit / Soporte Técnico TI"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-colors animate-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 transition-colors"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Detalle de lo que pasó con el equipo</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Detalle de lo que pasó con el equipo</label>
                   <textarea 
                     rows={4}
                     required
                     value={ticketFormData.detalle}
                     onChange={(e) => setTicketFormData(prev => ({ ...prev, detalle: e.target.value }))}
                     placeholder="Describe a detalle el problema del equipo, el diagnóstico y qué acciones se llevaron a cabo para repararlo..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white transition-all md:resize-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-blue-600 focus:bg-white dark:focus:bg-slate-800 transition-all md:resize-none"
                   />
                 </div>
 
                 {/* ADJUNTAR EVIDENCIA */}
-                <div className="p-5 border border-slate-100 rounded-2xl bg-slate-50 space-y-4">
+                <div className="p-5 border border-slate-100 dark:border-slate-800 rounded-2xl bg-slate-50 dark:bg-slate-800/40 space-y-4">
                   <div>
-                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 mb-1">
-                      <Paperclip size={14} className="text-blue-500" />
+                    <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                      <Paperclip size={14} className="text-blue-500 dark:text-blue-400" />
                       Evidencia del Incidente (Fotografía o PDF)
                     </h4>
-                    <p className="text-[11px] text-slate-500 mb-3">Sube una foto o documento PDF de la falla reportada o estado físico del equipo.</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">Sube una foto o documento PDF de la falla reportada o estado físico del equipo.</p>
                   </div>
                   
                   <div className="flex flex-wrap gap-3 items-center">
@@ -5960,16 +6445,16 @@ export default function Equipos() {
                       type="button"
                       onClick={() => fileInputEvidenceRef.current?.click()}
                       disabled={ticketUploadingFile}
-                      className="flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+                      className="flex items-center gap-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {ticketUploadingFile ? (
                         <>
-                          <Loader2 size={14} className="animate-spin text-blue-600" />
+                          <Loader2 size={14} className="animate-spin text-blue-600 dark:text-blue-400" />
                           Procesando archivo...
                         </>
                       ) : (
                         <>
-                          <Upload size={14} className="text-slate-500" />
+                          <Upload size={14} className="text-slate-500 dark:text-slate-400" />
                           {ticketFormData.evidenciaUrl ? 'Cambiar Evidencia' : 'Subir Imagen / PDF'}
                         </>
                       )}
@@ -5983,20 +6468,20 @@ export default function Equipos() {
                     />
 
                     {ticketFormData.evidenciaNombre && (
-                      <div className="text-xs text-slate-700 flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl max-w-sm truncate shadow-xs">
+                      <div className="text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-xl max-w-sm truncate shadow-xs">
                         {ticketFormData.evidenciaUrl && ticketFormData.evidenciaNombre?.match(/\.(jpeg|jpg|png|webp|gif)$/i) && (
                           <img 
                             src={ticketFormData.evidenciaUrl} 
                             alt="Preview" 
-                            className="h-6 w-6 rounded object-cover border border-slate-200 shrink-0" 
+                            className="h-6 w-6 rounded object-cover border border-slate-200 dark:border-slate-700 shrink-0" 
                           />
                         )}
-                        <span className="text-[10px] text-emerald-700 font-bold uppercase py-0.5 px-1.5 bg-emerald-100/70 rounded">Listo</span>
+                        <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold uppercase py-0.5 px-1.5 bg-emerald-100/70 dark:bg-emerald-950/60 rounded">Listo</span>
                         <span className="truncate font-medium">{ticketFormData.evidenciaNombre}</span>
                         <button
                           type="button"
                           onClick={() => setTicketFormData(prev => ({ ...prev, evidenciaUrl: '', evidenciaNombre: '' }))}
-                          className="ml-auto text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer transition-colors"
+                          className="ml-auto text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-0.5 rounded cursor-pointer transition-colors"
                           title="Quitar archivo"
                         >
                           <X size={13} />
@@ -6008,13 +6493,13 @@ export default function Equipos() {
 
                 {/* ADJUNTAR INFORME TÉCNICO EXTERNO */}
                 {ticketFormData.tipoReparacion === 'Reparación Externa' && (
-                  <div className="p-5 border border-violet-100 rounded-2xl bg-violet-50/50 space-y-4 transition-all">
+                  <div className="p-5 border border-violet-100 dark:border-violet-900/50 rounded-2xl bg-violet-50/50 dark:bg-violet-950/20 space-y-4 transition-all">
                     <div>
-                      <h4 className="text-xs font-bold text-violet-800 uppercase tracking-wider flex items-center gap-1.5 mb-1">
-                        <FileText size={14} className="text-violet-500" />
+                      <h4 className="text-xs font-bold text-violet-800 dark:text-violet-300 uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                        <FileText size={14} className="text-violet-500 dark:text-violet-400" />
                         Informe Técnico de Reparación Externa (PDF)
                       </h4>
-                      <p className="text-[11px] text-slate-500 mb-3 font-sans">Requerido: Adjunta el reporte formal en PDF entregado por el taller o personal externo.</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3 font-sans">Requerido: Adjunta el reporte formal en PDF entregado por el taller o personal externo.</p>
                     </div>
 
                     <div className="flex flex-wrap gap-3 items-center">
@@ -6022,16 +6507,16 @@ export default function Equipos() {
                         type="button"
                         onClick={() => fileInputReportRef.current?.click()}
                         disabled={ticketUploadingReport}
-                        className="flex items-center gap-2 rounded-xl bg-white border border-violet-200 px-4 py-2.5 text-xs font-bold text-violet-700 hover:bg-violet-100/50 transition-colors cursor-pointer disabled:opacity-50"
+                        className="flex items-center gap-2 rounded-xl bg-white dark:bg-slate-800 border border-violet-200 dark:border-violet-800 px-4 py-2.5 text-xs font-bold text-violet-700 dark:text-violet-300 hover:bg-violet-100/50 dark:hover:bg-violet-900/40 transition-colors cursor-pointer disabled:opacity-50"
                       >
                         {ticketUploadingReport ? (
                           <>
-                            <Loader2 size={14} className="animate-spin text-violet-600" />
+                            <Loader2 size={14} className="animate-spin text-violet-600 dark:text-violet-400" />
                             Procesando informe...
                           </>
                         ) : (
                           <>
-                            <Upload size={14} className="text-violet-500" />
+                            <Upload size={14} className="text-violet-500 dark:text-violet-400" />
                             {ticketFormData.informeUrl ? 'Cambiar Informe' : 'Subir Informe PDF'}
                           </>
                         )}
@@ -6045,13 +6530,13 @@ export default function Equipos() {
                       />
 
                       {ticketFormData.informeNombre && (
-                        <div className="text-xs text-slate-700 flex items-center gap-2 bg-white border border-violet-200 px-3 py-1.5 rounded-xl max-w-sm truncate shadow-xs">
-                          <span className="text-[10px] text-violet-700 font-bold uppercase py-0.5 px-1.5 bg-violet-100/80 rounded">Cargado</span>
+                        <div className="text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 bg-white dark:bg-slate-800 border border-violet-200 dark:border-violet-800 px-3 py-1.5 rounded-xl max-w-sm truncate shadow-xs">
+                          <span className="text-[10px] text-violet-700 dark:text-violet-300 font-bold uppercase py-0.5 px-1.5 bg-violet-100/80 dark:bg-violet-950/60 rounded">Cargado</span>
                           <span className="truncate font-medium">{ticketFormData.informeNombre}</span>
                           <button
                             type="button"
                             onClick={() => setTicketFormData(prev => ({ ...prev, informeUrl: '', informeNombre: '' }))}
-                            className="ml-auto text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer transition-colors"
+                            className="ml-auto text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-0.5 rounded cursor-pointer transition-colors"
                             title="Quitar informe"
                           >
                             <X size={13} />
@@ -6063,19 +6548,19 @@ export default function Equipos() {
                 )}
 
                 {/* FOOTER ACCIONES */}
-                <div className="fixed bottom-0 right-0 w-full max-w-xl bg-white border-t border-slate-100 p-6 flex gap-4">
+                <div className="fixed bottom-0 right-0 w-full max-w-xl bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 p-6 flex gap-4">
                   <button 
                     type="button"
                     disabled={isSubmittingTicket}
                     onClick={() => setIsTicketModalOpen(false)}
-                    className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-3 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     Cancelar
                   </button>
                   <button 
                     type="submit"
                     disabled={ticketUploadingFile || ticketUploadingReport || isSubmittingTicket}
-                    className="flex-[2] rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-lg hover:opacity-90 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                    className="flex-[2] rounded-xl bg-slate-900 dark:bg-blue-600 py-3 text-sm font-bold text-white shadow-lg hover:opacity-90 dark:hover:bg-blue-500 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {isSubmittingTicket ? (
                       <>
@@ -6108,36 +6593,36 @@ export default function Equipos() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="relative w-full max-w-2xl bg-white rounded-[32px] p-8 shadow-2xl overflow-y-auto max-h-[90vh]"
+              className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-[32px] p-8 shadow-2xl overflow-y-auto max-h-[90vh] border border-slate-100 dark:border-slate-800"
             >
               <div className="flex justify-between items-start mb-6">
                 <div className="flex items-center gap-3">
                   <div className={cn(
                     "h-12 w-12 rounded-2xl flex items-center justify-center font-bold",
-                    viewingTicket.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-600' :
-                    viewingTicket.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-600' :
-                    'bg-emerald-50 text-emerald-600'
+                    viewingTicket.tipo === 'Reparación Interna' ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400' :
+                    viewingTicket.tipo === 'Reparación Externa' ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400' :
+                    'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
                   )}>
                     <Ticket size={24} />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-xl font-bold text-slate-900">Ticket #{viewingTicket.folio}</h3>
+                      <h3 className="text-xl font-bold text-slate-900 dark:text-white">Ticket #{viewingTicket.folio}</h3>
                       <span className={cn(
                         "px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase",
-                        viewingTicket.tipo === 'Reparación Interna' ? 'bg-blue-50 text-blue-700' :
-                        viewingTicket.tipo === 'Reparación Externa' ? 'bg-violet-50 text-violet-700' :
-                        'bg-emerald-50 text-emerald-700'
+                        viewingTicket.tipo === 'Reparación Interna' ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300' :
+                        viewingTicket.tipo === 'Reparación Externa' ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300' :
+                        'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                       )}>
                         {viewingTicket.tipo}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400 mt-1">Registrado el {viewingTicket.fechaTicket || formatDate(viewingTicket.creadoEn?.toDate?.() || viewingTicket.creadoEn)}</p>
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Registrado el {viewingTicket.fechaTicket || formatDate(viewingTicket.creadoEn?.toDate?.() || viewingTicket.creadoEn)}</p>
                   </div>
                 </div>
                 <button 
                   onClick={() => setViewingTicket(null)} 
-                  className="rounded-xl p-2 hover:bg-slate-100 text-slate-400 cursor-pointer"
+                  className="rounded-xl p-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                 >
                   <X size={20} />
                 </button>
@@ -6145,27 +6630,27 @@ export default function Equipos() {
 
               {/* Contenido */}
               <div className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-2xl text-xs font-sans">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl text-xs font-sans border border-slate-100 dark:border-slate-700/60">
                   <div>
-                    <span className="block text-slate-400 font-bold mb-1 uppercase tracking-wider text-[9px]">Personal Técnico</span>
-                    <span className="text-slate-800 font-extrabold text-[13px] block truncate">{viewingTicket.personalSoporte || 'S/N'}</span>
+                    <span className="block text-slate-400 dark:text-slate-400 font-bold mb-1 uppercase tracking-wider text-[9px]">Personal Técnico</span>
+                    <span className="text-slate-800 dark:text-white font-extrabold text-[13px] block truncate">{viewingTicket.personalSoporte || 'S/N'}</span>
                   </div>
                   <div>
-                    <span className="block text-slate-400 font-bold mb-1 uppercase tracking-wider text-[9px]">Registrado Por</span>
-                    <span className="text-slate-700 font-extrabold text-[13px] block truncate">{viewingTicket.creadoPorNombre || 'TI Support'}</span>
+                    <span className="block text-slate-400 dark:text-slate-400 font-bold mb-1 uppercase tracking-wider text-[9px]">Registrado Por</span>
+                    <span className="text-slate-700 dark:text-slate-200 font-extrabold text-[13px] block truncate">{viewingTicket.creadoPorNombre || 'TI Support'}</span>
                   </div>
                   <div>
-                    <span className="block text-blue-600 font-bold mb-1 uppercase tracking-wider text-[9px]">Equipo Asignado A</span>
-                    <span className="text-slate-800 font-extrabold text-[13px] block truncate">{viewingTicket.usuarioAsignadoNombre || 'Sin asignar / En Stock'}</span>
+                    <span className="block text-blue-600 dark:text-blue-400 font-bold mb-1 uppercase tracking-wider text-[9px]">Equipo Asignado A</span>
+                    <span className="text-slate-800 dark:text-white font-extrabold text-[13px] block truncate">{viewingTicket.usuarioAsignadoNombre || 'Sin asignar / En Stock'}</span>
                     {viewingTicket.usuarioAsignadoNoEmpleado && (
-                      <span className="text-[10px] text-slate-500 font-mono block mt-0.5">No. Empleado: {viewingTicket.usuarioAsignadoNoEmpleado}</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono block mt-0.5">No. Empleado: {viewingTicket.usuarioAsignadoNoEmpleado}</span>
                     )}
                   </div>
                 </div>
 
                 <div>
-                  <h4 className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400">Detalles del Reporte</h4>
-                  <div className="bg-white border border-slate-100 p-5 rounded-2xl text-slate-700 text-sm leading-relaxed whitespace-pre-line font-medium shadow-inner">
+                  <h4 className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-400">Detalles del Reporte</h4>
+                  <div className="bg-white dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 p-5 rounded-2xl text-slate-700 dark:text-slate-200 text-sm leading-relaxed whitespace-pre-line font-medium shadow-inner">
                     {viewingTicket.descripcion}
                   </div>
                 </div>
@@ -6173,24 +6658,24 @@ export default function Equipos() {
                 {/* Sección de adjuntos */}
                 {(viewingTicket.evidenciaUrl || viewingTicket.informeUrl) && (
                   <div>
-                    <h4 className="mb-3 block text-[10px] font-bold uppercase tracking-widest text-slate-400 font-sans">Archivos y Evidencias Adjuntas</h4>
+                    <h4 className="mb-3 block text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-400 font-sans">Archivos y Evidencias Adjuntas</h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Evidencia */}
                       {viewingTicket.evidenciaUrl && (
-                        <div className="border border-slate-100 bg-slate-50/50 p-4 rounded-2xl flex flex-col justify-between">
+                        <div className="border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 p-4 rounded-2xl flex flex-col justify-between">
                           <div className="flex items-start gap-2.5 mb-3">
-                            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                            <div className="p-2 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-xl">
                               <Paperclip size={18} />
                             </div>
                             <div className="truncate max-w-[200px]">
-                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none">Tipo: Evidencia</span>
-                              <span className="text-xs font-bold text-slate-700 block truncate mt-1">{viewingTicket.evidenciaNombre || 'Archivo Adjunto'}</span>
+                              <span className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-widest leading-none">Tipo: Evidencia</span>
+                              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 block truncate mt-1">{viewingTicket.evidenciaNombre || 'Archivo Adjunto'}</span>
                             </div>
                           </div>
 
                           {/* Render preview if it is an image */}
                           {(viewingTicket.evidenciaNombre?.match(/\.(jpeg|jpg|png|gif|webp)$/i) || viewingTicket.evidenciaUrl?.startsWith('data:image/') || viewingTicket.evidenciaUrl?.match(/\.(jpeg|jpg|png|gif|webp)$/i)) ? (
-                            <div className="mb-4 rounded-xl overflow-hidden border border-slate-200/50 max-h-36 bg-white flex items-center justify-center">
+                            <div className="mb-4 rounded-xl overflow-hidden border border-slate-200/50 dark:border-slate-700/50 max-h-36 bg-white dark:bg-slate-900 flex items-center justify-center">
                               <img 
                                 src={viewingTicket.evidenciaUrl} 
                                 alt="Evidencia" 
@@ -6203,7 +6688,7 @@ export default function Equipos() {
                           <button 
                             type="button"
                             onClick={() => openDocumentOrEvidence(viewingTicket.evidenciaUrl, viewingTicket.evidenciaNombre || 'evidencia')}
-                            className="inline-flex items-center justify-center gap-1.5 w-full bg-slate-900 text-white rounded-xl py-2 px-3 text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 w-full bg-slate-900 dark:bg-blue-600 text-white rounded-xl py-2 px-3 text-xs font-bold hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors cursor-pointer"
                           >
                             <ExternalLink size={12} />
                             Ver Evidencia
@@ -6213,18 +6698,18 @@ export default function Equipos() {
 
                       {/* Informe Externo */}
                       {viewingTicket.informeUrl && (
-                        <div className="border border-violet-100 bg-violet-50/30 p-4 rounded-2xl flex flex-col justify-between">
+                        <div className="border border-violet-100 dark:border-violet-900/50 bg-violet-50/30 dark:bg-violet-950/30 p-4 rounded-2xl flex flex-col justify-between">
                           <div className="flex items-start gap-2.5 mb-3">
-                            <div className="p-2 bg-violet-50 text-violet-600 rounded-xl">
+                            <div className="p-2 bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 rounded-xl">
                               <FileText size={18} />
                             </div>
                             <div className="truncate max-w-[200px]">
                               <span className="block text-[10px] font-bold text-violet-400 uppercase tracking-widest leading-none">Tipo: Informe Externo</span>
-                              <span className="text-xs font-bold text-violet-700 block truncate mt-1">{viewingTicket.informeNombre || 'Reporte Técnico.pdf'}</span>
+                              <span className="text-xs font-bold text-violet-700 dark:text-violet-300 block truncate mt-1">{viewingTicket.informeNombre || 'Reporte Técnico.pdf'}</span>
                             </div>
                           </div>
 
-                          <div className="mb-4 p-3 bg-white border border-violet-100 rounded-xl flex items-center justify-center text-center text-[10px] font-bold text-violet-500 uppercase tracking-widest gap-2">
+                          <div className="mb-4 p-3 bg-white dark:bg-slate-800 border border-violet-100 dark:border-violet-900/50 rounded-xl flex items-center justify-center text-center text-[10px] font-bold text-violet-500 dark:text-violet-400 uppercase tracking-widest gap-2">
                             <FileSpreadsheet size={16} />
                             Documento PDF Cargado
                           </div>
@@ -6244,10 +6729,10 @@ export default function Equipos() {
                 )}
               </div>
 
-              <div className="mt-8 pt-6 border-t border-slate-100 flex justify-end">
+              <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-800 flex justify-end">
                 <button 
                   onClick={() => setViewingTicket(null)}
-                  className="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs font-sans transition-colors cursor-pointer"
+                  className="px-6 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs font-sans transition-colors cursor-pointer"
                 >
                   Cerrar Detalles
                 </button>
@@ -6257,15 +6742,15 @@ export default function Equipos() {
         )}
       </AnimatePresence>
 
-      {/* MODAL: EDITAR REGISTRO DE HISTORIAL */}
+      {/* MODAL / DRAWER: REGISTRAR ASIGNACIÓN ANTIGUA O EDITAR ASIGNACIÓN */}
       <AnimatePresence>
-        {isHistoryModalOpen && selectedHistoryItem && (
+        {isHistoryModalOpen && (
           <div className="fixed inset-0 z-[200] flex items-center justify-end font-sans">
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setIsHistoryModalOpen(false)}
+              onClick={() => !isSavingHistory && setIsHistoryModalOpen(false)}
               className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
             />
 
@@ -6274,127 +6759,255 @@ export default function Equipos() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="relative h-full w-full max-w-xl bg-white shadow-2xl flex flex-col z-10"
+              className="relative h-full w-full max-w-xl bg-white dark:bg-slate-900 border-l border-slate-100 dark:border-slate-800 shadow-2xl flex flex-col z-10 font-sans"
             >
-              <div className="p-8 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 font-sans">Editar Registro de Asignación</h3>
-                  <p className="text-xs text-slate-500 font-sans mt-1">Modifica los detalles correspondientes al historial del equipo.</p>
+              <div className="p-7 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-900/50">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 flex items-center justify-center">
+                    <UserPlus size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white font-sans">
+                      {selectedHistoryItem ? 'Editar Registro de Asignación' : 'Registrar Asignación Antigua / Histórica'}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-sans mt-0.5">
+                      {selectedHistoryItem 
+                        ? 'Modifica los detalles correspondientes a esta custodia en el historial.' 
+                        : 'Agrega una asignación anterior o previa para trazar el historial completo del equipo.'}
+                    </p>
+                  </div>
                 </div>
                 <button 
-                  onClick={() => setIsHistoryModalOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                  onClick={() => !isSavingHistory && setIsHistoryModalOpen(false)}
+                  disabled={isSavingHistory}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer disabled:opacity-50"
                 >
                   <X size={20} />
                 </button>
               </div>
 
-              <form onSubmit={handleSaveHistoryEdit} className="flex-1 overflow-y-auto p-8 space-y-6">
+              <form onSubmit={handleSaveHistoryEdit} className="flex-1 overflow-y-auto p-7 space-y-6">
+                {/* Selector de modo cuando se agrega una asignación nueva */}
+                {!selectedHistoryItem && (
+                  <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-xl flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryFormData(prev => ({ ...prev, manualUserEntry: false }))}
+                      className={cn(
+                        "flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                        !historyFormData.manualUserEntry 
+                          ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-xs" 
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      )}
+                    >
+                      <UserCheck size={14} />
+                      Directorio del Sistema
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryFormData(prev => ({ ...prev, manualUserEntry: true }))}
+                      className={cn(
+                        "flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                        historyFormData.manualUserEntry 
+                          ? "bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-xs" 
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      )}
+                    >
+                      <User size={14} />
+                      Ingreso Manual (Ex-empleado / Externo)
+                    </button>
+                  </div>
+                )}
+
+                {!selectedHistoryItem && !historyFormData.manualUserEntry && (
+                  <div className="bg-indigo-50/50 dark:bg-indigo-950/20 p-4 rounded-2xl border border-indigo-100/80 dark:border-indigo-900/40 space-y-2">
+                    <label className="block text-[10px] font-bold uppercase tracking-widest text-indigo-800 dark:text-indigo-400">
+                      Seleccionar Colaborador del Directorio
+                    </label>
+                    <select
+                      value={historyFormData.selectedUserId}
+                      onChange={(e) => handleSelectUser(e.target.value)}
+                      className="w-full rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-indigo-600 dark:focus:border-indigo-500 focus:outline-none transition-all"
+                    >
+                      <option value="">-- Elige un colaborador o escribe manualmente abajo --</option>
+                      {usuarios.map(u => (
+                        <option key={u.id} value={u.id}>
+                          {u.nombreCompleto} {u.puesto ? `(${u.puesto})` : ''} {u.area ? `- ${u.area}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-indigo-600/80 dark:text-indigo-400/80 italic">
+                      Al seleccionar un colaborador se autorrellenarán sus datos de puesto, dirección y número de empleado.
+                    </p>
+                  </div>
+                )}
+
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Nombre del Usuario</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                    Nombre del Colaborador / Titular <span className="text-rose-500">*</span>
+                  </label>
                   <input 
                     type="text"
                     required
                     value={historyFormData.usuarioAsignado}
                     onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignado: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans font-medium"
-                    placeholder="Nombre Completo"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
+                    placeholder="Ej. Lic. Fernando Gómez Álvarez"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Tipo de Usuario</label>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Tipo de Usuario</label>
                     <select
                       value={historyFormData.usuarioAsignadoTipo}
                       onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoTipo: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans"
                     >
                       <option value="Interno">Interno</option>
                       <option value="Externo">Externo</option>
+                      <option value="Prestador de Servicios">Prestador de Servicios</option>
+                      <option value="Tercero">Tercero / Contratista</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Número de Empleado</label>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Número de Empleado</label>
                     <input 
                       type="text"
                       value={historyFormData.usuarioAsignadoNoEmpleado}
                       onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoNoEmpleado: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-mono font-bold"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-mono font-bold"
                       placeholder="Ej: 100172"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Puesto / Cargo</label>
-                  <input 
-                    type="text"
-                    value={historyFormData.usuarioAsignadoPuesto}
-                    onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoPuesto: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
-                    placeholder="Ej: Administrador de BD / Desarrollador"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Dirección a la que pertenece</label>
-                  <input 
-                    type="text"
-                    value={historyFormData.usuarioAsignadoDireccion}
-                    onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoDireccion: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans"
-                    placeholder="Ej: Dirección de Tecnologías de la Información"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 col-span-full">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Inicio de Asignación</label>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Puesto / Cargo</label>
                     <input 
-                      type="date"
-                      value={historyFormData.fechaInicioAsignacion}
-                      onChange={(e) => setHistoryFormData({ ...historyFormData, fechaInicioAsignacion: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white"
+                      type="text"
+                      value={historyFormData.usuarioAsignadoPuesto}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoPuesto: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans"
+                      placeholder="Ej: Especialista de TI / Coordinador"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Fecha de Fin (Opcional)</label>
+                    <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Dirección o Área</label>
                     <input 
-                      type="date"
-                      value={historyFormData.fechaFinAsignacion}
-                      onChange={(e) => setHistoryFormData({ ...historyFormData, fechaFinAsignacion: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white"
+                      type="text"
+                      value={historyFormData.usuarioAsignadoDireccion}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoDireccion: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans"
+                      placeholder="Ej: Dirección de Tecnologías de la Información"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">Descripción / Detalles</label>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Correo Electrónico (Opcional)</label>
+                  <input 
+                    type="email"
+                    value={historyFormData.usuarioAsignadoCorreo}
+                    onChange={(e) => setHistoryFormData({ ...historyFormData, usuarioAsignadoCorreo: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans"
+                    placeholder="ejemplo@fundacioncarlosslim.org"
+                  />
+                </div>
+
+                {/* Período de Asignación / Fechas de custodia */}
+                <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                  <div className="flex items-center gap-2 text-slate-900 dark:text-white font-bold text-xs uppercase tracking-wider">
+                    <Calendar size={15} className="text-indigo-600 dark:text-indigo-400" />
+                    <span>Período de Custodia del Equipo</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                        Fecha de Entrega / Inicio <span className="text-rose-500">*</span>
+                      </label>
+                      <input 
+                        type="date"
+                        required
+                        value={historyFormData.fechaInicioAsignacion}
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, fechaInicioAsignacion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                        Fecha de Devolución / Fin (Opcional)
+                      </label>
+                      <input 
+                        type="date"
+                        value={historyFormData.fechaFinAsignacion}
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, fechaFinAsignacion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
+                    💡 Si se trata de una <strong className="text-slate-700 dark:text-slate-300">asignación antigua o pasada</strong>, especifica tanto la fecha de inicio como la de fin en que tuvo el equipo. Si actualmente sigue en posesión, deja la fecha de fin vacía.
+                  </p>
+                </div>
+
+                {/* Checkbox para fijar como asignación actual */}
+                {!selectedHistoryItem && (
+                  <label className="flex items-start gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors cursor-pointer">
+                    <input 
+                      type="checkbox"
+                      checked={historyFormData.esAsignacionActual}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, esAsignacionActual: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <div className="text-xs">
+                      <span className="font-bold text-slate-900 dark:text-white block">Establecer también como responsable actual del equipo</span>
+                      <span className="text-slate-500 dark:text-slate-400 leading-relaxed block mt-0.5">
+                        Marca esta casilla si este colaborador es quien actualmente está usando el equipo (actualizará el estado general del activo a "En uso").
+                      </span>
+                    </div>
+                  </label>
+                )}
+
+                <div>
+                  <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Descripción / Notas de Custodia</label>
                   <textarea 
                     rows={3}
                     value={historyFormData.descripcion}
                     onChange={(e) => setHistoryFormData({ ...historyFormData, descripcion: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none transition-all font-sans md:resize-none"
-                    placeholder="Escribe la descripción de este registro en la bitácora."
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans md:resize-none"
+                    placeholder="Ej. Asignación inicial para proyectos de TI. Devolución en buen estado físico con cargador original."
                   />
                 </div>
 
-                <div className="pt-6 flex gap-4">
+                <div className="pt-4 flex gap-4">
                   <button 
                     type="button"
+                    disabled={isSavingHistory}
                     onClick={() => setIsHistoryModalOpen(false)}
-                    className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-3 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     Cancelar
                   </button>
                   <button 
                     type="submit"
-                    className="flex-[2] rounded-xl bg-blue-600 py-3 font-bold text-white shadow-lg shadow-blue-500/20 hover:bg-blue-700 transition-all cursor-pointer"
+                    disabled={isSavingHistory}
+                    className="flex-[2] rounded-xl bg-indigo-600 py-3 font-bold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-700 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
                   >
-                    Guardar Cambios
+                    {isSavingHistory ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        Guardando Asignación...
+                      </>
+                    ) : (
+                      selectedHistoryItem ? 'Guardar Cambios' : 'Registrar Asignación'
+                    )}
                   </button>
                 </div>
               </form>
@@ -6419,10 +7032,10 @@ export default function Equipos() {
               initial={{ scale: 0.95, opacity: 0, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 20 }}
-              className="relative w-full max-w-4xl max-h-[90vh] bg-white rounded-[32px] shadow-2xl overflow-hidden flex flex-col z-10"
+              className="relative w-full max-w-4xl max-h-[90vh] bg-white dark:bg-slate-900 rounded-[32px] shadow-2xl overflow-hidden flex flex-col z-10 border border-slate-100 dark:border-slate-800"
             >
               {/* Header */}
-              <div className="bg-slate-900 px-8 py-5 flex items-center justify-between border-b border-slate-800">
+              <div className="bg-slate-900 dark:bg-slate-950 px-8 py-5 flex items-center justify-between border-b border-slate-800">
                 <div className="flex items-center gap-3">
                   <div className="bg-indigo-500/20 p-2 rounded-xl border border-indigo-500/30">
                     <Sparkles className="text-indigo-400 animate-pulse" size={20} />
@@ -6464,20 +7077,20 @@ export default function Equipos() {
               </div>
 
               {/* Main Container */}
-              <div className="flex-1 overflow-y-auto bg-slate-50 p-6 md:p-8">
+              <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950/80 p-6 md:p-8">
                 {aiReportLoading ? (
                   <div className="flex flex-col items-center justify-center py-20 text-center">
                     <div className="relative mb-6">
-                      <div className="absolute inset-0 bg-indigo-100 rounded-full blur-xl animate-ping opacity-60 w-16 h-16" />
-                      <div className="relative bg-indigo-50 border border-indigo-100 p-5 rounded-full flex items-center justify-center shadow-inner">
-                        <Sparkles className="text-indigo-600 animate-spin" size={32} />
+                      <div className="absolute inset-0 bg-indigo-100 dark:bg-indigo-950/50 rounded-full blur-xl animate-ping opacity-60 w-16 h-16" />
+                      <div className="relative bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-900 p-5 rounded-full flex items-center justify-center shadow-inner">
+                        <Sparkles className="text-indigo-600 dark:text-indigo-400 animate-spin" size={32} />
                       </div>
                     </div>
-                    <h4 className="text-lg font-bold text-slate-800 font-sans mb-1.5 animate-pulse">Consultando con la Inteligencia Artificial</h4>
-                    <p className="text-xs text-slate-500 max-w-md leading-relaxed font-sans">
+                    <h4 className="text-lg font-bold text-slate-800 dark:text-white font-sans mb-1.5 animate-pulse">Consultando con la Inteligencia Artificial</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md leading-relaxed font-sans">
                       Gemini está evaluando las especificaciones del hardware, el historial de asignaciones, fallas reportadas y la vigencia de garantías del activo tecnológico para formular un dictamen profesional...
                     </p>
-                    <div className="w-56 bg-slate-200 h-1.5 rounded-full mt-6 overflow-hidden">
+                    <div className="w-56 bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full mt-6 overflow-hidden">
                       <div className="bg-indigo-600 h-full rounded-full animate-[shimmer_1.5s_infinite] w-2/3" />
                     </div>
                   </div>
@@ -6486,101 +7099,101 @@ export default function Equipos() {
                     {/* Contenedor del Reporte a Capturar */}
                     <div 
                       id="ai-report-pdf-capture" 
-                      className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 md:p-12 items-stretch"
+                      className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-8 md:p-12 items-stretch"
                     >
                       {/* Cabecera del Documento PDF */}
-                      <div className="border-b-2 border-slate-900 pb-6 mb-8 flex justify-between items-start">
+                      <div className="border-b-2 border-slate-900 dark:border-slate-700 pb-6 mb-8 flex justify-between items-start">
                         <div>
-                          <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 leading-none block mb-1">
+                          <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 leading-none block mb-1">
                             Fundación Carlos Slim
                           </span>
-                          <h1 className="text-xl font-black text-slate-950 font-sans tracking-tight leading-none">
+                          <h1 className="text-xl font-black text-slate-950 dark:text-white font-sans tracking-tight leading-none">
                             Oficina de Infraestructura TI
                           </h1>
-                          <p className="text-[10px] text-slate-400 font-mono mt-1">
+                          <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono mt-1">
                             SOPORTE TÉCNICO & CONTROL DE ACTIVOS
                           </p>
                         </div>
                         <div className="text-right">
-                          <span className="inline-block bg-slate-900 text-white rounded-lg px-3 py-1 text-[10px] font-bold font-mono">
+                          <span className="inline-block bg-slate-900 dark:bg-slate-800 text-white rounded-lg px-3 py-1 text-[10px] font-bold font-mono border border-transparent dark:border-slate-700">
                             REPORTE DE ACTIVO IA
                           </span>
-                          <p className="text-[10px] text-slate-500 font-sans mt-1.5">
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 font-sans mt-1.5">
                             Fecha: {new Date().toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' })}
                           </p>
                         </div>
                       </div>
 
                       {/* Info resumida sobre el activo para el PDF */}
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-slate-50/75 border border-slate-100 p-4 rounded-xl mb-6">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-slate-50/75 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 p-4 rounded-xl mb-6">
                         <div>
-                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">Activo</span>
-                          <span className="text-xs font-extrabold text-slate-800 truncate block">{viewingEquipo.marca} {viewingEquipo.modelo}</span>
+                          <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Activo</span>
+                          <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate block">{viewingEquipo.marca} {viewingEquipo.modelo}</span>
                         </div>
                         <div>
-                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">No. de Serie / Service Tag</span>
-                          <span className="text-xs font-bold text-slate-600 font-mono truncate block">{viewingEquipo.numeroSerie || viewingEquipo.serviceTag || 'S/N'}</span>
+                          <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">No. de Serie / Service Tag</span>
+                          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 font-mono truncate block">{viewingEquipo.numeroSerie || viewingEquipo.serviceTag || 'S/N'}</span>
                         </div>
                         <div>
-                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">Asignado Actual</span>
-                          <span className="text-xs font-extrabold text-slate-800 truncate block">{viewingEquipo.usuarioAsignadoNombre || 'Disponible en Stock'}</span>
+                          <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Asignado Actual</span>
+                          <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate block">{viewingEquipo.usuarioAsignadoNombre || 'Disponible en Stock'}</span>
                         </div>
                         <div>
-                          <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block">Antigüedad</span>
-                          <span className="text-xs font-bold text-slate-600 truncate block">{getAgeString(viewingEquipo) || 'No registrada'}</span>
+                          <span className="text-[8px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Antigüedad</span>
+                          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 truncate block">{getAgeString(viewingEquipo) || 'No registrada'}</span>
                         </div>
                       </div>
 
                       {/* Cuerpo del Reporte Modelado por IA */}
-                      <div className="prose prose-slate max-w-none text-slate-800 leading-relaxed text-sm">
+                      <div className="prose prose-slate dark:prose-invert max-w-none text-slate-800 dark:text-slate-200 leading-relaxed text-sm">
                         <Markdown
                           components={{
                             h1: ({ ...props }) => (
-                              <h1 className="text-sm font-bold text-indigo-950 mt-6 mb-3 border-b border-indigo-100 pb-1.5 flex items-center gap-2 font-sans uppercase tracking-wide" {...props} />
+                              <h1 className="text-sm font-bold text-indigo-950 dark:text-indigo-300 mt-6 mb-3 border-b border-indigo-100 dark:border-indigo-900/60 pb-1.5 flex items-center gap-2 font-sans uppercase tracking-wide" {...props} />
                             ),
                             h2: ({ ...props }) => (
-                              <h2 className="text-xs font-bold text-indigo-900 mt-5 mb-2.5 flex items-center gap-1.5 font-sans" {...props} />
+                              <h2 className="text-xs font-bold text-indigo-900 dark:text-indigo-300 mt-5 mb-2.5 flex items-center gap-1.5 font-sans" {...props} />
                             ),
                             h3: ({ ...props }) => (
-                              <h3 className="text-xs font-bold text-slate-800 mt-4 mb-2 font-sans" {...props} />
+                              <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 mt-4 mb-2 font-sans" {...props} />
                             ),
                             p: ({ ...props }) => (
-                              <p className="text-xs text-slate-705 leading-relaxed mb-3 font-sans" {...props} />
+                              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed mb-3 font-sans" {...props} />
                             ),
                             ul: ({ ...props }) => (
-                              <ul className="list-disc pl-5 my-2.5 text-xs text-slate-755 space-y-1.5 font-sans" {...props} />
+                              <ul className="list-disc pl-5 my-2.5 text-xs text-slate-700 dark:text-slate-300 space-y-1.5 font-sans" {...props} />
                             ),
                             ol: ({ ...props }) => (
-                              <ol className="list-decimal pl-5 my-2.5 text-xs text-slate-755 space-y-1.5 font-sans" {...props} />
+                              <ol className="list-decimal pl-5 my-2.5 text-xs text-slate-700 dark:text-slate-300 space-y-1.5 font-sans" {...props} />
                             ),
                             li: ({ ...props }) => (
-                              <li className="text-xs font-sans mb-1" {...props} />
+                              <li className="text-xs font-sans mb-1 text-slate-700 dark:text-slate-300" {...props} />
                             ),
                             strong: ({ ...props }) => (
-                              <strong className="font-extrabold text-slate-950 font-sans" {...props} />
+                              <strong className="font-extrabold text-slate-950 dark:text-white font-sans" {...props} />
                             ),
                             blockquote: ({ ...props }) => (
-                              <blockquote className="border-l-4 border-indigo-500 bg-indigo-50/40 p-3 rounded-r-xl my-3 text-xs text-slate-700 italic font-medium font-sans" {...props} />
+                              <blockquote className="border-l-4 border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/40 p-3 rounded-r-xl my-3 text-xs text-slate-700 dark:text-slate-300 italic font-medium font-sans" {...props} />
                             ),
                             table: ({ ...props }) => (
-                              <div className="overflow-x-auto my-3 rounded-xl border border-slate-200">
-                                <table className="w-full text-left border-collapse text-[11px] text-slate-600" {...props} />
+                              <div className="overflow-x-auto my-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                                <table className="w-full text-left border-collapse text-[11px] text-slate-600 dark:text-slate-300" {...props} />
                               </div>
                             ),
                             thead: ({ ...props }) => (
-                              <thead className="bg-slate-50 text-slate-800 font-bold uppercase tracking-widest text-[8px] border-b border-slate-200 font-sans" {...props} />
+                              <thead className="bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold uppercase tracking-widest text-[8px] border-b border-slate-200 dark:border-slate-700 font-sans" {...props} />
                             ),
                             tbody: ({ ...props }) => (
-                              <tbody className="divide-y divide-slate-100" {...props} />
+                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800" {...props} />
                             ),
                             tr: ({ ...props }) => (
-                              <tr className="hover:bg-slate-50/35 transition-colors" {...props} />
+                              <tr className="hover:bg-slate-50/35 dark:hover:bg-slate-800/40 transition-colors" {...props} />
                             ),
                             th: ({ ...props }) => (
-                              <th className="px-2 py-2 font-bold font-sans" {...props} />
+                              <th className="px-2 py-2 font-bold font-sans text-slate-800 dark:text-slate-200" {...props} />
                             ),
                             td: ({ ...props }) => (
-                              <td className="px-2 py-2 font-sans" {...props} />
+                              <td className="px-2 py-2 font-sans text-slate-700 dark:text-slate-300" {...props} />
                             ),
                           }}
                         >
@@ -6589,7 +7202,7 @@ export default function Equipos() {
                       </div>
 
                       {/* Pie de Firma del Reporte */}
-                      <div className="mt-12 pt-8 border-t border-slate-200 flex justify-between items-center text-[10px] text-slate-400 font-sans">
+                      <div className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center text-[10px] text-slate-400 dark:text-slate-500 font-sans">
                         <div>
                           Reporte generado por Inteligencia Artificial y validado por los sistemas de auditoría interna.
                         </div>

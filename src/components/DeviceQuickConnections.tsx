@@ -69,29 +69,38 @@ export const DeviceQuickConnections: React.FC<DeviceQuickConnectionsProps> = ({
 
   if (variant === 'banner') {
     return (
-      <div className={cn("bg-slate-900 text-white rounded-2xl p-4 border border-slate-800 space-y-3 font-sans shadow-md", className)}>
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-400 flex items-center gap-1.5">
-            <Sparkles size={12} />
-            Ecosistema TI Vinculado
-          </span>
-          <span className="text-[10px] text-slate-400 font-mono">
+      <div className={cn("bg-white dark:bg-slate-900 text-slate-800 dark:text-white rounded-[24px] p-5 border border-slate-200/80 dark:border-slate-800 space-y-3.5 font-sans shadow-xs transition-colors", className)}>
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-800/60">
+              <Sparkles size={14} />
+            </div>
+            <div>
+              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-white flex items-center gap-1.5">
+                Ecosistema TI Vinculado
+              </span>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium hidden sm:inline">
+                • Accesos directos entre módulos del hardware
+              </span>
+            </div>
+          </div>
+          <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-2.5 py-1 rounded-xl shadow-2xs">
             {searchTag ? `TAG: ${searchTag}` : 'Activo Seleccionado'}
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-3">
           {excludeModule !== 'equipos' && (
             <button
               onClick={(e) => handleGo(e, '/equipos', searchTag)}
-              className="flex items-center gap-2 p-2 rounded-xl bg-slate-800 hover:bg-blue-600/30 hover:border-blue-500 border border-slate-700/80 text-left transition-all group cursor-pointer"
+              className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/50 hover:bg-blue-50/50 dark:hover:bg-slate-800 hover:border-blue-300 dark:hover:border-blue-700 border border-slate-200/80 dark:border-slate-700/80 text-left transition-all group cursor-pointer shadow-2xs hover:shadow-xs"
             >
-              <div className="h-7 w-7 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center shrink-0 group-hover:bg-blue-500 group-hover:text-white transition-colors">
-                <Laptop size={14} />
+              <div className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/60 text-blue-600 dark:text-blue-400 border border-blue-200/60 dark:border-blue-800/60 flex items-center justify-center shrink-0 transition-colors">
+                <Laptop size={16} />
               </div>
               <div className="min-w-0">
-                <span className="block text-[11px] font-bold text-slate-200 group-hover:text-white truncate">Inventario</span>
-                <span className="block text-[9px] text-slate-400 truncate">Ficha Técnica</span>
+                <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-blue-900 dark:group-hover:text-blue-300 truncate">Inventario</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-blue-700 dark:group-hover:text-blue-400 truncate font-medium">Ficha Técnica</span>
               </div>
             </button>
           )}
@@ -99,14 +108,14 @@ export const DeviceQuickConnections: React.FC<DeviceQuickConnectionsProps> = ({
           {excludeModule !== 'facturacion' && (
             <button
               onClick={(e) => handleGo(e, '/facturacion', equipo?.numeroFactura || searchTag)}
-              className="flex items-center gap-2 p-2 rounded-xl bg-slate-800 hover:bg-teal-600/30 hover:border-teal-500 border border-slate-700/80 text-left transition-all group cursor-pointer"
+              className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/50 hover:bg-teal-50/50 dark:hover:bg-slate-800 hover:border-teal-300 dark:hover:border-teal-700 border border-slate-200/80 dark:border-slate-700/80 text-left transition-all group cursor-pointer shadow-2xs hover:shadow-xs"
             >
-              <div className="h-7 w-7 rounded-lg bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0 group-hover:bg-teal-500 group-hover:text-white transition-colors">
-                <Receipt size={14} />
+              <div className="h-9 w-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 group-hover:bg-teal-100 dark:group-hover:bg-teal-900/60 text-teal-600 dark:text-teal-400 border border-teal-200/60 dark:border-teal-800/60 flex items-center justify-center shrink-0 transition-colors">
+                <Receipt size={16} />
               </div>
               <div className="min-w-0">
-                <span className="block text-[11px] font-bold text-slate-200 group-hover:text-white truncate">Facturación</span>
-                <span className="block text-[9px] text-slate-400 truncate">
+                <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-teal-900 dark:group-hover:text-teal-300 truncate">Facturación</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-teal-700 dark:group-hover:text-teal-400 truncate font-medium">
                   {equipo?.costo ? `$${equipo.costo.toLocaleString()} ${equipo?.moneda || 'MXN'}` : 'Costos & Pagos'}
                 </span>
               </div>
@@ -116,14 +125,14 @@ export const DeviceQuickConnections: React.FC<DeviceQuickConnectionsProps> = ({
           {excludeModule !== 'garantias' && (
             <button
               onClick={(e) => handleGo(e, '/garantias', searchTag)}
-              className="flex items-center gap-2 p-2 rounded-xl bg-slate-800 hover:bg-emerald-600/30 hover:border-emerald-500 border border-slate-700/80 text-left transition-all group cursor-pointer"
+              className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/50 hover:bg-emerald-50/50 dark:hover:bg-slate-800 hover:border-emerald-300 dark:hover:border-emerald-700 border border-slate-200/80 dark:border-slate-700/80 text-left transition-all group cursor-pointer shadow-2xs hover:shadow-xs"
             >
-              <div className="h-7 w-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 group-hover:bg-emerald-500 group-hover:text-white transition-colors">
-                <ShieldCheck size={14} />
+              <div className="h-9 w-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 group-hover:bg-emerald-100 dark:group-hover:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center shrink-0 transition-colors">
+                <ShieldCheck size={16} />
               </div>
               <div className="min-w-0">
-                <span className="block text-[11px] font-bold text-slate-200 group-hover:text-white truncate">Garantía</span>
-                <span className="block text-[9px] text-slate-400 truncate">Fabricante SLA</span>
+                <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-emerald-900 dark:group-hover:text-emerald-300 truncate">Garantía</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 truncate font-medium">Fabricante SLA</span>
               </div>
             </button>
           )}
@@ -131,14 +140,14 @@ export const DeviceQuickConnections: React.FC<DeviceQuickConnectionsProps> = ({
           {excludeModule !== 'polizas' && (
             <button
               onClick={(e) => handleGo(e, '/polizas', policyNumber || searchTag)}
-              className="flex items-center gap-2 p-2 rounded-xl bg-slate-800 hover:bg-violet-600/30 hover:border-violet-500 border border-slate-700/80 text-left transition-all group cursor-pointer"
+              className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/50 hover:bg-violet-50/50 dark:hover:bg-slate-800 hover:border-violet-300 dark:hover:border-violet-700 border border-slate-200/80 dark:border-slate-700/80 text-left transition-all group cursor-pointer shadow-2xs hover:shadow-xs"
             >
-              <div className="h-7 w-7 rounded-lg bg-violet-500/20 text-violet-400 flex items-center justify-center shrink-0 group-hover:bg-violet-500 group-hover:text-white transition-colors">
-                <ShieldAlert size={14} />
+              <div className="h-9 w-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 group-hover:bg-violet-100 dark:group-hover:bg-violet-900/60 text-violet-600 dark:text-violet-400 border border-violet-200/60 dark:border-violet-800/60 flex items-center justify-center shrink-0 transition-colors">
+                <ShieldAlert size={16} />
               </div>
               <div className="min-w-0">
-                <span className="block text-[11px] font-bold text-slate-200 group-hover:text-white truncate">Póliza</span>
-                <span className="block text-[9px] text-slate-400 truncate">Seguro Patrimonial</span>
+                <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-violet-900 dark:group-hover:text-violet-300 truncate">Póliza</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-violet-700 dark:group-hover:text-violet-400 truncate font-medium">Seguro Patrimonial</span>
               </div>
             </button>
           )}
@@ -146,14 +155,14 @@ export const DeviceQuickConnections: React.FC<DeviceQuickConnectionsProps> = ({
           {excludeModule !== 'trendmicro' && (
             <button
               onClick={(e) => handleGo(e, '/trendmicro', host || searchTag)}
-              className="flex items-center gap-2 p-2 rounded-xl bg-slate-800 hover:bg-rose-600/30 hover:border-rose-500 border border-slate-700/80 text-left transition-all group cursor-pointer"
+              className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/50 hover:bg-rose-50/50 dark:hover:bg-slate-800 hover:border-rose-300 dark:hover:border-rose-700 border border-slate-200/80 dark:border-slate-700/80 text-left transition-all group cursor-pointer shadow-2xs hover:shadow-xs"
             >
-              <div className="h-7 w-7 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 group-hover:bg-rose-500 group-hover:text-white transition-colors">
-                <Activity size={14} />
+              <div className="h-9 w-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 group-hover:bg-rose-100 dark:group-hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/60 flex items-center justify-center shrink-0 transition-colors">
+                <Activity size={16} />
               </div>
               <div className="min-w-0">
-                <span className="block text-[11px] font-bold text-slate-200 group-hover:text-white truncate">Trend Micro</span>
-                <span className="block text-[9px] text-slate-400 truncate">Antivirus & Endpoint</span>
+                <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-rose-900 dark:group-hover:text-rose-300 truncate">Trend Micro</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-rose-700 dark:group-hover:text-rose-400 truncate font-medium">Antivirus & Endpoint</span>
               </div>
             </button>
           )}
@@ -161,20 +170,20 @@ export const DeviceQuickConnections: React.FC<DeviceQuickConnectionsProps> = ({
           {userCustodio && excludeModule !== 'usuarios' && (
             <button
               onClick={(e) => handleGo(e, '/usuarios', userCustodio)}
-              className="col-span-full flex items-center justify-between p-2 rounded-xl bg-slate-800/80 hover:bg-amber-600/30 hover:border-amber-500 border border-slate-700 text-left transition-all group cursor-pointer"
+              className="col-span-full flex items-center justify-between p-3 rounded-2xl bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-50/90 dark:hover:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 text-left transition-all group cursor-pointer"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="h-6 w-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                  <User size={13} />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-7 w-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 group-hover:bg-amber-200 dark:group-hover:bg-amber-800 transition-colors">
+                  <User size={14} />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[11px] font-bold text-slate-200 group-hover:text-white truncate">
-                    Custodio Asignado: <strong className="text-amber-300 font-semibold">{userCustodio}</strong>
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+                    Custodio Asignado: <strong className="text-amber-900 dark:text-amber-300 font-bold ml-1">{userCustodio}</strong>
                   </span>
                 </div>
               </div>
-              <span className="text-[10px] text-amber-400 flex items-center gap-0.5 shrink-0 font-bold">
-                Ver expediente <ChevronRight size={12} />
+              <span className="text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                Ver expediente <ChevronRight size={13} />
               </span>
             </button>
           )}
