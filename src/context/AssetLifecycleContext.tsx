@@ -2,7 +2,9 @@ import React, { createContext, useContext, useEffect, useState, useMemo, useCall
 import {
   collection,
   query,
+  where,
   orderBy,
+  getDocs,
   onSnapshot,
   doc,
   updateDoc,
@@ -711,13 +713,74 @@ export const AssetLifecycleProvider: React.FC<{ children: React.ReactNode }> = (
     ) => {
       const docRef = doc(db, 'equipos', equipoId);
       const existing = equipos.find((e) => e.id === equipoId);
+      const today = new Date().toISOString().split('T')[0];
+      const prevUser = existing?.usuarioAsignadoNombre?.trim();
+      const isReassigning = Boolean(prevUser && prevUser.toLowerCase() !== usuario.nombreCompleto.toLowerCase().trim());
 
-      const historialAsignaciones = existing?.historialAsignaciones || [];
+      const rawHistorial = existing?.historialAsignaciones || [];
+      let updatedHistorial = [...rawHistorial];
+
+      if (isReassigning && prevUser) {
+        // 1. Cerrar registros abiertos en historial para el usuario anterior
+        try {
+          const qOpen = query(collection(db, 'historial'), where('equipoId', '==', equipoId));
+          const snapOpen = await getDocs(qOpen);
+          const updates: Promise<any>[] = [];
+          snapOpen.docs.forEach((d) => {
+            const data = d.data();
+            const docName = data.usuarioAsignado || data.usuarioAsignadoNombre;
+            if (docName && docName.toLowerCase().trim() === prevUser.toLowerCase().trim() && !data.fechaFinAsignacion) {
+              updates.push(
+                updateDoc(doc(db, 'historial', d.id), {
+                  fechaFinAsignacion: today,
+                  motivoFin: 'Reasignación de equipo a nuevo usuario',
+                  descripcion: data.descripcion
+                    ? `${data.descripcion} [Custodia finalizada el ${today}: Reasignado a ${usuario.nombreCompleto}]`
+                    : `Custodia concluida el ${today}. Reasignado a ${usuario.nombreCompleto}.`,
+                  actualizadoEn: serverTimestamp()
+                })
+              );
+            }
+          });
+          if (updates.length > 0) await Promise.all(updates);
+
+          // 2. Registrar explícitamente el cierre de la asignación anterior
+          await addDoc(collection(db, 'historial'), {
+            equipoId,
+            accion: 'Fin de Custodia / Devolución',
+            usuarioAsignado: prevUser,
+            usuarioAsignadoPuesto: (existing as any)?.usuarioAsignadoPuesto || '',
+            usuarioAsignadoDireccion: (existing as any)?.usuarioAsignadoDireccion || existing?.area || '',
+            usuarioAsignadoNoEmpleado: (existing as any)?.usuarioAsignadoNoEmpleado || '',
+            usuarioAsignadoTipo: (existing as any)?.usuarioAsignadoTipo || 'Interno',
+            fechaInicioAsignacion: (existing as any)?.fechaInicioAsignacion || '',
+            fechaFinAsignacion: today,
+            motivoFin: 'Reasignación de equipo a nuevo usuario',
+            descripcion: `Fin de período de custodia de ${prevUser}. Activo reasignado a ${usuario.nombreCompleto}.`,
+            usuario: userData?.nombreCompleto || user?.displayName || user?.email || 'Sistema TI',
+            usuarioEmail: user?.email || '',
+            fecha: serverTimestamp(),
+            creadoEn: serverTimestamp()
+          });
+        } catch (err) {
+          console.warn('Error cerrando asignación previa en historial:', err);
+        }
+
+        // 3. Actualizar historial incrustado cerrando la custodia previa
+        updatedHistorial = updatedHistorial.map((ha) => {
+          const haName = ha.usuarioNombre || ha.usuarioAsignado;
+          if (haName && haName.toLowerCase().trim() === prevUser.toLowerCase().trim() && !ha.fechaFin) {
+            return { ...ha, fechaFin: new Date().toISOString(), motivo: `Reasignado a ${usuario.nombreCompleto}` };
+          }
+          return ha;
+        });
+      }
+
       const newAsignacion = {
         usuarioId: usuario.id || '',
         usuarioNombre: usuario.nombreCompleto,
         fechaInicio: new Date().toISOString(),
-        motivo: motivo || 'Asignación de equipo de cómputo'
+        motivo: motivo || (isReassigning ? `Reasignación tras custodia de ${prevUser}` : 'Asignación de equipo de cómputo')
       };
 
       const payload: Partial<Equipo> = {
@@ -730,21 +793,33 @@ export const AssetLifecycleProvider: React.FC<{ children: React.ReactNode }> = (
         usuarioAsignadoTipo: usuario.rol === 'Consulta' ? 'Externo' : 'Interno',
         usuarioAsignadoNoEmpleado: usuario.noEmpleado || '',
         estado: 'En uso' as EquipmentStatus,
-        fechaInicioAsignacion: new Date().toISOString().split('T')[0],
-        historialAsignaciones: [...historialAsignaciones, newAsignacion],
+        fechaInicioAsignacion: today,
+        fechaFinAsignacion: '',
+        historialAsignaciones: [...updatedHistorial, newAsignacion],
         actualizadoEn: serverTimestamp()
       };
 
       await updateDoc(docRef, payload);
 
-      // Audit trail
+      // Audit trail / Nueva entrada en historial para el usuario actual
       await addDoc(collection(db, 'historial'), {
         equipoId,
-        accion: 'Asignación de Equipo',
-        descripcion: `Equipo asignado a ${usuario.nombreCompleto} (${usuario.area || 'Sin Área'}). Motivo: ${motivo || 'Operación diaria'}.`,
-        usuario: userData?.nombreCompleto || user?.email || 'Sistema TI',
+        accion: isReassigning ? 'Reasignación de Equipo' : 'Asignación de Equipo',
+        usuarioAsignado: usuario.nombreCompleto,
+        usuarioAsignadoId: usuario.id || '',
+        usuarioAsignadoPuesto: usuario.puesto || usuario.area || '',
+        usuarioAsignadoDireccion: usuario.direccion || 'Oficina Central',
+        usuarioAsignadoTipo: usuario.rol === 'Consulta' ? 'Externo' : 'Interno',
+        usuarioAsignadoNoEmpleado: usuario.noEmpleado || '',
+        fechaInicioAsignacion: today,
+        fechaFinAsignacion: '',
+        descripcion: isReassigning
+          ? `Equipo reasignado a ${usuario.nombreCompleto} (${usuario.area || 'Sin Área'}). Custodia anterior de ${prevUser} concluida.`
+          : `Equipo asignado a ${usuario.nombreCompleto} (${usuario.area || 'Sin Área'}). Motivo: ${motivo || 'Operación diaria'}.`,
+        usuario: userData?.nombreCompleto || user?.displayName || user?.email || 'Sistema TI',
         usuarioEmail: user?.email || '',
-        fecha: serverTimestamp()
+        fecha: serverTimestamp(),
+        creadoEn: serverTimestamp()
       });
 
       // Synchronize alerts across the app

@@ -46,6 +46,7 @@ import {
   Package,
   User,
   UserPlus,
+  UserMinus,
   Users,
   UserCheck,
   History,
@@ -58,6 +59,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowRight,
+  ArrowRightLeft,
   HardDrive,
   Monitor,
   Calendar,
@@ -1132,6 +1134,27 @@ export default function Equipos() {
             descripcion: historyFormData.descripcion.trim(),
             actualizadoEn: serverTimestamp(),
           });
+
+          // Si el registro editado era el custodio activo actual y ahora se le asignó fecha de fin
+          if (
+            selectedHistoryItem.isCurrentActive &&
+            historyFormData.fechaFinAsignacion &&
+            viewingEquipo.usuarioAsignadoNombre?.toLowerCase().trim() === selectedHistoryItem.usuarioAsignado?.toLowerCase().trim()
+          ) {
+            const equipoReleasePayload: Partial<Equipo> = {
+              fechaFinAsignacion: historyFormData.fechaFinAsignacion,
+              estado: 'Disponible' as EquipmentStatus,
+              estaAsignado: false,
+              usuarioAsignadoNombre: '',
+              usuarioAsignadoId: '',
+              usuarioAsignadoPuesto: '',
+              usuarioAsignadoDireccion: '',
+              usuarioAsignadoNoEmpleado: '',
+              actualizadoEn: serverTimestamp() as any
+            };
+            await updateDoc(doc(db, 'equipos', viewingEquipo.id), sanitizeEquipoUpdatePayload(equipoReleasePayload));
+            setViewingEquipo(prev => prev ? ({ ...prev, ...equipoReleasePayload } as any) : prev);
+          }
         }
       } else {
         // Adding NEW assignment record (either past or current)
@@ -1161,6 +1184,82 @@ export default function Equipos() {
 
         // Also update equipment if requested or marked as current
         if (historyFormData.esAsignacionActual) {
+          const prevUser = viewingEquipo.usuarioAsignadoNombre?.trim();
+          const nextUser = historyFormData.usuarioAsignado.trim();
+          const isReassigningOccupied = Boolean(prevUser && prevUser.toLowerCase() !== nextUser.toLowerCase());
+          const fechaFinAnterior = historyFormData.fechaInicioAsignacion || new Date().toISOString().split('T')[0];
+
+          if (isReassigningOccupied && prevUser) {
+            // 1. Cerrar registros abiertos en historial para el usuario anterior
+            try {
+              const qOpen = query(collection(db, 'historial'), where('equipoId', '==', viewingEquipo.id));
+              const snapOpen = await getDocs(qOpen);
+              const updates: Promise<any>[] = [];
+              snapOpen.docs.forEach((d) => {
+                const data = d.data();
+                const docName = data.usuarioAsignado || data.usuarioAsignadoNombre;
+                if (docName && docName.toLowerCase().trim() === prevUser.toLowerCase() && !data.fechaFinAsignacion) {
+                  updates.push(
+                    updateDoc(doc(db, 'historial', d.id), {
+                      fechaFinAsignacion: fechaFinAnterior,
+                      motivoFin: 'Reasignación de equipo a nuevo colaborador',
+                      descripcion: data.descripcion
+                        ? `${data.descripcion} [Custodia finalizada el ${formatDate(fechaFinAnterior)}: Reasignado a ${nextUser}]`
+                        : `Custodia concluida el ${formatDate(fechaFinAnterior)}. Reasignado a ${nextUser}.`,
+                      actualizadoEn: serverTimestamp()
+                    })
+                  );
+                }
+              });
+              if (updates.length > 0) await Promise.all(updates);
+
+              // 2. Registrar explícitamente el cierre de la asignación anterior
+              await addDoc(collection(db, 'historial'), {
+                equipoId: viewingEquipo.id,
+                accion: 'Fin de Custodia / Devolución',
+                usuarioAsignado: prevUser,
+                usuarioAsignadoPuesto: (viewingEquipo as any).usuarioAsignadoPuesto || '',
+                usuarioAsignadoDireccion: (viewingEquipo as any).usuarioAsignadoDireccion || viewingEquipo.area || '',
+                usuarioAsignadoNoEmpleado: (viewingEquipo as any).usuarioAsignadoNoEmpleado || '',
+                usuarioAsignadoTipo: (viewingEquipo as any).usuarioAsignadoTipo || 'Interno',
+                fechaInicioAsignacion: (viewingEquipo as any).fechaInicioAsignacion || '',
+                fechaFinAsignacion: fechaFinAnterior,
+                motivoFin: 'Reasignación de equipo a nuevo colaborador',
+                descripcion: `Fin de período de custodia de ${prevUser}. Activo reasignado a ${nextUser}.`,
+                usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+                usuarioEmail: user?.email || '',
+                fecha: new Date(fechaFinAnterior + 'T12:00:00'),
+                creadoEn: serverTimestamp()
+              });
+            } catch (err) {
+              console.warn('Error closing previous assignment in history:', err);
+            }
+
+            // 3. Actualizar historial incrustado en el equipo
+            if (Array.isArray(viewingEquipo.historialAsignaciones)) {
+              const updatedEmbedded = viewingEquipo.historialAsignaciones.map((ha: any) => {
+                const haName = ha.usuarioNombre || ha.usuarioAsignado;
+                if (haName && haName.toLowerCase().trim() === prevUser.toLowerCase() && !ha.fechaFin) {
+                  return { ...ha, fechaFin: fechaFinAnterior, motivoFin: 'Reasignación de equipo' };
+                }
+                return ha;
+              });
+              updatedEmbedded.push({
+                usuarioNombre: nextUser,
+                usuarioId: historyFormData.selectedUserId || '',
+                fechaInicio: historyFormData.fechaInicioAsignacion || fechaFinAnterior,
+                motivo: `Reasignación tras custodia de ${prevUser}`,
+                tipo: historyFormData.usuarioAsignadoTipo || 'Interno',
+                puesto: historyFormData.usuarioAsignadoPuesto || '',
+                direccion: historyFormData.usuarioAsignadoDireccion || '',
+                noEmpleado: historyFormData.usuarioAsignadoNoEmpleado || ''
+              });
+              await updateDoc(doc(db, 'equipos', viewingEquipo.id), {
+                historialAsignaciones: updatedEmbedded
+              });
+            }
+          }
+
           const docRef = doc(db, 'equipos', viewingEquipo.id);
           const equipoUpdatePayload: Partial<Equipo> = {
             usuarioAsignadoNombre: historyFormData.usuarioAsignado.trim(),
@@ -1236,6 +1335,357 @@ export default function Equipos() {
     }
   };
 
+  // Estados para Reasignación de Equipo (Transferencia de custodia y finalización de la anterior)
+  const [isReassignModalOpen, setIsReassignModalOpen] = useState(false);
+  const [isSavingReassign, setIsSavingReassign] = useState(false);
+  const [reassignFormData, setReassignFormData] = useState({
+    fechaFinAnterior: new Date().toISOString().split('T')[0],
+    motivoFinAnterior: 'Baja / Salida de la empresa',
+    observacionesFinAnterior: '',
+    manualUserEntry: false,
+    selectedUserId: '',
+    nuevoUsuarioNombre: '',
+    nuevoUsuarioCorreo: '',
+    nuevoUsuarioNoEmpleado: '',
+    nuevoUsuarioPuesto: '',
+    nuevoUsuarioDireccion: '',
+    nuevoUsuarioUbicacion: '',
+    nuevoUsuarioTipo: 'Interno' as const,
+    nuevaFechaInicio: new Date().toISOString().split('T')[0],
+    observacionesNuevaAsignacion: '',
+  });
+
+  const handleOpenReassignModal = () => {
+    if (!viewingEquipo) return;
+    const today = new Date().toISOString().split('T')[0];
+    setReassignFormData({
+      fechaFinAnterior: today,
+      motivoFinAnterior: 'Baja / Salida de la empresa',
+      observacionesFinAnterior: 'Devolución de equipo por término de relación laboral / entrega formal.',
+      manualUserEntry: false,
+      selectedUserId: '',
+      nuevoUsuarioNombre: '',
+      nuevoUsuarioCorreo: '',
+      nuevoUsuarioNoEmpleado: '',
+      nuevoUsuarioPuesto: '',
+      nuevoUsuarioDireccion: '',
+      nuevoUsuarioUbicacion: viewingEquipo.ubicacion || '',
+      nuevoUsuarioTipo: 'Interno',
+      nuevaFechaInicio: today,
+      observacionesNuevaAsignacion: '',
+    });
+    setIsReassignModalOpen(true);
+  };
+
+  const handleSelectReassignUser = (userId: string) => {
+    if (!userId) {
+      setReassignFormData(prev => ({
+        ...prev,
+        selectedUserId: '',
+        nuevoUsuarioNombre: '',
+        nuevoUsuarioCorreo: '',
+        nuevoUsuarioNoEmpleado: '',
+        nuevoUsuarioPuesto: '',
+        nuevoUsuarioDireccion: '',
+        nuevoUsuarioTipo: 'Interno',
+      }));
+      return;
+    }
+    const found = usuarios.find(u => u.id === userId);
+    if (found) {
+      setReassignFormData(prev => ({
+        ...prev,
+        selectedUserId: userId,
+        nuevoUsuarioNombre: found.nombreCompleto || '',
+        nuevoUsuarioCorreo: found.correo || found.email || '',
+        nuevoUsuarioNoEmpleado: found.noEmpleado || found.numeroEmpleado || '',
+        nuevoUsuarioPuesto: found.puesto || '',
+        nuevoUsuarioDireccion: found.direccion || found.area || '',
+        nuevoUsuarioUbicacion: found.ubicacion || prev.nuevoUsuarioUbicacion || viewingEquipo?.ubicacion || '',
+        nuevoUsuarioTipo: found.rol === 'Consulta' ? 'Externo' : (found.tipo || 'Interno'),
+      }));
+    }
+  };
+
+  const handleExecuteReassign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingEquipo) return;
+    if (!reassignFormData.nuevoUsuarioNombre.trim()) {
+      alert("Por favor ingresa o selecciona el nombre del nuevo colaborador.");
+      return;
+    }
+
+    const previousUser = viewingEquipo.usuarioAsignadoNombre?.trim();
+    setIsSavingReassign(true);
+
+    try {
+      // 1. Si había un usuario asignado previamente, cerrar su custodia en el historial
+      if (previousUser) {
+        const qOpen = query(
+          collection(db, 'historial'),
+          where('equipoId', '==', viewingEquipo.id)
+        );
+        const snapOpen = await getDocs(qOpen);
+        const updates: Promise<any>[] = [];
+        
+        snapOpen.docs.forEach(d => {
+          const data = d.data();
+          const docName = data.usuarioAsignado || data.usuarioAsignadoNombre;
+          if (
+            docName && 
+            docName.toLowerCase().trim() === previousUser.toLowerCase().trim() && 
+            !data.fechaFinAsignacion
+          ) {
+            updates.push(updateDoc(doc(db, 'historial', d.id), {
+              fechaFinAsignacion: reassignFormData.fechaFinAnterior,
+              motivoFin: reassignFormData.motivoFinAnterior,
+              descripcion: data.descripcion 
+                ? `${data.descripcion} [Custodia finalizada el ${formatDate(reassignFormData.fechaFinAnterior)}: ${reassignFormData.motivoFinAnterior}. ${reassignFormData.observacionesFinAnterior ? `Notas: ${reassignFormData.observacionesFinAnterior}` : ''}]`
+                : `Custodia concluida el ${formatDate(reassignFormData.fechaFinAnterior)}. Motivo: ${reassignFormData.motivoFinAnterior}.`,
+              actualizadoEn: serverTimestamp()
+            }));
+          }
+        });
+
+        if (updates.length > 0) {
+          await Promise.all(updates);
+        }
+
+        // Registrar explícitamente el cierre de la asignación anterior con su fecha de término
+        await addDoc(collection(db, 'historial'), {
+          equipoId: viewingEquipo.id,
+          accion: 'Fin de Custodia / Devolución',
+          usuarioAsignado: previousUser,
+          usuarioAsignadoPuesto: (viewingEquipo as any).usuarioAsignadoPuesto || '',
+          usuarioAsignadoDireccion: (viewingEquipo as any).usuarioAsignadoDireccion || viewingEquipo.area || '',
+          usuarioAsignadoNoEmpleado: (viewingEquipo as any).usuarioAsignadoNoEmpleado || '',
+          usuarioAsignadoTipo: (viewingEquipo as any).usuarioAsignadoTipo || 'Interno',
+          fechaInicioAsignacion: (viewingEquipo as any).fechaInicioAsignacion || '',
+          fechaFinAsignacion: reassignFormData.fechaFinAnterior,
+          motivoFin: reassignFormData.motivoFinAnterior,
+          descripcion: `Custodia concluida el ${formatDate(reassignFormData.fechaFinAnterior)}. Motivo: ${reassignFormData.motivoFinAnterior}.${reassignFormData.observacionesFinAnterior ? ` Notas: ${reassignFormData.observacionesFinAnterior}` : ''} Equipo reasignado a ${reassignFormData.nuevoUsuarioNombre.trim()}.`,
+          usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+          usuarioEmail: user?.email || '',
+          fecha: new Date(reassignFormData.fechaFinAnterior + 'T12:00:00'),
+          creadoEn: serverTimestamp(),
+        });
+
+        // Actualizar array incrustado historialAsignaciones si existe
+        if (Array.isArray(viewingEquipo.historialAsignaciones)) {
+          const updatedEmbedded = viewingEquipo.historialAsignaciones.map((ha: any) => {
+            const haName = ha.usuarioNombre || ha.usuarioAsignado;
+            if (haName && haName.toLowerCase().trim() === previousUser.toLowerCase().trim() && !ha.fechaFin) {
+              return {
+                ...ha,
+                fechaFin: reassignFormData.fechaFinAnterior,
+                motivoFin: reassignFormData.motivoFinAnterior
+              };
+            }
+            return ha;
+          });
+          await updateDoc(doc(db, 'equipos', viewingEquipo.id), {
+            historialAsignaciones: updatedEmbedded
+          });
+        }
+      }
+
+      // 2. Registrar la nueva asignación en la colección 'historial'
+      const descNueva = reassignFormData.observacionesNuevaAsignacion.trim() || 
+        (previousUser 
+          ? `Nueva asignación de equipo a ${reassignFormData.nuevoUsuarioNombre.trim()} tras entrega de ${previousUser} (${reassignFormData.motivoFinAnterior}).`
+          : `Asignación de equipo registrada para ${reassignFormData.nuevoUsuarioNombre.trim()}.`);
+
+      await addDoc(collection(db, 'historial'), {
+        equipoId: viewingEquipo.id,
+        accion: previousUser ? 'Reasignación' : 'Asignación',
+        usuarioAsignado: reassignFormData.nuevoUsuarioNombre.trim(),
+        usuarioAsignadoId: reassignFormData.selectedUserId || '',
+        usuarioAsignadoPuesto: reassignFormData.nuevoUsuarioPuesto.trim(),
+        usuarioAsignadoDireccion: reassignFormData.nuevoUsuarioDireccion.trim(),
+        usuarioAsignadoNoEmpleado: reassignFormData.nuevoUsuarioNoEmpleado.trim(),
+        usuarioAsignadoTipo: reassignFormData.nuevoUsuarioTipo,
+        usuarioAsignadoCorreo: reassignFormData.nuevoUsuarioCorreo.trim(),
+        fechaInicioAsignacion: reassignFormData.nuevaFechaInicio,
+        fechaFinAsignacion: '',
+        descripcion: descNueva,
+        usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+        usuarioEmail: user?.email || '',
+        fecha: new Date(reassignFormData.nuevaFechaInicio + 'T12:00:00'),
+        creadoEn: serverTimestamp(),
+      });
+
+      // 3. Actualizar el documento principal del equipo en 'equipos'
+      const equipoUpdatePayload: Partial<Equipo> = {
+        usuarioAsignadoNombre: reassignFormData.nuevoUsuarioNombre.trim(),
+        usuarioAsignadoId: reassignFormData.selectedUserId || '',
+        usuarioAsignadoPuesto: reassignFormData.nuevoUsuarioPuesto.trim(),
+        usuarioAsignadoDireccion: reassignFormData.nuevoUsuarioDireccion.trim(),
+        usuarioAsignadoNoEmpleado: reassignFormData.nuevoUsuarioNoEmpleado.trim(),
+        usuarioAsignadoTipo: reassignFormData.nuevoUsuarioTipo,
+        area: reassignFormData.nuevoUsuarioDireccion.trim() || viewingEquipo.area || '',
+        ubicacion: reassignFormData.nuevoUsuarioUbicacion.trim() || viewingEquipo.ubicacion || '',
+        estado: 'En uso' as EquipmentStatus,
+        estaAsignado: true,
+        fechaInicioAsignacion: reassignFormData.nuevaFechaInicio,
+        fechaFinAsignacion: '',
+        actualizadoEn: serverTimestamp() as any
+      };
+      await updateDoc(doc(db, 'equipos', viewingEquipo.id), sanitizeEquipoUpdatePayload(equipoUpdatePayload));
+
+      setViewingEquipo(prev => prev ? ({ ...prev, ...equipoUpdatePayload } as any) : prev);
+
+      // Refrescar lista de historial
+      const qHistory = query(
+        collection(db, 'historial'), 
+        where('equipoId', '==', viewingEquipo.id),
+        orderBy('fecha', 'desc')
+      );
+      const snapHistory = await getDocs(qHistory);
+      setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+
+      setIsReassignModalOpen(false);
+      alert(previousUser 
+        ? `¡Reasignación registrada con éxito!\n\n1. Se finalizó la custodia de ${previousUser} al ${formatDate(reassignFormData.fechaFinAnterior)}.\n2. Se activó la nueva custodia para ${reassignFormData.nuevoUsuarioNombre.trim()} a partir del ${formatDate(reassignFormData.nuevaFechaInicio)}.`
+        : `¡Equipo asignado exitosamente a ${reassignFormData.nuevoUsuarioNombre.trim()}!`);
+    } catch (err: any) {
+      console.error("Error executing reassign:", err);
+      alert("Error al registrar la reasignación: " + (err.message || 'Error de conexión'));
+    } finally {
+      setIsSavingReassign(false);
+    }
+  };
+
+  // Estados para Devolución / Liberación de Equipo (Pasa a Disponible en Inventario)
+  const [isReleaseModalOpen, setIsReleaseModalOpen] = useState(false);
+  const [isSavingRelease, setIsSavingRelease] = useState(false);
+  const [releaseFormData, setReleaseFormData] = useState({
+    fechaDevolucion: new Date().toISOString().split('T')[0],
+    motivoDevolucion: 'Baja / Salida de la empresa',
+    observaciones: 'El colaborador entregó el equipo con cargador y accesorios en buen estado físico.',
+  });
+
+  const handleOpenReleaseModal = () => {
+    if (!viewingEquipo) return;
+    const today = new Date().toISOString().split('T')[0];
+    setReleaseFormData({
+      fechaDevolucion: today,
+      motivoDevolucion: 'Baja / Salida de la empresa',
+      observaciones: 'El colaborador entregó el equipo con cargador y accesorios en buen estado físico.',
+    });
+    setIsReleaseModalOpen(true);
+  };
+
+  const handleExecuteRelease = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingEquipo) return;
+    const previousUser = viewingEquipo.usuarioAsignadoNombre?.trim();
+    if (!previousUser) {
+      alert("Este equipo no cuenta con un custodio asignado actualmente.");
+      return;
+    }
+
+    setIsSavingRelease(true);
+    try {
+      // 1. Cerrar los registros abiertos en el historial para este usuario
+      const qOpen = query(
+        collection(db, 'historial'),
+        where('equipoId', '==', viewingEquipo.id)
+      );
+      const snapOpen = await getDocs(qOpen);
+      const updates: Promise<any>[] = [];
+      snapOpen.docs.forEach(d => {
+        const data = d.data();
+        const docName = data.usuarioAsignado || data.usuarioAsignadoNombre;
+        if (
+          docName && 
+          docName.toLowerCase().trim() === previousUser.toLowerCase().trim() && 
+          !data.fechaFinAsignacion
+        ) {
+          updates.push(updateDoc(doc(db, 'historial', d.id), {
+            fechaFinAsignacion: releaseFormData.fechaDevolucion,
+            motivoFin: releaseFormData.motivoDevolucion,
+            descripcion: data.descripcion 
+              ? `${data.descripcion} [Devuelto el ${formatDate(releaseFormData.fechaDevolucion)}: ${releaseFormData.motivoDevolucion}. ${releaseFormData.observaciones ? `Notas: ${releaseFormData.observaciones}` : ''}]`
+              : `Custodia concluida el ${formatDate(releaseFormData.fechaDevolucion)}. Motivo: ${releaseFormData.motivoDevolucion}.`,
+            actualizadoEn: serverTimestamp()
+          }));
+        }
+      });
+      if (updates.length > 0) {
+        await Promise.all(updates);
+      }
+
+      // Actualizar array incrustado si existe
+      if (Array.isArray(viewingEquipo.historialAsignaciones)) {
+        const updatedEmbedded = viewingEquipo.historialAsignaciones.map((ha: any) => {
+          const haName = ha.usuarioNombre || ha.usuarioAsignado;
+          if (haName && haName.toLowerCase().trim() === previousUser.toLowerCase().trim() && !ha.fechaFin) {
+            return {
+              ...ha,
+              fechaFin: releaseFormData.fechaDevolucion,
+              motivoFin: releaseFormData.motivoDevolucion
+            };
+          }
+          return ha;
+        });
+        await updateDoc(doc(db, 'equipos', viewingEquipo.id), {
+          historialAsignaciones: updatedEmbedded
+        });
+      }
+
+      // 2. Registrar evento de Devolución en 'historial'
+      await addDoc(collection(db, 'historial'), {
+        equipoId: viewingEquipo.id,
+        accion: 'Devolución de Equipo',
+        usuarioAsignado: previousUser,
+        usuarioAsignadoPuesto: (viewingEquipo as any).usuarioAsignadoPuesto || '',
+        usuarioAsignadoDireccion: (viewingEquipo as any).usuarioAsignadoDireccion || '',
+        usuarioAsignadoNoEmpleado: (viewingEquipo as any).usuarioAsignadoNoEmpleado || '',
+        usuarioAsignadoTipo: (viewingEquipo as any).usuarioAsignadoTipo || 'Interno',
+        fechaInicioAsignacion: (viewingEquipo as any).fechaInicioAsignacion || '',
+        fechaFinAsignacion: releaseFormData.fechaDevolucion,
+        descripcion: `Equipo devuelto a inventario por ${previousUser}. Motivo: ${releaseFormData.motivoDevolucion}.${releaseFormData.observaciones ? ` Notas: ${releaseFormData.observaciones}` : ''}`,
+        usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+        usuarioEmail: user?.email || '',
+        fecha: new Date(releaseFormData.fechaDevolucion + 'T12:00:00'),
+        creadoEn: serverTimestamp(),
+      });
+
+      // 3. Actualizar equipo en Firestore a Disponible
+      const equipoReleasePayload: Partial<Equipo> = {
+        usuarioAsignadoNombre: '',
+        usuarioAsignadoId: '',
+        usuarioAsignadoPuesto: '',
+        usuarioAsignadoDireccion: '',
+        usuarioAsignadoNoEmpleado: '',
+        estado: 'Disponible' as EquipmentStatus,
+        estaAsignado: false,
+        fechaFinAsignacion: releaseFormData.fechaDevolucion,
+        actualizadoEn: serverTimestamp() as any
+      };
+      await updateDoc(doc(db, 'equipos', viewingEquipo.id), sanitizeEquipoUpdatePayload(equipoReleasePayload));
+
+      setViewingEquipo(prev => prev ? ({ ...prev, ...equipoReleasePayload } as any) : prev);
+
+      // Refrescar historial
+      const qHistory = query(
+        collection(db, 'historial'), 
+        where('equipoId', '==', viewingEquipo.id),
+        orderBy('fecha', 'desc')
+      );
+      const snapHistory = await getDocs(qHistory);
+      setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+
+      setIsReleaseModalOpen(false);
+      alert(`¡Devolución registrada con éxito!\n\nEl equipo ha quedado marcado como "Disponible" en inventario y la custodia de ${previousUser} quedó finalizada al ${formatDate(releaseFormData.fechaDevolucion)}.`);
+    } catch (err: any) {
+      console.error("Error executing release:", err);
+      alert("Error al registrar la devolución: " + (err.message || 'Error de conexión'));
+    } finally {
+      setIsSavingRelease(false);
+    }
+  };
+
   // Helper para calcular duración de custodia
   const calculateCustodyDuration = (startDateStr?: string, endDateStr?: string) => {
     if (!startDateStr) return null;
@@ -1280,6 +1730,7 @@ export default function Equipos() {
         h.accion?.toLowerCase().includes('asignac') ||
         h.accion?.toLowerCase().includes('reasignac') ||
         h.accion?.toLowerCase().includes('desasignac') ||
+        h.accion?.toLowerCase().includes('devoluc') ||
         h.accion === 'Creación' ||
         Boolean(h.usuarioAsignado) ||
         Boolean(h.usuarioAsignadoNombre);
@@ -1287,12 +1738,6 @@ export default function Equipos() {
       if (isAssignAction) {
         const name = h.usuarioAsignado || h.usuarioAsignadoNombre || (h.accion?.includes('Asignación') ? h.usuarioResponsable : null);
         if (name && name !== 'Disponible') {
-          const isCurrentActive = Boolean(
-            viewingEquipo.usuarioAsignadoNombre &&
-            viewingEquipo.usuarioAsignadoNombre.trim().toLowerCase() === name.trim().toLowerCase() &&
-            !h.fechaFinAsignacion
-          );
-
           list.push({
             id: h.id,
             usuarioAsignado: name,
@@ -1308,7 +1753,7 @@ export default function Equipos() {
             usuarioResponsable: h.usuarioResponsable || h.usuario || 'Sistema',
             fecha: h.fecha,
             accion: h.accion || 'Asignación',
-            isCurrentActive,
+            isCurrentActive: false,
             source: 'db'
           });
         }
@@ -1327,11 +1772,6 @@ export default function Equipos() {
           );
           if (!already) {
             const end = ha.fechaFin ? (ha.fechaFin.split ? ha.fechaFin.split('T')[0] : String(ha.fechaFin)) : '';
-            const isCurrentActive = Boolean(
-              viewingEquipo.usuarioAsignadoNombre &&
-              viewingEquipo.usuarioAsignadoNombre.trim().toLowerCase() === name.trim().toLowerCase() &&
-              !end
-            );
             list.push({
               id: `embedded-${idx}`,
               usuarioAsignado: name,
@@ -1347,7 +1787,7 @@ export default function Equipos() {
               usuarioResponsable: 'Sistema TI',
               fecha: ha.fechaInicio,
               accion: 'Asignación Histórica',
-              isCurrentActive,
+              isCurrentActive: false,
               source: 'embedded'
             });
           }
@@ -1356,11 +1796,30 @@ export default function Equipos() {
     }
 
     // Sort by start date or fecha descending
-    return list.sort((a, b) => {
+    const sorted = list.sort((a, b) => {
       const dateA = a.fechaInicioAsignacion || (a.fecha?.toDate ? a.fecha.toDate().toISOString() : (a.fecha || ''));
       const dateB = b.fechaInicioAsignacion || (b.fecha?.toDate ? b.fecha.toDate().toISOString() : (b.fecha || ''));
       return String(dateB).localeCompare(String(dateA));
     });
+
+    // Ensure ONLY the single newest active record matches isCurrentActive
+    let hasMarkedActive = false;
+    sorted.forEach(item => {
+      if (
+        !hasMarkedActive &&
+        viewingEquipo.usuarioAsignadoNombre &&
+        viewingEquipo.estado === 'En uso' &&
+        item.usuarioAsignado?.trim().toLowerCase() === viewingEquipo.usuarioAsignadoNombre.trim().toLowerCase() &&
+        !item.fechaFinAsignacion
+      ) {
+        item.isCurrentActive = true;
+        hasMarkedActive = true;
+      } else {
+        item.isCurrentActive = false;
+      }
+    });
+
+    return sorted;
   }, [detailsHistory, viewingEquipo]);
 
   // Estados para historial de pólizas
@@ -2311,37 +2770,218 @@ export default function Equipos() {
 
       if (editingEquipo) {
         const docRef = doc(db, 'equipos', editingEquipo.id);
+        const prevUser = editingEquipo.usuarioAsignadoNombre?.trim();
+        const nextUser = finalFormData.usuarioAsignadoNombre?.trim();
+        const wasOccupied = Boolean(prevUser);
+        const isReassigningOccupied = wasOccupied && Boolean(nextUser) && prevUser?.toLowerCase() !== nextUser?.toLowerCase();
+        const isUnassigningOccupied = wasOccupied && (!nextUser || !finalFormData.estaAsignado);
+        const isNewAssignment = !wasOccupied && Boolean(nextUser);
+
+        let updatedHistorialAsignaciones = Array.isArray(editingEquipo.historialAsignaciones)
+          ? [...editingEquipo.historialAsignaciones]
+          : [];
+
+        if (isReassigningOccupied && prevUser && nextUser) {
+          const fechaFinAnterior = finalFormData.fechaInicioAsignacion || new Date().toISOString().split('T')[0];
+
+          // 1. Cerrar registros abiertos en historial para el usuario anterior
+          try {
+            const qOpen = query(collection(db, 'historial'), where('equipoId', '==', editingEquipo.id));
+            const snapOpen = await getDocs(qOpen);
+            const updates: Promise<any>[] = [];
+            snapOpen.docs.forEach((d) => {
+              const data = d.data();
+              const docName = data.usuarioAsignado || data.usuarioAsignadoNombre;
+              if (docName && docName.toLowerCase().trim() === prevUser.toLowerCase() && !data.fechaFinAsignacion) {
+                updates.push(
+                  updateDoc(doc(db, 'historial', d.id), {
+                    fechaFinAsignacion: fechaFinAnterior,
+                    motivoFin: 'Reasignación de equipo a nuevo usuario',
+                    descripcion: data.descripcion 
+                      ? `${data.descripcion} [Custodia finalizada el ${formatDate(fechaFinAnterior)}: Reasignación a ${nextUser}]`
+                      : `Custodia concluida el ${formatDate(fechaFinAnterior)} por reasignación a ${nextUser}.`,
+                    actualizadoEn: serverTimestamp()
+                  })
+                );
+              }
+            });
+            if (updates.length > 0) await Promise.all(updates);
+
+            // 2. Crear automáticamente el registro histórico con fecha de fin para la asignación anterior
+            await addDoc(collection(db, 'historial'), {
+              equipoId: editingEquipo.id,
+              accion: 'Fin de Custodia / Devolución',
+              usuarioAsignado: prevUser,
+              usuarioAsignadoPuesto: (editingEquipo as any).usuarioAsignadoPuesto || '',
+              usuarioAsignadoDireccion: (editingEquipo as any).usuarioAsignadoDireccion || editingEquipo.area || '',
+              usuarioAsignadoNoEmpleado: (editingEquipo as any).usuarioAsignadoNoEmpleado || '',
+              usuarioAsignadoTipo: (editingEquipo as any).usuarioAsignadoTipo || 'Interno',
+              fechaInicioAsignacion: (editingEquipo as any).fechaInicioAsignacion || '',
+              fechaFinAsignacion: fechaFinAnterior,
+              motivoFin: 'Reasignación de equipo a nuevo usuario',
+              descripcion: `Fin de período de custodia de ${prevUser}. Activo reasignado y transferido a ${nextUser}.`,
+              usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+              usuarioEmail: user?.email || '',
+              fecha: new Date(fechaFinAnterior + 'T12:00:00'),
+              creadoEn: serverTimestamp(),
+            });
+
+            // 3. Generar la nueva entrada en el historial para el usuario actual
+            await addDoc(collection(db, 'historial'), {
+              equipoId: editingEquipo.id,
+              accion: 'Reasignación de Equipo',
+              usuarioAsignado: nextUser,
+              usuarioAsignadoId: finalFormData.usuarioAsignadoId || '',
+              descripcion: `Equipo reasignado a ${nextUser} (Custodia anterior de ${prevUser} concluida al ${formatDate(fechaFinAnterior)}).`,
+              usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+              usuarioEmail: user?.email || '',
+              fecha: finalFormData.fechaInicioAsignacion ? new Date(finalFormData.fechaInicioAsignacion + 'T12:00:00') : serverTimestamp(),
+              fechaInicioAsignacion: finalFormData.fechaInicioAsignacion || fechaFinAnterior,
+              fechaFinAsignacion: '',
+              usuarioAsignadoPuesto: finalFormData.usuarioAsignadoPuesto || finalFormData.area || '',
+              usuarioAsignadoDireccion: finalFormData.usuarioAsignadoDireccion || finalFormData.ubicacion || '',
+              usuarioAsignadoTipo: finalFormData.usuarioAsignadoTipo || 'Interno',
+              usuarioAsignadoNoEmpleado: finalFormData.usuarioAsignadoNoEmpleado || '',
+              creadoEn: serverTimestamp(),
+            });
+          } catch (err) {
+            console.error('Error cerrando custodia previa en handleSubmit:', err);
+          }
+
+          // 4. Actualizar array incrustado cerrando la previa y agregando la nueva
+          updatedHistorialAsignaciones = updatedHistorialAsignaciones.map((ha: any) => {
+            const haName = ha.usuarioNombre || ha.usuarioAsignado;
+            if (haName && haName.toLowerCase().trim() === prevUser.toLowerCase() && !ha.fechaFin) {
+              return { ...ha, fechaFin: fechaFinAnterior, motivoFin: 'Reasignación de equipo' };
+            }
+            return ha;
+          });
+          updatedHistorialAsignaciones.push({
+            usuarioNombre: nextUser,
+            usuarioId: finalFormData.usuarioAsignadoId || '',
+            fechaInicio: finalFormData.fechaInicioAsignacion || fechaFinAnterior,
+            motivo: `Reasignación tras custodia de ${prevUser}`,
+            tipo: finalFormData.usuarioAsignadoTipo || 'Interno',
+            puesto: finalFormData.usuarioAsignadoPuesto || '',
+            direccion: finalFormData.usuarioAsignadoDireccion || '',
+            noEmpleado: finalFormData.usuarioAsignadoNoEmpleado || '',
+          });
+
+        } else if (isUnassigningOccupied && prevUser) {
+          const fechaFin = finalFormData.fechaFinAsignacion || new Date().toISOString().split('T')[0];
+          try {
+            const qOpen = query(collection(db, 'historial'), where('equipoId', '==', editingEquipo.id));
+            const snapOpen = await getDocs(qOpen);
+            const updates: Promise<any>[] = [];
+            snapOpen.docs.forEach((d) => {
+              const data = d.data();
+              const docName = data.usuarioAsignado || data.usuarioAsignadoNombre;
+              if (docName && docName.toLowerCase().trim() === prevUser.toLowerCase() && !data.fechaFinAsignacion) {
+                updates.push(
+                  updateDoc(doc(db, 'historial', d.id), {
+                    fechaFinAsignacion: fechaFin,
+                    motivoFin: 'Devolución de equipo / Desasignación',
+                    descripcion: data.descripcion 
+                      ? `${data.descripcion} [Devuelto a inventario el ${formatDate(fechaFin)}]`
+                      : `Custodia concluida el ${formatDate(fechaFin)}. Equipo devuelto a inventario.`,
+                    actualizadoEn: serverTimestamp()
+                  })
+                );
+              }
+            });
+            if (updates.length > 0) await Promise.all(updates);
+
+            await addDoc(collection(db, 'historial'), {
+              equipoId: editingEquipo.id,
+              accion: 'Devolución de Equipo / Fin de Custodia',
+              usuarioAsignado: prevUser,
+              usuarioAsignadoPuesto: (editingEquipo as any).usuarioAsignadoPuesto || '',
+              usuarioAsignadoDireccion: (editingEquipo as any).usuarioAsignadoDireccion || editingEquipo.area || '',
+              usuarioAsignadoNoEmpleado: (editingEquipo as any).usuarioAsignadoNoEmpleado || '',
+              usuarioAsignadoTipo: (editingEquipo as any).usuarioAsignadoTipo || 'Interno',
+              fechaInicioAsignacion: (editingEquipo as any).fechaInicioAsignacion || '',
+              fechaFinAsignacion: fechaFin,
+              motivoFin: 'Equipo desasignado / Devuelto a inventario',
+              descripcion: `Custodia concluida. Equipo entregado por ${prevUser} y disponible en inventario.`,
+              usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+              usuarioEmail: user?.email || '',
+              fecha: new Date(fechaFin + 'T12:00:00'),
+              creadoEn: serverTimestamp(),
+            });
+          } catch (err) {
+            console.error('Error cerrando custodia previa en handleSubmit:', err);
+          }
+
+          updatedHistorialAsignaciones = updatedHistorialAsignaciones.map((ha: any) => {
+            const haName = ha.usuarioNombre || ha.usuarioAsignado;
+            if (haName && haName.toLowerCase().trim() === prevUser.toLowerCase() && !ha.fechaFin) {
+              return { ...ha, fechaFin: fechaFin, motivoFin: 'Devolución de equipo' };
+            }
+            return ha;
+          });
+
+        } else if (isNewAssignment && nextUser) {
+          try {
+            await addDoc(collection(db, 'historial'), {
+              equipoId: editingEquipo.id,
+              accion: 'Asignación de Equipo',
+              usuarioAsignado: nextUser,
+              usuarioAsignadoId: finalFormData.usuarioAsignadoId || '',
+              descripcion: `Equipo asignado a ${nextUser}.`,
+              usuarioResponsable: userData?.nombreCompleto || user?.displayName || user?.email || 'Administrador TI',
+              usuarioEmail: user?.email || '',
+              fecha: finalFormData.fechaInicioAsignacion ? new Date(finalFormData.fechaInicioAsignacion + 'T12:00:00') : serverTimestamp(),
+              fechaInicioAsignacion: finalFormData.fechaInicioAsignacion || new Date().toISOString().split('T')[0],
+              fechaFinAsignacion: '',
+              usuarioAsignadoPuesto: finalFormData.usuarioAsignadoPuesto || finalFormData.area || '',
+              usuarioAsignadoDireccion: finalFormData.usuarioAsignadoDireccion || finalFormData.ubicacion || '',
+              usuarioAsignadoTipo: finalFormData.usuarioAsignadoTipo || 'Interno',
+              usuarioAsignadoNoEmpleado: finalFormData.usuarioAsignadoNoEmpleado || '',
+              creadoEn: serverTimestamp(),
+            });
+          } catch (err) {
+            console.error('Error guardando asignación en handleSubmit:', err);
+          }
+
+          updatedHistorialAsignaciones.push({
+            usuarioNombre: nextUser,
+            usuarioId: finalFormData.usuarioAsignadoId || '',
+            fechaInicio: finalFormData.fechaInicioAsignacion || new Date().toISOString().split('T')[0],
+            motivo: 'Asignación de equipo',
+            tipo: finalFormData.usuarioAsignadoTipo || 'Interno',
+            puesto: finalFormData.usuarioAsignadoPuesto || '',
+            direccion: finalFormData.usuarioAsignadoDireccion || '',
+            noEmpleado: finalFormData.usuarioAsignadoNoEmpleado || '',
+          });
+        }
+
+        finalFormData.historialAsignaciones = updatedHistorialAsignaciones;
         const sanitizedFields = sanitizeEquipoUpdatePayload(finalFormData);
         await updateDoc(docRef, {
           ...sanitizedFields,
           actualizadoEn: serverTimestamp()
         });
+
+        if (viewingEquipo && viewingEquipo.id === editingEquipo.id) {
+          setViewingEquipo(prev => prev ? ({ ...prev, ...sanitizedFields } as any) : prev);
+          try {
+            const qHistory = query(
+              collection(db, 'historial'), 
+              where('equipoId', '==', editingEquipo.id),
+              orderBy('fecha', 'desc')
+            );
+            const snapHistory = await getDocs(qHistory);
+            setDetailsHistory(snapHistory.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+          } catch (e) {
+            console.warn("Error refreshing history in handleSubmit:", e);
+          }
+        }
         
         // Log to history with field-level audit trail
         const fieldDiffs = computeFieldDiffs(editingEquipo, finalFormData);
         const changesSummaryText = fieldDiffs.length > 0
           ? `Auditoría: Se modificaron ${fieldDiffs.length} campo(s): ` + fieldDiffs.map(d => `${d.etiqueta} [${d.valorAnterior} ➔ ${d.valorNuevo}]`).join('; ')
           : `Actualización de expediente de hardware (${finalFormData.serviceTag || ''}).`;
-
-        if (editingEquipo.usuarioAsignadoId !== finalFormData.usuarioAsignadoId || editingEquipo.usuarioAsignadoNombre !== finalFormData.usuarioAsignadoNombre) {
-          await addDoc(collection(db, 'historial'), {
-            equipoId: editingEquipo.id,
-            accion: 'Asignación',
-            usuarioAsignado: finalFormData.usuarioAsignadoNombre || 'Disponible',
-            descripcion: finalFormData.usuarioAsignadoNombre
-              ? `Equipo asignado a ${finalFormData.usuarioAsignadoNombre}.`
-              : `Equipo desasignado (Disponible).`,
-            usuarioResponsable: user?.displayName || user?.email,
-            usuarioEmail: user?.email || '',
-            fecha: serverTimestamp(),
-            fechaInicioAsignacion: finalFormData.fechaInicioAsignacion || '',
-            fechaFinAsignacion: finalFormData.fechaFinAsignacion || '',
-            usuarioAsignadoPuesto: finalFormData.usuarioAsignadoPuesto || finalFormData.area || '',
-            usuarioAsignadoDireccion: finalFormData.usuarioAsignadoDireccion || finalFormData.ubicacion || '',
-            usuarioAsignadoTipo: finalFormData.usuarioAsignadoTipo || 'Interno',
-            usuarioAsignadoNoEmpleado: finalFormData.usuarioAsignadoNoEmpleado || '',
-          });
-        }
 
         await addDoc(collection(db, 'historial'), {
           equipoId: editingEquipo.id,
@@ -3579,20 +4219,30 @@ export default function Equipos() {
                         </p>
                       </div>
                       {(isAdmin || isSupport) && (
-                        <button
-                          type="button"
-                          onClick={handleOpenAddPastAssignment}
-                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
-                        >
-                          <UserPlus size={16} />
-                          + Registrar Asignación Antigua
-                        </button>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={handleOpenReassignModal}
+                            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
+                          >
+                            <ArrowRightLeft size={16} />
+                            {viewingEquipo.usuarioAsignadoNombre ? 'Reasignar Equipo' : 'Asignar a Colaborador'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleOpenAddPastAssignment}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-98"
+                          >
+                            <UserPlus size={14} />
+                            Registrar Asignación Antigua
+                          </button>
+                        </div>
                       )}
                     </div>
 
                     {/* Tarjeta del Responsable Actual */}
                     <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm transition-all hover:shadow-md">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-100 dark:border-slate-800">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-slate-100 dark:border-slate-800">
                         <div className="flex items-center gap-5">
                           <div className={cn(
                             "h-16 w-16 rounded-2xl flex items-center justify-center text-2xl font-bold font-sans",
@@ -3639,22 +4289,60 @@ export default function Equipos() {
                           </div>
                         </div>
 
-                        {viewingEquipo.usuarioAsignadoNombre && (viewingEquipo as any).fechaInicioAsignacion && (
-                          <div className="bg-slate-50 dark:bg-slate-800/70 px-5 py-3.5 rounded-2xl border border-slate-100 dark:border-slate-700 text-right min-w-[200px]">
-                            <span className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider text-left md:text-right mb-1">
-                              Período de Posesión Actual
-                            </span>
-                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-start md:justify-end gap-1.5 font-sans">
-                              📅 {(viewingEquipo as any).fechaInicioAsignacion ? formatDate((viewingEquipo as any).fechaInicioAsignacion) : 'No registrada'}
-                              { (viewingEquipo as any).fechaFinAsignacion ? ` al ${formatDate((viewingEquipo as any).fechaFinAsignacion)}` : ' - Presente' }
-                            </p>
-                            {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion) && (
-                              <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 font-sans block mt-0.5 text-left md:text-right">
-                                Tiempo en custodia: {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion)}
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-end gap-3 flex-wrap">
+                          {viewingEquipo.usuarioAsignadoNombre && (viewingEquipo as any).fechaInicioAsignacion && (
+                            <div className="bg-slate-50 dark:bg-slate-800/70 px-5 py-3.5 rounded-2xl border border-slate-100 dark:border-slate-700 text-left sm:text-right min-w-[200px]">
+                              <span className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">
+                                Período de Posesión Actual
                               </span>
-                            )}
-                          </div>
-                        )}
+                              <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-start sm:justify-end gap-1.5 font-sans">
+                                📅 {(viewingEquipo as any).fechaInicioAsignacion ? formatDate((viewingEquipo as any).fechaInicioAsignacion) : 'No registrada'}
+                                { (viewingEquipo as any).fechaFinAsignacion ? ` al ${formatDate((viewingEquipo as any).fechaFinAsignacion)}` : ' - Presente' }
+                              </p>
+                              {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion) && (
+                                <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 font-sans block mt-0.5">
+                                  Tiempo en custodia: {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {(isAdmin || isSupport) && (
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {viewingEquipo.usuarioAsignadoNombre ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={handleOpenReassignModal}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-bold shadow-sm shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
+                                    title="Reasignar a otra persona y concluir la custodia de la persona actual"
+                                  >
+                                    <ArrowRightLeft size={14} />
+                                    Reasignar Equipo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={handleOpenReleaseModal}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-98"
+                                    title="El colaborador entregó el equipo; regresa a disponible en almacén"
+                                  >
+                                    <UserMinus size={14} />
+                                    Registrar Devolución
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={handleOpenReassignModal}
+                                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
+                                >
+                                  <UserPlus size={15} />
+                                  Asignar a Colaborador
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {viewingEquipo.usuarioAsignadoNombre ? (
@@ -3807,14 +4495,11 @@ export default function Equipos() {
                           {(isAdmin || isSupport) && (
                             <button
                               type="button"
-                              onClick={() => {
-                                handleOpenAddPastAssignment();
-                                setHistoryFormData(prev => ({ ...prev, esAsignacionActual: true }));
-                              }}
-                              className="inline-flex items-center gap-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-4 py-2 text-xs font-bold transition-all cursor-pointer"
+                              onClick={handleOpenReassignModal}
+                              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
                             >
-                              <UserPlus size={14} />
-                              Asignar Responsable Actual
+                              <UserPlus size={15} />
+                              Asignar a un Colaborador
                             </button>
                           )}
                         </div>
@@ -3838,14 +4523,24 @@ export default function Equipos() {
                             {assignmentHistoryList.length} {assignmentHistoryList.length === 1 ? 'Registro de Custodia' : 'Registros de Custodia'}
                           </span>
                           {(isAdmin || isSupport) && (
-                            <button
-                              type="button"
-                              onClick={handleOpenAddPastAssignment}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
-                            >
-                              <UserPlus size={13} />
-                              Agregar Asignación Antigua
-                            </button>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={handleOpenReassignModal}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
+                              >
+                                <ArrowRightLeft size={13} />
+                                {viewingEquipo.usuarioAsignadoNombre ? 'Reasignar Equipo' : 'Nueva Asignación'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleOpenAddPastAssignment}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
+                              >
+                                <UserPlus size={13} />
+                                Agregar Asignación Antigua
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -3879,9 +4574,31 @@ export default function Equipos() {
                                       </span>
 
                                       {h.isCurrentActive ? (
-                                        <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
-                                          <CheckCircle2 size={10} /> En Uso Actual
-                                        </span>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                                            <CheckCircle2 size={10} /> En Uso Actual
+                                          </span>
+                                          {(isAdmin || isSupport) && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={handleOpenReassignModal}
+                                                className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide font-sans bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1 cursor-pointer transition-colors"
+                                                title="Reasignar este equipo a otra persona"
+                                              >
+                                                <ArrowRightLeft size={10} /> Reasignar
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={handleOpenReleaseModal}
+                                                className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide font-sans bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 flex items-center gap-1 cursor-pointer transition-colors"
+                                                title="Registrar devolución de equipo (Concluir período)"
+                                              >
+                                                <UserMinus size={10} /> Concluir Custodia
+                                              </button>
+                                            </>
+                                          )}
+                                        </div>
                                       ) : (
                                         <span className="px-2 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center gap-1">
                                           <Clock size={10} /> Asignación Concluida
@@ -5948,6 +6665,18 @@ export default function Equipos() {
                           onChange={(e) => setFormData({ ...formData, usuarioAsignadoNombre: e.target.value })}
                           className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-800 focus:outline-none transition-all font-sans font-medium"
                         />
+
+                        {editingEquipo?.usuarioAsignadoNombre && formData.usuarioAsignadoNombre && formData.usuarioAsignadoNombre.trim().toLowerCase() !== editingEquipo.usuarioAsignadoNombre.trim().toLowerCase() && (
+                          <div className="mt-3 p-3.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-start gap-2.5 text-xs text-indigo-900 dark:text-indigo-200">
+                            <ArrowRightLeft size={16} className="text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                              <span className="font-bold block">Trazabilidad de Reasignación Automática:</span>
+                              <p className="text-[11px] leading-relaxed text-indigo-800 dark:text-indigo-300">
+                                Este equipo estaba asignado a <strong>{editingEquipo.usuarioAsignadoNombre}</strong>. Al guardar los cambios, el sistema generará automáticamente un registro histórico con fecha de término para <strong>{editingEquipo.usuarioAsignadoNombre}</strong> y creará la nueva entrada para <strong>{formData.usuarioAsignadoNombre}</strong>, preservando el histórico completo.
+                              </p>
+                            </div>
+                          </div>
+                        )}
                         
                         <div className="mt-2.5">
                           <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block mb-2">O seleccionar de la plataforma:</span>
@@ -7016,7 +7745,551 @@ export default function Equipos() {
         )}
       </AnimatePresence>
 
-      {/* MODAL: INTERPRETACIÓN Y REPORTE IA */}
+      {/* MODAL / DRAWER: REASIGNACIÓN DE EQUIPO (FINALIZAR ANTERIOR Y ASIGNAR A NUEVA PERSONA) */}
+      <AnimatePresence>
+        {isReassignModalOpen && viewingEquipo && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-end font-sans">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !isSavingReassign && setIsReassignModalOpen(false)}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+            />
+
+            <motion.div 
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+              className="relative h-full w-full max-w-2xl bg-white dark:bg-slate-900 border-l border-slate-100 dark:border-slate-800 shadow-2xl flex flex-col z-10 font-sans"
+            >
+              {/* Header */}
+              <div className="p-6 md:p-7 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-900/50">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <ArrowRightLeft size={22} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white font-sans flex items-center gap-2">
+                      <span>Reasignación y Custodia de Equipo</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-sans mt-0.5">
+                      {viewingEquipo.usuarioAsignadoNombre 
+                        ? `Finaliza la custodia de ${viewingEquipo.usuarioAsignadoNombre} y registra la nueva persona asignada.`
+                        : `Asigna este equipo disponible a un nuevo colaborador.`}
+                    </p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => !isSavingReassign && setIsReassignModalOpen(false)}
+                  disabled={isSavingReassign}
+                  className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              {/* Form Content */}
+              <form onSubmit={handleExecuteReassign} className="flex-1 overflow-y-auto p-6 md:p-7 space-y-6">
+                {/* Badge con información del equipo actual */}
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400 block mb-0.5">
+                      Activo a Reasignar
+                    </span>
+                    <strong className="text-slate-900 dark:text-white font-sans text-sm">
+                      {viewingEquipo.marca} {viewingEquipo.modelo}
+                    </strong>
+                    <span className="text-slate-500 dark:text-slate-400 font-mono text-[11px] block">
+                      S/N: {viewingEquipo.numeroSerie || viewingEquipo.serviceTag || 'No registrado'}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400 block mb-0.5">
+                      Estado Actual
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                      {viewingEquipo.estado}
+                    </span>
+                  </div>
+                </div>
+
+                {/* PASO 1: CIERRE DE CUSTODIA DEL COLABORADOR ANTERIOR */}
+                {viewingEquipo.usuarioAsignadoNombre ? (
+                  <div className="p-5 rounded-2xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/40 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-6 h-6 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center justify-center">1</span>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900 dark:text-rose-300">
+                          Finalizar Custodia de la Persona que Entregó
+                        </h4>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800">
+                        Custodio Saliente
+                      </span>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-rose-200/70 dark:border-rose-900/50">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 flex items-center justify-center font-bold text-base shrink-0">
+                          {viewingEquipo.usuarioAsignadoNombre.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <strong className="text-sm font-bold text-slate-900 dark:text-white truncate block">
+                            {viewingEquipo.usuarioAsignadoNombre}
+                          </strong>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto'} {viewingEquipo.area ? `• ${viewingEquipo.area}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                      <div>
+                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                          Fecha en que Entregó el Equipo <span className="text-rose-500">*</span>
+                        </label>
+                        <input 
+                          type="date"
+                          required
+                          value={reassignFormData.fechaFinAnterior}
+                          onChange={(e) => setReassignFormData({ ...reassignFormData, fechaFinAnterior: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white focus:border-rose-600 dark:focus:border-rose-500 focus:outline-none"
+                        />
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 block">
+                          Fecha en que finalizó su relación o devolvió el equipo.
+                        </span>
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                          Motivo de Conclusión de Custodia <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                          required
+                          value={reassignFormData.motivoFinAnterior}
+                          onChange={(e) => setReassignFormData({ ...reassignFormData, motivoFinAnterior: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white focus:border-rose-600 dark:focus:border-rose-500 focus:outline-none"
+                        >
+                          <option value="Baja / Salida de la empresa">Baja / Salida de la empresa</option>
+                          <option value="Fin de proyecto o contrato">Fin de proyecto o contrato</option>
+                          <option value="Cambio / Renovación de equipo">Cambio / Renovación de equipo</option>
+                          <option value="Devolución voluntaria">Devolución voluntaria</option>
+                          <option value="Reestructuración de área">Reestructuración de área</option>
+                          <option value="Otro">Otro motivo</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                        Notas de Entrega del Colaborador Saliente
+                      </label>
+                      <input 
+                        type="text"
+                        value={reassignFormData.observacionesFinAnterior}
+                        onChange={(e) => setReassignFormData({ ...reassignFormData, observacionesFinAnterior: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-900 dark:text-white focus:border-rose-600 focus:outline-none"
+                        placeholder="Ej. Entregó cargador original, equipo formateado y sin golpes."
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40 text-xs text-blue-800 dark:text-blue-300 flex items-center gap-3">
+                    <Package size={20} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                    <div>
+                      <strong className="block font-bold">El equipo no tiene custodio activo actualmente</strong>
+                      <span>Se registrará la asignación inicial directamente para el nuevo colaborador.</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* PASO 2: ASIGNACIÓN A LA NUEVA PERSONA */}
+                <div className="p-5 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center">
+                        {viewingEquipo.usuarioAsignadoNombre ? '2' : '1'}
+                      </span>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-300">
+                        Nueva Asignación (Colaborador que Recibe el Equipo)
+                      </h4>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800">
+                      Nuevo Custodio
+                    </span>
+                  </div>
+
+                  {/* Selector Directorio vs Manual */}
+                  <div className="p-1 bg-white dark:bg-slate-800 rounded-xl border border-indigo-100 dark:border-indigo-900/40 flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setReassignFormData(prev => ({ ...prev, manualUserEntry: false }))}
+                      className={cn(
+                        "flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                        !reassignFormData.manualUserEntry 
+                          ? "bg-indigo-600 text-white shadow-xs" 
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      )}
+                    >
+                      <UserCheck size={14} />
+                      Directorio de Colaboradores
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReassignFormData(prev => ({ ...prev, manualUserEntry: true }))}
+                      className={cn(
+                        "flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                        reassignFormData.manualUserEntry 
+                          ? "bg-indigo-600 text-white shadow-xs" 
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      )}
+                    >
+                      <User size={14} />
+                      Ingreso Manual (Nuevo Ingreso / Externo)
+                    </button>
+                  </div>
+
+                  {!reassignFormData.manualUserEntry && (
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-indigo-800 dark:text-indigo-400">
+                        Seleccionar Colaborador del Directorio
+                      </label>
+                      <select
+                        value={reassignFormData.selectedUserId}
+                        onChange={(e) => handleSelectReassignUser(e.target.value)}
+                        className="w-full rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-indigo-600 focus:outline-none"
+                      >
+                        <option value="">-- Elige un colaborador o ingresa manualmente --</option>
+                        {usuarios.map(u => (
+                          <option key={u.id} value={u.id}>
+                            {u.nombreCompleto} {u.puesto ? `(${u.puesto})` : ''} {u.area ? `- ${u.area}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                      Nombre Completo del Nuevo Titular <span className="text-rose-500">*</span>
+                    </label>
+                    <input 
+                      type="text"
+                      required
+                      value={reassignFormData.nuevoUsuarioNombre}
+                      onChange={(e) => setReassignFormData({ ...reassignFormData, nuevoUsuarioNombre: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-sans font-medium"
+                      placeholder="Ej. Ing. Carlos Mendoza Ruiz"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">Tipo de Colaborador</label>
+                      <select
+                        value={reassignFormData.nuevoUsuarioTipo}
+                        onChange={(e) => setReassignFormData({ ...reassignFormData, nuevoUsuarioTipo: e.target.value as any })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-sans"
+                      >
+                        <option value="Interno">Interno</option>
+                        <option value="Externo">Externo</option>
+                        <option value="Prestador de Servicios">Prestador de Servicios</option>
+                        <option value="Tercero">Tercero / Contratista</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">No. de Empleado</label>
+                      <input 
+                        type="text"
+                        value={reassignFormData.nuevoUsuarioNoEmpleado}
+                        onChange={(e) => setReassignFormData({ ...reassignFormData, nuevoUsuarioNoEmpleado: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-mono font-bold"
+                        placeholder="Ej. 10452"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">Puesto / Cargo</label>
+                      <input 
+                        type="text"
+                        value={reassignFormData.nuevoUsuarioPuesto}
+                        onChange={(e) => setReassignFormData({ ...reassignFormData, nuevoUsuarioPuesto: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-sans"
+                        placeholder="Ej: Analista de Sistemas"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">Dirección o Área</label>
+                      <input 
+                        type="text"
+                        value={reassignFormData.nuevoUsuarioDireccion}
+                        onChange={(e) => setReassignFormData({ ...reassignFormData, nuevoUsuarioDireccion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-sans"
+                        placeholder="Ej: Dirección de TI / Salud"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">Ubicación Física / Sede</label>
+                      <input 
+                        type="text"
+                        value={reassignFormData.nuevoUsuarioUbicacion}
+                        onChange={(e) => setReassignFormData({ ...reassignFormData, nuevoUsuarioUbicacion: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-sans"
+                        placeholder="Ej: Corporativo Plaza Carso / Piso 3"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">Correo Electrónico (Opcional)</label>
+                      <input 
+                        type="email"
+                        value={reassignFormData.nuevoUsuarioCorreo}
+                        onChange={(e) => setReassignFormData({ ...reassignFormData, nuevoUsuarioCorreo: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-sans"
+                        placeholder="colaborador@fundacioncarlosslim.org"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Fecha de Entrega a la Nueva Persona */}
+                  <div className="p-4 rounded-xl bg-white dark:bg-slate-800/80 border border-indigo-200/80 dark:border-indigo-900/60 space-y-2">
+                    <label className="block text-[10px] font-bold uppercase tracking-widest text-indigo-900 dark:text-indigo-300">
+                      Fecha en que se Entregó al Nuevo Colaborador <span className="text-rose-500">*</span>
+                    </label>
+                    <input 
+                      type="date"
+                      required
+                      value={reassignFormData.nuevaFechaInicio}
+                      onChange={(e) => setReassignFormData({ ...reassignFormData, nuevaFechaInicio: e.target.value })}
+                      className="w-full rounded-xl border border-indigo-200 dark:border-indigo-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none"
+                    />
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
+                      📅 Puedes registrar cualquier fecha en la que se le entregó el equipo a esta nueva persona (incluso días después de la entrega del colaborador anterior).
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                      Observaciones de la Nueva Asignación
+                    </label>
+                    <textarea 
+                      rows={2}
+                      value={reassignFormData.observacionesNuevaAsignacion}
+                      onChange={(e) => setReassignFormData({ ...reassignFormData, observacionesNuevaAsignacion: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-none font-sans"
+                      placeholder="Ej. Asignación por inicio de actividades en proyecto de TI."
+                    />
+                  </div>
+                </div>
+
+                {/* Footer Buttons */}
+                <div className="pt-4 flex gap-4">
+                  <button 
+                    type="button"
+                    disabled={isSavingReassign}
+                    onClick={() => setIsReassignModalOpen(false)}
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-3 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={isSavingReassign}
+                    className="flex-[2] rounded-xl bg-indigo-600 py-3 font-bold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-700 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    {isSavingReassign ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        Procesando Reasignación...
+                      </>
+                    ) : (
+                      <>
+                        <ArrowRightLeft size={16} />
+                        Confirmar Reasignación de Equipo
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: REGISTRAR DEVOLUCIÓN DE EQUIPO (FINALIZAR PERÍODO Y PASAR A DISPONIBLE) */}
+      <AnimatePresence>
+        {isReleaseModalOpen && viewingEquipo && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 font-sans">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !isSavingRelease && setIsReleaseModalOpen(false)}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+            />
+
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0, y: 15 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 15 }}
+              className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-[28px] border border-slate-100 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col z-10 font-sans"
+            >
+              {/* Header */}
+              <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-amber-50/50 dark:bg-amber-950/20">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <UserMinus size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white font-sans">
+                      Registrar Devolución de Equipo
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-sans mt-0.5">
+                      Concluye el período de custodia y regresa el equipo a disponible.
+                    </p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => !isSavingRelease && setIsReleaseModalOpen(false)}
+                  disabled={isSavingRelease}
+                  className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Form Content */}
+              <form onSubmit={handleExecuteRelease} className="p-6 space-y-5">
+                {/* Info Card Colaborador actual */}
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Custodio que Entrega el Activo
+                    </span>
+                    <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                      Fin de Período
+                    </span>
+                  </div>
+                  <strong className="text-sm font-bold text-slate-900 dark:text-white block font-sans">
+                    {viewingEquipo.usuarioAsignadoNombre}
+                  </strong>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1 font-sans">
+                    <span>{(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto'}</span>
+                    {viewingEquipo.area && <span>• {viewingEquipo.area}</span>}
+                    <span>• {viewingEquipo.marca} {viewingEquipo.modelo}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                      Fecha de Entrega / Devolución <span className="text-rose-500">*</span>
+                    </label>
+                    <input 
+                      type="date"
+                      required
+                      value={releaseFormData.fechaDevolucion}
+                      onChange={(e) => setReleaseFormData({ ...releaseFormData, fechaDevolucion: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-white focus:border-amber-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                      Motivo de Devolución <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      required
+                      value={releaseFormData.motivoDevolucion}
+                      onChange={(e) => setReleaseFormData({ ...releaseFormData, motivoDevolucion: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white focus:border-amber-600 focus:outline-none"
+                    >
+                      <option value="Baja / Salida de la empresa">Baja / Salida de la empresa</option>
+                      <option value="Fin de proyecto o contrato">Fin de proyecto o contrato</option>
+                      <option value="Cambio / Renovación de equipo">Cambio / Renovación de equipo</option>
+                      <option value="Devolución voluntaria">Devolución voluntaria</option>
+                      <option value="Reubicación de puesto">Reubicación de puesto</option>
+                      <option value="Otro">Otro motivo</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-600 dark:text-slate-400">
+                    Estado Físico y Observaciones de Entrega
+                  </label>
+                  <textarea 
+                    rows={3}
+                    value={releaseFormData.observaciones}
+                    onChange={(e) => setReleaseFormData({ ...releaseFormData, observaciones: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:border-amber-600 focus:outline-none font-sans"
+                    placeholder="Ej. El colaborador entregó el equipo con cargador y accesorios en buen estado físico."
+                  />
+                </div>
+
+                {/* Banner de acceso rápido a Reasignación */}
+                <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/40 flex items-center justify-between gap-3 text-xs">
+                  <div className="text-indigo-950 dark:text-indigo-300">
+                    <strong className="block font-bold">¿Ya tienes a quién entregarle este equipo?</strong>
+                    <span className="text-[11px] text-indigo-700/80 dark:text-indigo-400/80">
+                      Puedes transferirlo directamente a un nuevo colaborador.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsReleaseModalOpen(false);
+                      handleOpenReassignModal();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs whitespace-nowrap cursor-pointer transition-colors shadow-xs"
+                  >
+                    Ir a Reasignación
+                  </button>
+                </div>
+
+                {/* Footer Buttons */}
+                <div className="pt-2 flex gap-3">
+                  <button 
+                    type="button"
+                    disabled={isSavingRelease}
+                    onClick={() => setIsReleaseModalOpen(false)}
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-2.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={isSavingRelease}
+                    className="flex-[2] rounded-xl bg-amber-600 hover:bg-amber-700 py-2.5 text-xs font-bold text-white shadow-md shadow-amber-600/20 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    {isSavingRelease ? (
+                      <>
+                        <Loader2 size={15} className="animate-spin" />
+                        Registrando Devolución...
+                      </>
+                    ) : (
+                      <>
+                        <UserMinus size={15} />
+                        Confirmar Devolución (Regresar a Inventario)
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {isAiModalOpen && viewingEquipo && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 md:p-6 font-sans">
