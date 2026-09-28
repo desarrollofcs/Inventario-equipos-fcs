@@ -30,7 +30,8 @@ import {
   ChevronRight,
   ArrowRight,
   MoreVertical,
-  LayoutDashboard
+  LayoutDashboard,
+  PackageCheck
 } from 'lucide-react';
 import { ActivityDashboard } from '../components/ActivityDashboard';
 import { Equipo, Usuario, Alerta } from '../types';
@@ -379,13 +380,23 @@ export default function Dashboard() {
       filterKey: 'Todos' 
     },
     { 
+      title: 'Disponibles', 
+      value: equipos.filter(e => e.estado === 'Disponible').length, 
+      subtext: `${equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'Disponible').length / equipos.length) * 100) : 0}% listos para entrega`,
+      icon: <PackageCheck />, 
+      color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400', 
+      barColor: 'bg-emerald-500',
+      percentage: equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'Disponible').length / equipos.length) * 100) : 0,
+      filterKey: 'Disponible' 
+    },
+    { 
       title: 'En uso', 
       value: equipos.filter(e => e.estado === 'En uso').length, 
-      subtext: `${equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En uso').length / equipos.length) * 100) : 100}% del inventario`,
+      subtext: `${equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En uso').length / equipos.length) * 100) : 0}% del inventario`,
       icon: <CheckCircle />, 
-      color: 'bg-green-50 text-green-600 dark:bg-green-950/40 dark:text-green-400', 
-      barColor: 'bg-green-600',
-      percentage: equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En uso').length / equipos.length) * 100) : 100,
+      color: 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-400', 
+      barColor: 'bg-sky-500',
+      percentage: equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En uso').length / equipos.length) * 100) : 0,
       filterKey: 'En uso' 
     },
     { 
@@ -794,7 +805,7 @@ export default function Dashboard() {
           </div>
 
           {/* Stats Grid */}
-          <div className="grid gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-4 sm:gap-6 grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
         {stats.map((stat, i) => (
           <StatCard 
             key={i} 
