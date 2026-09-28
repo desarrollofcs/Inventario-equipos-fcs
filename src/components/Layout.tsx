@@ -92,10 +92,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const q = query(collection(db, 'alertas'));
     const unsubscribe = onSnapshot(q, (snap) => {
-      // Filter active alerts
+      const storedResolved = (() => {
+        try {
+          const s = localStorage.getItem('alerts_resolved_local_ids');
+          return s ? (JSON.parse(s) as string[]) : [];
+        } catch {
+          return [];
+        }
+      })();
+
+      // Filter active alerts, strictly excluding resolved ones
       const activeAlerts = snap.docs
         .map(doc => ({ id: doc.id, ...doc.data() } as Alerta))
-        .filter(a => a.estado === 'Activa');
+        .filter(a => a.estado === 'Activa' && !storedResolved.includes(a.id));
       
       setActiveAlertsCount(activeAlerts.length);
       setActiveAlertsList(activeAlerts);

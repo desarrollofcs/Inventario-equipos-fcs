@@ -29,8 +29,10 @@ import {
   Bot,
   ChevronRight,
   ArrowRight,
-  MoreVertical
+  MoreVertical,
+  LayoutDashboard
 } from 'lucide-react';
+import { ActivityDashboard } from '../components/ActivityDashboard';
 import { Equipo, Usuario, Alerta } from '../types';
 import { cn, formatDate, getStatusColor } from '../lib/utils';
 import { buildEquipoFullExportData, createAndDownloadXlsx } from '../lib/exportUtils';
@@ -315,6 +317,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterEstado, setFilterEstado] = useState('Todos');
+  const [dashboardView, setDashboardView] = useState<'general' | 'actividad'>('general');
 
   // Strict scope filtering for non-admin users
   const equipos = React.useMemo(() => {
@@ -322,7 +325,16 @@ export default function Dashboard() {
   }, [userData, rawEquipos, user?.email]);
 
   const alertas = React.useMemo(() => {
-    return filterAlertasByScope(userData, rawAlertas, equipos, user?.email);
+    const storedResolved = (() => {
+      try {
+        const s = localStorage.getItem('alerts_resolved_local_ids');
+        return s ? (JSON.parse(s) as string[]) : [];
+      } catch {
+        return [];
+      }
+    })();
+    return filterAlertasByScope(userData, rawAlertas, equipos, user?.email)
+      .filter(a => a.estado === 'Activa' && !storedResolved.includes(a.id));
   }, [userData, rawAlertas, equipos, user?.email]);
 
   const tickets = React.useMemo(() => {
@@ -718,8 +730,71 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
+      {/* View Switcher Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+        <button
+          onClick={() => setDashboardView('general')}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer",
+            dashboardView === 'general'
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-350 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800"
+          )}
+        >
+          <LayoutDashboard size={15} />
+          <span>Vista General</span>
+        </button>
+        <button
+          onClick={() => setDashboardView('actividad')}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer relative",
+            dashboardView === 'actividad'
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-350 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800"
+          )}
+        >
+          <TrendingUp size={15} className={dashboardView === 'actividad' ? 'text-white' : 'text-emerald-500'} />
+          <span>Dashboard de Actividad (Recharts)</span>
+          <span className={cn(
+            "px-1.5 py-0.5 text-[9px] rounded-full font-extrabold uppercase",
+            dashboardView === 'actividad' ? "bg-white/20 text-white" : "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+          )}>
+            Nuevo
+          </span>
+        </button>
+      </div>
+
+      {dashboardView === 'actividad' ? (
+        <ActivityDashboard equipos={equipos} />
+      ) : (
+        <>
+          {/* Quick link banner to Activity Dashboard */}
+          <div 
+            onClick={() => setDashboardView('actividad')}
+            className="flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-blue-50 via-indigo-50 to-slate-50 dark:from-blue-950/30 dark:via-indigo-950/20 dark:to-slate-900/40 border border-blue-100 dark:border-blue-900/40 hover:border-blue-300 dark:hover:border-blue-700 transition-all cursor-pointer group shadow-2xs"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="h-10 w-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                <TrendingUp size={20} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-xs font-extrabold text-slate-900 dark:text-white">Nuevo Dashboard de Actividad Interactivo</h4>
+                  <span className="text-[10px] bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-extrabold px-2 py-0.5 rounded-full uppercase">Recharts</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Visualiza la distribución de equipos asignados vs. disponibles y el crecimiento del inventario en los últimos 6 meses.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 group-hover:translate-x-1 transition-transform shrink-0">
+              <span>Ver Gráficos</span>
+              <ArrowRight size={14} />
+            </div>
+          </div>
+
+          {/* Stats Grid */}
+          <div className="grid gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
         {stats.map((stat, i) => (
           <StatCard 
             key={i} 
@@ -984,6 +1059,8 @@ export default function Dashboard() {
           Ver todos los equipos <ArrowRight size={14} />
         </button>
       </div>
+    </>
+  )}
 
       {/* MODAL DE INTERPRETACIÓN CON IA */}
       <AnimatePresence>

@@ -466,7 +466,12 @@ export default function Alertas() {
       return sa;
     });
 
-    const activeDbAlerts = processedDbAlerts.filter(da => !deletedLocalIds.includes(da.id));
+    const activeDbAlerts = processedDbAlerts.filter(da => !deletedLocalIds.includes(da.id)).map(da => {
+      if (resolvedLocalIds.includes(da.id)) {
+        return { ...da, estado: 'Resuelta' };
+      }
+      return da;
+    });
 
     // If the user has any real equipment in their inventory, do not show mock alerts!
     // This ensures only 100% real alerts from their actual inventory are displayed.
@@ -635,14 +640,22 @@ export default function Alertas() {
   const handleResolveAlert = async (alert: RichAlerta) => {
     const nowStr = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
     
+    // Immediate optimistic update so it vanishes from active views without lag
+    setResolvedLocalIds(prev => Array.from(new Set([...prev, alert.id])));
+    setRawDbAlerts(prev => prev.map(a => a.id === alert.id ? { ...a, estado: 'Resuelta', resueltaEn: new Date().toISOString() } : a));
+
     if (alert.isReal) {
       try {
         const docRef = doc(db, 'alertas', alert.id);
-        await updateDoc(docRef, { estado: 'Resuelta' });
+        await updateDoc(docRef, { 
+          estado: 'Resuelta',
+          resueltaEn: new Date().toISOString(),
+          resueltaPor: user?.email || 'Usuario'
+        });
         setRecentActivity(prev => [
           {
             id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-            text: `Alerta real resuelta: ${alert.tipoAlerta} (${alert.equipoId}).`,
+            text: `Alerta resuelta: ${alert.tipoAlerta} (${alert.equipoId}). Removida del panel activo.`,
             time: `Hoy, ${nowStr}`,
             type: 'success'
           },
@@ -653,11 +666,10 @@ export default function Alertas() {
       }
     } else {
       // Simulate resolution for sample templates
-      setResolvedLocalIds(prev => [...prev, alert.id]);
       setRecentActivity(prev => [
         {
           id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-          text: `Alerta resuelta: ${alert.tipoAlerta} en equipo ${alert.equipoId}.`,
+          text: `Alerta resuelta: ${alert.tipoAlerta} en equipo ${alert.equipoId}. Removida del panel activo.`,
           time: `Hoy, ${nowStr}`,
           type: 'success'
         },
