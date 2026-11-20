@@ -361,19 +361,6 @@ export default function Perfil() {
           actualizadoEn: serverTimestamp()
         }, { merge: true });
 
-        // Sync local session storage if present
-        const localSessionStr = sessionStorage.getItem('localUserSession') || localStorage.getItem('localUserSession');
-        if (localSessionStr) {
-          try {
-            const parsed = JSON.parse(localSessionStr);
-            const updated = { ...parsed, fotoPerfil: finalUrl };
-            sessionStorage.setItem('localUserSession', JSON.stringify(updated));
-            localStorage.setItem('localUserSession', JSON.stringify(updated));
-          } catch (e) {
-            console.warn("Failed to sync local session photo:", e);
-          }
-        }
-
         setSuccess('¡Foto de perfil guardada con éxito en la base de datos!');
       } else {
         // App logo settings in 'configuracion' collection
@@ -433,25 +420,6 @@ export default function Perfil() {
         }, { merge: true });
       }
 
-      // Sync local session storage if present
-      const localSessionStr = sessionStorage.getItem('localUserSession') || localStorage.getItem('localUserSession');
-      if (localSessionStr) {
-        try {
-          const parsed = JSON.parse(localSessionStr);
-          const updated = {
-            ...parsed,
-            displayName: formData.nombreCompleto,
-            telefono: formData.telefono,
-            puesto: formData.puesto,
-            area: formData.area,
-            fotoPerfil: formData.fotoPerfil
-          };
-          sessionStorage.setItem('localUserSession', JSON.stringify(updated));
-          localStorage.setItem('localUserSession', JSON.stringify(updated));
-        } catch (e) {
-          console.warn("Failed to sync local session data:", e);
-        }
-      }
 
       setSuccess('Perfil actualizado correctamente.');
       setIsEditing(false);

@@ -1,10 +1,70 @@
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, where, getDoc } from 'firebase/firestore';
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc, query, where, getDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { apiFetch } from '../services/apiClient';
 import { Alerta } from '../types';
 
 let lastSyncTimestamp = 0;
 let lastSyncResult: { success: boolean; count: number; message: string; alerts: Alerta[] } | null = null;
+
+// Unique key representing the condition for an equipment (warranty, policy, antivirus, or ticket)
+export function getAlertConditionKey(candidate: { equipoId: string; tipoAlerta?: string; ticketId?: string; folio?: string }): string {
+  const tipo = (candidate.tipoAlerta || '').toLowerCase();
+  let cat = 'general';
+  if (tipo.includes('garant')) cat = 'garantia';
+  else if (tipo.includes('póliz') || tipo.includes('poliz')) cat = 'poliza';
+  else if (tipo.includes('antivirus')) cat = 'antivirus';
+  else if (tipo.includes('ticket')) cat = `ticket_${candidate.ticketId || candidate.folio || 'ticket'}`;
+  return `${candidate.equipoId}_${cat}`;
+}
+
+// Function to resolve an alert permanently in Firestore and record the resolution record
+export async function markAlertAsResolved(alertId: string, equipoId: string, tipoAlerta: string, userEmail: string = 'Usuario'): Promise<void> {
+  const conditionKey = getAlertConditionKey({ equipoId, tipoAlerta });
+  const now = new Date().toISOString();
+  
+  // 1. Update the document in Firestore
+  try {
+    const docRef = doc(db, 'alertas', alertId);
+    await updateDoc(docRef, {
+      estado: 'Resuelta',
+      resueltaEn: now,
+      resueltaPor: userEmail
+    });
+  } catch (err) {
+    console.error("Error updating alert in Firestore:", err);
+  }
+
+  // 2. Persist the permanent resolution record in 'resoluciones_alertas'
+  try {
+    await setDoc(doc(db, 'resoluciones_alertas', conditionKey), {
+      equipoId,
+      tipoAlerta,
+      conditionKey,
+      resueltaEn: now,
+      resueltaPor: userEmail,
+      estado: 'Resuelta'
+    }, { merge: true });
+  } catch (err) {
+    console.error("Error persisting in resoluciones_alertas:", err);
+  }
+
+  // 3. Keep local fallback in localStorage
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = localStorage.getItem('alerts_resolved_local_ids');
+      const list: string[] = stored ? JSON.parse(stored) : [];
+      if (!list.includes(alertId)) list.push(alertId);
+      localStorage.setItem('alerts_resolved_local_ids', JSON.stringify(list));
+      
+      const storedKeys = localStorage.getItem('alerts_resolved_keys');
+      const keysList: string[] = storedKeys ? JSON.parse(storedKeys) : [];
+      if (!keysList.includes(conditionKey)) keysList.push(conditionKey);
+      localStorage.setItem('alerts_resolved_keys', JSON.stringify(keysList));
+    } catch (e) {
+      console.warn("Error saving to localStorage:", e);
+    }
+  }
+}
 
 export async function syncAlerts(enviarCorreo: boolean = false, force: boolean = false): Promise<{ success: boolean; count: number; message: string; alerts: Alerta[] }> {
   const nowMs = Date.now();
@@ -220,6 +280,18 @@ export async function syncAlerts(enviarCorreo: boolean = false, force: boolean =
       return existing.tipoAlerta === candidate.tipoAlerta;
     };
 
+    // Query permanent resolution records from Firestore
+    let resolucionesSnap: any = null;
+    try {
+      resolucionesSnap = await getDocs(collection(db, 'resoluciones_alertas'));
+    } catch (e) {
+      console.debug("Could not query resoluciones_alertas:", e);
+    }
+    const resolvedConditionKeys = new Set<string>();
+    if (resolucionesSnap && !resolucionesSnap.empty) {
+      resolucionesSnap.docs.forEach((d: any) => resolvedConditionKeys.add(d.id));
+    }
+
     // Check if the user already resolved this alert locally in localStorage
     const locallyResolvedIds = (() => {
       if (typeof window !== 'undefined') {
@@ -232,6 +304,46 @@ export async function syncAlerts(enviarCorreo: boolean = false, force: boolean =
       }
       return [];
     })();
+
+    if (typeof window !== 'undefined') {
+      try {
+        const storedKeys = localStorage.getItem('alerts_resolved_keys');
+        if (storedKeys) {
+          (JSON.parse(storedKeys) as string[]).forEach(k => resolvedConditionKeys.add(k));
+        }
+      } catch {}
+    }
+
+    // Populate resolvedConditionKeys from any existing 'Resuelta' alert documents in Firestore
+    // and sync back to resoluciones_alertas for permanent cross-device remembrance
+    for (const a of alertasActuales) {
+      if (a.estado === 'Resuelta' || locallyResolvedIds.includes(a.id)) {
+        const key = getAlertConditionKey(a);
+        resolvedConditionKeys.add(key);
+        setDoc(doc(db, 'resoluciones_alertas', key), {
+          equipoId: a.equipoId,
+          tipoAlerta: a.tipoAlerta,
+          conditionKey: key,
+          resueltaEn: a.creadaEn || new Date().toISOString(),
+          estado: 'Resuelta'
+        }, { merge: true }).catch(() => {});
+      }
+    }
+
+    // If any active document in alertas belongs to an already resolved condition key or locally resolved id:
+    // UPDATE IT IN FIRESTORE TO 'Resuelta' IMMEDIATELY!
+    for (const a of alertasActuales) {
+      if (a.estado !== 'Resuelta') {
+        const condKey = getAlertConditionKey(a);
+        if (resolvedConditionKeys.has(condKey) || locallyResolvedIds.includes(a.id)) {
+          a.estado = 'Resuelta';
+          updateDoc(doc(db, 'alertas', a.id), {
+            estado: 'Resuelta',
+            resueltaEn: new Date().toISOString()
+          }).catch(() => {});
+        }
+      }
+    }
 
     // 1. Delete ACTIVE alerts that no longer apply (e.g. warranty renewed, ticket resolved in tickets module)
     // NEVER delete alerts that the user marked as 'Resuelta', as they form the resolution audit trail.
@@ -247,18 +359,26 @@ export async function syncAlerts(enviarCorreo: boolean = false, force: boolean =
     }
     
     // 2. Synchronize new alerts:
-    // - If already exists and marked as 'Resuelta' (or in locallyResolvedIds), RESPECT USER RESOLUTION and DO NOT recreate it!
+    // - If condition is already in resolvedConditionKeys, RESPECT RESOLUTION and NEVER CREATE!
+    // - If already exists and marked as 'Resuelta' (or in locallyResolvedIds), DO NOT recreate it!
     // - If already exists and 'Activa', update days count/message in-place without duplicate insertion
     // - If it does not exist at all, add it as a new active alert
     const alertasRealmenteActivas: any[] = [];
 
     for (const nueva of nuevasAlertasAInsertar) {
+      const condKey = getAlertConditionKey(nueva);
+      if (resolvedConditionKeys.has(condKey)) {
+        // Permanently resolved! Skip completely.
+        continue;
+      }
+
       const match = alertasActuales.find(a => isSameAlertCondition(a, nueva));
 
       if (match) {
         if (match.estado === 'Resuelta' || locallyResolvedIds.includes(match.id)) {
           // The user already marked this alert as resolved!
           // DO NOT recreate or reopen it.
+          resolvedConditionKeys.add(condKey);
           continue;
         } else {
           // Update in-place if days, message or level changed slightly

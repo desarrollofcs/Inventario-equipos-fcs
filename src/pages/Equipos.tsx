@@ -18,6 +18,7 @@ import { db, storage } from '../lib/firebase';
 import { apiFetch } from '../services/apiClient';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { processAndUploadFile, openDocumentOrEvidence } from '../services/fileUploadService';
+import { AuthenticatedImage } from '../components/AuthenticatedImage';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { syncAlerts } from '../lib/alerts';
@@ -29,6 +30,7 @@ import {
   canUserExport 
 } from '../lib/permissions';
 import { sanitizeEquipoUpdatePayload } from '../lib/fieldSecurity';
+import { buildEquipoFullExportData, createAndDownloadCsv } from '../lib/exportUtils';
 import DeviceQuickConnections from '../components/DeviceQuickConnections';
 import { 
   Plus, 
@@ -68,6 +70,8 @@ import {
   ExternalLink,
   Paperclip,
   Upload,
+  Download,
+  ChevronDown,
   Eye,
   FileSpreadsheet,
   Wrench,
@@ -247,6 +251,31 @@ export default function Equipos() {
     setImportResult(null);
     setIsImporting(false);
     if (importFileRef.current) importFileRef.current.value = '';
+  };
+
+  // Estados y función para exportación de inventario a formato CSV
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+
+  const handleExportCsv = (onlyFiltered: boolean = true) => {
+    if (!canUserExport(userData, user?.email)) {
+      alert("No cuentas con permisos para exportar datos del inventario.");
+      return;
+    }
+
+    const dataToExport = onlyFiltered ? filteredEquipos : equipos;
+    if (dataToExport.length === 0) {
+      alert("No hay equipos disponibles para exportar con los filtros seleccionados.");
+      return;
+    }
+
+    const exportRows = dataToExport.map(buildEquipoFullExportData);
+    const dateStr = new Date().toISOString().split('T')[0];
+    const hasActiveFilters = Boolean(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos');
+    const typeLabel = onlyFiltered && hasActiveFilters ? 'Filtrado' : 'Completo';
+    const fileName = `Inventario_Equipos_TI_FCS_${typeLabel}_${dateStr}`;
+    
+    createAndDownloadCsv(exportRows, fileName);
+    setIsExportMenuOpen(false);
   };
 
   const handleDescargarPlantilla = () => {
@@ -3255,42 +3284,108 @@ export default function Equipos() {
           <p className="mt-1 text-slate-500 dark:text-slate-400 text-sm">Administra el inventario completo de hardware TI.</p>
         </div>
         
-        {isSupport && (
-          <div className="flex flex-wrap gap-2">
-            <button 
-              onClick={() => applyAxaInsurancePolicyToAll(false)}
-              disabled={updatingInsurance}
-              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
-              title="Aplicar Póliza Axa Seguros (Robo / Siniestro) a todos los equipos"
-            >
-              <ShieldAlert size={15} className="text-blue-400" />
-              {updatingInsurance ? 'Aplicando...' : 'Póliza Axa Seguros'}
-            </button>
-            <button 
-              onClick={() => applyTrendMicroAntivirusExceptPedro(false)}
-              disabled={updatingAntivirus}
-              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
-              title="Aplicar Antivirus Trend Micro (Apex One) a todos los equipos excepto Pedro Carrasco Campos"
-            >
-              <ShieldCheck size={15} className="text-teal-400" />
-              {updatingAntivirus ? 'Aplicando...' : 'Antivirus Trend Micro'}
-            </button>
-            <button 
-              onClick={() => setIsImportModalOpen(true)}
-              className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition-all cursor-pointer"
-            >
-              <FileSpreadsheet size={15} />
-              Importar Excel
-            </button>
-            <button 
-              onClick={() => handleOpenModal()}
-              className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-all cursor-pointer"
-            >
-              <Plus size={15} />
-              Nuevo Equipo
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canUserExport(userData, user?.email) && (
+            <div className="relative">
+              <button 
+                onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
+                className="flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all cursor-pointer"
+                title="Exportar inventario de equipos a archivo CSV para auditoría y reporte externo"
+              >
+                <Download size={15} className="text-blue-600 dark:text-blue-400" />
+                <span>Exportar CSV</span>
+                {(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos') ? (
+                  <span className="text-[10px] bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-extrabold px-1.5 py-0.5 rounded-full">
+                    {filteredEquipos.length} de {equipos.length}
+                  </span>
+                ) : (
+                  <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold px-1.5 py-0.5 rounded-full">
+                    {equipos.length}
+                  </span>
+                )}
+                <ChevronDown size={13} className={cn("text-slate-400 transition-transform duration-200", isExportMenuOpen && "rotate-180")} />
+              </button>
+
+              {isExportMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setIsExportMenuOpen(false)} />
+                  <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl py-2 z-40 text-left">
+                    <div className="px-3.5 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 mb-1 flex items-center justify-between">
+                      <span>Exportación CSV Auditoría</span>
+                      <span className="text-[9px] font-normal text-slate-400">Excel UTF-8 BOM</span>
+                    </div>
+                    <button
+                      onClick={() => handleExportCsv(true)}
+                      className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                          <span>Lista actual filtrada</span>
+                          {(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos') && (
+                            <span className="text-[9px] bg-blue-100 text-blue-700 dark:bg-blue-900/80 dark:text-blue-200 px-1 py-0.2 rounded font-bold">Activa</span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">Equipos visibles según filtros y búsqueda</div>
+                      </div>
+                      <span className="font-extrabold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/80 px-2 py-0.5 rounded-lg border border-blue-100 dark:border-blue-900/40">
+                        {filteredEquipos.length}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => handleExportCsv(false)}
+                      className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left border-t border-slate-100 dark:border-slate-800/60"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-800 dark:text-slate-100">Inventario completo</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">Todos los activos registrados en el sistema</div>
+                      </div>
+                      <span className="font-extrabold text-slate-600 dark:text-slate-400 text-xs bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-lg">
+                        {equipos.length}
+                      </span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {isSupport && (
+            <>
+              <button 
+                onClick={() => applyAxaInsurancePolicyToAll(false)}
+                disabled={updatingInsurance}
+                className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
+                title="Aplicar Póliza Axa Seguros (Robo / Siniestro) a todos los equipos"
+              >
+                <ShieldAlert size={15} className="text-blue-400" />
+                {updatingInsurance ? 'Aplicando...' : 'Póliza Axa Seguros'}
+              </button>
+              <button 
+                onClick={() => applyTrendMicroAntivirusExceptPedro(false)}
+                disabled={updatingAntivirus}
+                className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
+                title="Aplicar Antivirus Trend Micro (Apex One) a todos los equipos excepto Pedro Carrasco Campos"
+              >
+                <ShieldCheck size={15} className="text-teal-400" />
+                {updatingAntivirus ? 'Aplicando...' : 'Antivirus Trend Micro'}
+              </button>
+              <button 
+                onClick={() => setIsImportModalOpen(true)}
+                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition-all cursor-pointer"
+              >
+                <FileSpreadsheet size={15} />
+                Importar Excel
+              </button>
+              <button 
+                onClick={() => handleOpenModal()}
+                className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-all cursor-pointer"
+              >
+                <Plus size={15} />
+                Nuevo Equipo
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Summary Metrics Cards */}
@@ -7199,7 +7294,7 @@ export default function Equipos() {
                     {ticketFormData.evidenciaNombre && (
                       <div className="text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-xl max-w-sm truncate shadow-xs">
                         {ticketFormData.evidenciaUrl && ticketFormData.evidenciaNombre?.match(/\.(jpeg|jpg|png|webp|gif)$/i) && (
-                          <img 
+                          <AuthenticatedImage 
                             src={ticketFormData.evidenciaUrl} 
                             alt="Preview" 
                             className="h-6 w-6 rounded object-cover border border-slate-200 dark:border-slate-700 shrink-0" 
@@ -7405,11 +7500,10 @@ export default function Equipos() {
                           {/* Render preview if it is an image */}
                           {(viewingTicket.evidenciaNombre?.match(/\.(jpeg|jpg|png|gif|webp)$/i) || viewingTicket.evidenciaUrl?.startsWith('data:image/') || viewingTicket.evidenciaUrl?.match(/\.(jpeg|jpg|png|gif|webp)$/i)) ? (
                             <div className="mb-4 rounded-xl overflow-hidden border border-slate-200/50 dark:border-slate-700/50 max-h-36 bg-white dark:bg-slate-900 flex items-center justify-center">
-                              <img 
+                              <AuthenticatedImage 
                                 src={viewingTicket.evidenciaUrl} 
                                 alt="Evidencia" 
                                 className="object-cover max-h-36 w-full"
-                                referrerPolicy="no-referrer"
                               />
                             </div>
                           ) : null}

@@ -37,6 +37,14 @@ export async function getAuthHeaders(extraHeaders: Record<string, string> = {}):
     console.debug("No se pudo obtener App Check token para encabezados:", err);
   }
 
+  // 3. Encabezado de Sesión Concreta de Segundo Factor (Requirement #1 & #3)
+  if (typeof window !== 'undefined') {
+    const mfaSessionId = sessionStorage.getItem('mfaSessionId');
+    if (mfaSessionId) {
+      headers['X-MFA-Session'] = mfaSessionId;
+    }
+  }
+
   return headers;
 }
 

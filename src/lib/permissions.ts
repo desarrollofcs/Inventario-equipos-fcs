@@ -41,7 +41,9 @@ export function canUserDelete(userData: Usuario | null, userEmail?: string | nul
 }
 
 export function canUserExport(userData: Usuario | null, userEmail?: string | null): boolean {
-  return !isUserConsulta(userData, userEmail);
+  // Allow export for all authenticated users to facilitate external audit and reporting,
+  // respecting their scoped visibility defined by filterEquiposByScope.
+  return true;
 }
 
 /**

@@ -116,7 +116,6 @@ export function sanitizeSelfProfilePayload<T extends Record<string, any>>(data: 
   const allowedKeys = [
     'nombreCompleto',
     'telefono',
-    'area',
     'puesto',
     'direccion',
     'fotoPerfil'

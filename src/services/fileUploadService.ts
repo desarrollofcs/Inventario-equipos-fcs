@@ -1,5 +1,6 @@
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage, auth } from '../lib/firebase';
+import { apiFetch } from './apiClient';
 
 /**
  * Servicio de carga y procesamiento resiliente de archivos, evidencias y documentos.
@@ -246,8 +247,9 @@ export function dataUrlToBlob(dataUrl: string): Blob {
  * Abre o descarga un archivo de evidencia o documento de manera segura en cualquier navegador.
  * Evita el bloqueo de Chrome: 'Not allowed to navigate top frame to data URL' convirtiendo
  * automáticamente los Data URLs a Object URLs (Blob).
+ * Para rutas protegidas (/api/files/...), realiza la petición autenticada con Bearer token y MFA.
  */
-export function openDocumentOrEvidence(url: string, fileName = 'documento_soporte'): void {
+export async function openDocumentOrEvidence(url: string, fileName = 'documento_soporte'): Promise<void> {
   if (!url) return;
 
   try {
@@ -255,10 +257,7 @@ export function openDocumentOrEvidence(url: string, fileName = 'documento_soport
       const blob = dataUrlToBlob(url);
       const blobUrl = URL.createObjectURL(blob);
       
-      // Intentar abrir en nueva pestaña
       const newWin = window.open(blobUrl, '_blank', 'noopener,noreferrer');
-      
-      // Si el navegador bloqueó la ventana emergente, forzar descarga como respaldo
       if (!newWin || newWin.closed || typeof newWin.closed === 'undefined') {
         const link = document.createElement('a');
         link.href = blobUrl;
@@ -267,21 +266,42 @@ export function openDocumentOrEvidence(url: string, fileName = 'documento_soport
         link.click();
         document.body.removeChild(link);
       }
-
-      // Liberar memoria después de un minuto
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } else if (url.startsWith('/api/files/') || url.startsWith('http://') || url.startsWith('https://')) {
+      // Si es una ruta interna protegida o recurso directo
+      if (url.startsWith('/api/files/')) {
+        const res = await apiFetch(url);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          let errMsg = errData.message;
+          if (!errMsg) {
+            if (res.status === 401) errMsg = 'Sesión no autenticada. Inicia sesión para acceder.';
+            else if (res.status === 403) errMsg = 'Acceso denegado: No tienes autorización o el enlace ha expirado.';
+            else if (res.status === 404) errMsg = 'El archivo solicitado no existe en el servidor.';
+            else errMsg = `Error ${res.status}: No fue posible acceder al archivo.`;
+          }
+          throw new Error(errMsg);
+        }
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const newWin = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (!newWin || newWin.closed || typeof newWin.closed === 'undefined') {
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = fileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        }
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
     } else {
       window.open(url, '_blank', 'noopener,noreferrer');
     }
-  } catch (err) {
+  } catch (err: any) {
     console.error('[FileUpload] Error al abrir documento:', err);
-    // Como último recurso, intentar descarga mediante link
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = fileName;
-    link.target = '_blank';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    alert(err.message || 'No fue posible abrir el archivo solicitado.');
   }
 }

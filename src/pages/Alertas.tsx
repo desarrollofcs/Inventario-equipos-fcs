@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { collection, onSnapshot, query, orderBy, getDocs, doc, updateDoc, deleteDoc, where, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { apiFetch } from '../services/apiClient';
-import { syncAlerts } from '../lib/alerts';
+import { syncAlerts, markAlertAsResolved } from '../lib/alerts';
 import { 
   Bell, 
   AlertCircle, 
@@ -483,6 +483,31 @@ export default function Alertas() {
     }
   }, [dbAlerts, equipos, resolvedLocalIds, deletedLocalIds]);
 
+  // Automatically ensure all locally resolved alerts and resolved conditions are permanently marked 'Resuelta' in Firestore
+  useEffect(() => {
+    if (!dbAlerts || dbAlerts.length === 0) return;
+
+    const storedResolvedIds = (() => {
+      try {
+        const s = localStorage.getItem('alerts_resolved_local_ids');
+        return s ? (JSON.parse(s) as string[]) : [];
+      } catch {
+        return [];
+      }
+    })();
+
+    if (storedResolvedIds.length === 0) return;
+
+    // Find any alerts that are locally resolved but still not 'Resuelta' in Firestore
+    const uncommittedResolved = dbAlerts.filter(a => storedResolvedIds.includes(a.id) && a.estado !== 'Resuelta');
+
+    if (uncommittedResolved.length > 0) {
+      uncommittedResolved.forEach(a => {
+        markAlertAsResolved(a.id, a.equipoId, a.tipoAlerta || '', user?.email || 'Usuario');
+      });
+    }
+  }, [dbAlerts, user?.email]);
+
   // Synchronize alerts with Firestore database and dispatch emails
   const sincronizarYEnviarAlertas = async (enviarCorreo = true) => {
     setSyncing(true);
@@ -645,25 +670,16 @@ export default function Alertas() {
     setRawDbAlerts(prev => prev.map(a => a.id === alert.id ? { ...a, estado: 'Resuelta', resueltaEn: new Date().toISOString() } : a));
 
     if (alert.isReal) {
-      try {
-        const docRef = doc(db, 'alertas', alert.id);
-        await updateDoc(docRef, { 
-          estado: 'Resuelta',
-          resueltaEn: new Date().toISOString(),
-          resueltaPor: user?.email || 'Usuario'
-        });
-        setRecentActivity(prev => [
-          {
-            id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-            text: `Alerta resuelta: ${alert.tipoAlerta} (${alert.equipoId}). Removida del panel activo.`,
-            time: `Hoy, ${nowStr}`,
-            type: 'success'
-          },
-          ...prev
-        ]);
-      } catch (err) {
-        console.error("Error al resolver alerta en Firestore:", err);
-      }
+      await markAlertAsResolved(alert.id, alert.equipoId, alert.tipoAlerta, user?.email || 'Usuario');
+      setRecentActivity(prev => [
+        {
+          id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          text: `Alerta resuelta: ${alert.tipoAlerta} (${alert.equipoId}). Removida del panel activo.`,
+          time: `Hoy, ${nowStr}`,
+          type: 'success'
+        },
+        ...prev
+      ]);
     } else {
       // Simulate resolution for sample templates
       setRecentActivity(prev => [
@@ -677,6 +693,7 @@ export default function Alertas() {
       ]);
     }
     
+    window.dispatchEvent(new Event('alerts-updated'));
     setSelectedAlert(null);
     setActiveMenuId(null);
   };

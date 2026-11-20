@@ -399,6 +399,7 @@ export default function Usuarios() {
               body: JSON.stringify({
                 email: formData.correo.toLowerCase().trim(),
                 role: formData.rol || 'Consulta',
+                area: formData.area || 'Tecnología de la Información',
                 appUrl: origin
               })
             });

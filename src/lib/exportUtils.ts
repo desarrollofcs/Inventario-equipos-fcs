@@ -115,3 +115,23 @@ export const createAndDownloadXlsx = (data: Record<string, any>[], sheetName: st
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
   XLSX.writeFile(wb, `${fileName}.xlsx`);
 };
+
+// Generates CSV with UTF-8 BOM for perfect compatibility with Excel and external audit tools
+export const createAndDownloadCsv = (data: Record<string, any>[], fileName: string) => {
+  if (!data || data.length === 0) {
+    alert("No hay datos para exportar.");
+    return;
+  }
+  const ws = XLSX.utils.json_to_sheet(data);
+  const csvContent = XLSX.utils.sheet_to_csv(ws);
+  // Prepend UTF-8 Byte Order Mark (BOM) \uFEFF for proper Spanish character rendering in Excel/Auditing tools
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', `${fileName}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};

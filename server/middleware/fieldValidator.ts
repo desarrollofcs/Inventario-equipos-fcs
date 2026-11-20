@@ -40,7 +40,8 @@ export const SECURITY_USER_FIELDS = [
   "permissions",
   "estado",
   "correo",
-  "email"
+  "email",
+  "area" // El área determina alcance y permisos; solo administradores pueden cambiarla
 ];
 
 // Allowlists por entidad y operación
@@ -169,7 +170,6 @@ export const EQUIPO_UPDATE_ALLOWLIST = [
 export const USER_SELF_UPDATE_ALLOWLIST = [
   "nombreCompleto",
   "telefono",
-  "area",
   "puesto",
   "direccion",
   "fotoPerfil"

@@ -99,14 +99,15 @@ Todas las rutas del backend están prefijadas bajo `/api/*` y ejecutan validaci�
 | Método | Endpoint | Acceso | Descripción |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/me` | Autenticado | Devuelve los datos del perfil activo, rol verificado e información de la sesión. |
-| `GET` | `/api/auth/session-status` | Autenticado | Comprueba si la sesión y el token del colaborador siguen vigentes. |
+| `GET` | `/api/auth/session-status` | Autenticado | Comprueba si la sesión, el token y el estado 2FA del colaborador siguen vigentes en el servidor. |
+| `POST` | `/api/auth/logout` | Autenticado | Revoca la sesión 2FA y Custom Claims en el servidor al cerrar sesión. |
 | `POST` | `/api/auth/check-lockout` | Público (Rate limited) | Comprueba si una cuenta está bloqueada temporalmente por exceso de intentos fallidos. |
 | `POST` | `/api/auth/report-failure` | Público (Rate limited) | Registra un fallo de login e incrementa el contador anti-fuerza bruta. Aplica bloqueo automático a los 5 intentos fallidos. |
-| `POST` | `/api/auth/report-success` | Público (Rate limited) | Restablece el contador de intentos fallidos al completarse un login exitoso. |
-| `POST` | `/api/auth/admin-bypass-check` | Público (Rate limited) | Verifica si la cuenta corresponde a una cuenta de superadministrador autorizada. |
-| `POST` | `/api/auth/send-code` | Público (Rate limited) | Genera un código OTP de 6 dígitos con vigencia de 10 minutos y lo despacha vía SMTP al correo del usuario. |
-| `POST` | `/api/auth/verify-code` | Público (Rate limited) | Valida el código PIN de 6 dígitos ingresado por el usuario para completar el doble factor. |
-| `POST` | `/api/auth/send-password-reset` | Público (Rate limited) | Despacha un enlace oficial de recuperación de contraseña vía Firebase Auth. |
+| `POST` | `/api/auth/report-success` | Autenticado (Token Propio) | Restablece el contador de intentos fallidos al autenticarse legítimamente (impide reseteo de cuentas ajenas). |
+| `POST` | `/api/auth/admin-recovery-request` | Público (Rate limited) | Despacha un enlace oficial de recuperación administrativa vía Firebase Admin SDK a correos administradores autorizados. |
+| `POST` | `/api/auth/send-code` | Público (Rate limited) | Genera un desafío criptográfico OTP de 6 dígitos en Firestore con hash HMAC y lo despacha vía SMTP con TLS estricto (fail-closed). |
+| `POST` | `/api/auth/verify-code` | Público (Rate limited) | Valida atómicamente el código PIN de 6 dígitos, aplica protección contra repetición y establece la sesión 2FA en el servidor. |
+| `POST` | `/api/auth/send-password-reset` | Público (Rate limited) | Despacha un enlace oficial de recuperación de contraseña vía Firebase Auth y SMTP corporativo. |
 | `GET` | `/api/auth/smtp-diagnostic` | Administrador | Realiza un test de conexión al servidor SMTP y reporta el diagnóstico del transporte de correo. |
 
 ### 4.2 Inventario de Activos y Equipos

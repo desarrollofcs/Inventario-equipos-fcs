@@ -85,13 +85,26 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  const { userData, appConfig, logout2FA } = useAuth();
+  const { userData, appConfig, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
   useEffect(() => {
-    const q = query(collection(db, 'alertas'));
-    const unsubscribe = onSnapshot(q, (snap) => {
+    let resolvedSet = new Set<string>();
+
+    const getCondKey = (alerta: any) => {
+      const tipo = (alerta.tipoAlerta || '').toLowerCase();
+      let cat = 'general';
+      if (tipo.includes('garant')) cat = 'garantia';
+      else if (tipo.includes('póliz') || tipo.includes('poliz')) cat = 'poliza';
+      else if (tipo.includes('antivirus')) cat = 'antivirus';
+      else if (tipo.includes('ticket')) cat = `ticket_${alerta.ticketId || alerta.folio || 'ticket'}`;
+      return `${alerta.equipoId}_${cat}`;
+    };
+
+    let latestSnapDocs: any[] = [];
+
+    const recomputeActive = () => {
       const storedResolved = (() => {
         try {
           const s = localStorage.getItem('alerts_resolved_local_ids');
@@ -101,17 +114,59 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         }
       })();
 
+      const storedKeys = (() => {
+        try {
+          const s = localStorage.getItem('alerts_resolved_keys');
+          return s ? (JSON.parse(s) as string[]) : [];
+        } catch {
+          return [];
+        }
+      })();
+
       // Filter active alerts, strictly excluding resolved ones
-      const activeAlerts = snap.docs
+      const activeAlerts = latestSnapDocs
         .map(doc => ({ id: doc.id, ...doc.data() } as Alerta))
-        .filter(a => a.estado === 'Activa' && !storedResolved.includes(a.id));
-      
+        .filter(a => {
+          if (!a.estado || a.estado === 'Resuelta') return false;
+          if (a.estado !== 'Activa') return false;
+          if (storedResolved.includes(a.id)) return false;
+          const k = getCondKey(a);
+          if (resolvedSet.has(k) || storedKeys.includes(k)) return false;
+          return true;
+        });
+
       setActiveAlertsCount(activeAlerts.length);
       setActiveAlertsList(activeAlerts);
+    };
+
+    // 1. Subscribe to resoluciones_alertas
+    const unsubResoluciones = onSnapshot(collection(db, 'resoluciones_alertas'), (snap) => {
+      resolvedSet = new Set(snap.docs.map(doc => doc.id));
+      recomputeActive();
+    }, (err) => {
+      console.debug("Resoluciones subscription notice:", err);
+    });
+
+    // 2. Subscribe to alertas
+    const q = query(collection(db, 'alertas'));
+    const unsubscribeAlerts = onSnapshot(q, (snap) => {
+      latestSnapDocs = snap.docs;
+      recomputeActive();
     }, (err) => {
       console.warn("Sidebar alerts subscription error:", err);
     });
-    return () => unsubscribe();
+
+    // 3. Listen to local resolution events
+    const handleLocalAlertUpdate = () => recomputeActive();
+    window.addEventListener('alerts-updated', handleLocalAlertUpdate);
+    window.addEventListener('storage', handleLocalAlertUpdate);
+
+    return () => {
+      unsubResoluciones();
+      unsubscribeAlerts();
+      window.removeEventListener('alerts-updated', handleLocalAlertUpdate);
+      window.removeEventListener('storage', handleLocalAlertUpdate);
+    };
   }, []);
 
   // Close notifications dropdown when clicking outside
@@ -132,12 +187,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const isSidebarLight = appConfig?.sidebarColor ? isLightColor(appConfig.sidebarColor) : false;
   const defaultLogo = "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11";
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     try {
-      sessionStorage.removeItem('localUserSession');
-      localStorage.removeItem('localUserSession');
-      logout2FA();
-      await signOut(auth);
+      logout();
       navigate('/');
     } catch (error) {
       console.error('Error logging out:', error);

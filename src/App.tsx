@@ -588,7 +588,7 @@ function PendingApprovalScreen() {
 }
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
-  const { user, userData, is2FAVerified, loading } = useAuth();
+  const { user, userData, loading } = useAuth();
   
   if (loading) return (
     <div className="flex h-screen w-full items-center justify-center bg-gray-50 dark:bg-slate-950 transition-colors duration-200">
@@ -596,9 +596,8 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
     </div>
   );
   
-  if (!user || !is2FAVerified) return <Navigate to="/" replace />;
+  if (!user) return <Navigate to="/" replace />;
 
-  // If user is logged in, but their status is not 'activo', block access and show pending screen
   if (userData && userData.estado !== 'activo') {
     return <PendingApprovalScreen />;
   }
@@ -607,9 +606,9 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
 }
 
 function PublicRoute({ children }: { children: React.ReactNode }) {
-  const { user, is2FAVerified, loading } = useAuth();
+  const { user, loading } = useAuth();
   if (loading) return null;
-  return (!user || !is2FAVerified) ? <>{children}</> : <Navigate to="/dashboard" replace />;
+  return !user ? <>{children}</> : <Navigate to="/dashboard" replace />;
 }
 
 export default function App() {
