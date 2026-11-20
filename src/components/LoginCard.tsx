@@ -41,10 +41,8 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         <div className="px-6 py-4 bg-slate-50 flex items-center justify-between border-b border-slate-200">
           <div className="flex items-center gap-2.5">
             <span className="text-base font-bold tracking-tight text-slate-900">
-              Mesa de Soporte FCS
             </span>
             <span className="text-[11px] font-mono font-bold px-2 py-0.5 bg-white text-slate-700 border border-slate-200 rounded-full shadow-2xs">
-              v2.0.0
             </span>
           </div>
 
