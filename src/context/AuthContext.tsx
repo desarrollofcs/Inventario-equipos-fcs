@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isSidebarLight = isLightColor(appConfig.sidebarColor);
       document.documentElement.style.setProperty(
         '--sidebar-text-color', 
-        isSidebarLight ? '#334155' : '#94a3b8'
+        isSidebarLight ? '#334155' : '#b4c5df'
       );
       document.documentElement.style.setProperty(
         '--sidebar-text-active-color', 

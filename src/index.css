@@ -1,13 +1,151 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+/* Fuente incluida en la app (sin depender de Google Fonts): ejes de peso y ancho. */
+@import "@fontsource-variable/instrument-sans/wdth.css";
+@import "@fontsource-variable/instrument-sans/wdth-italic.css";
 @import "tailwindcss";
 
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --color-accent: var(--accent-color, #2563eb);
+  /*
+   * Tipografía: Instrument Sans (variable en peso y ancho). El cuerpo usa el
+   * ancho normal; los títulos usan la versión condensada (ver @layer base).
+   */
+  --font-sans: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* ---------- Identidad Fundación Carlos Slim ---------- */
+  --color-fcs-navy: #0b2b5c;
+  --color-fcs-blue: #1e56a0;
+
+  /* Azul institucional: sustituye blue e indigo de Tailwind en toda la app. */
+  --color-blue-50: #eef4fb;
+  --color-blue-100: #dbe6f5;
+  --color-blue-150: #cbdaf0;
+  --color-blue-200: #bccfeb;
+  --color-blue-300: #8fb0dc;
+  --color-blue-350: #7aa0d4;
+  --color-blue-400: #6690cc;
+  --color-blue-500: #3f72b8;
+  --color-blue-600: #1e56a0;
+  --color-blue-700: #184683;
+  --color-blue-800: #13386b;
+  --color-blue-900: #0b2b5c;
+  --color-blue-950: #071d3f;
+
+  --color-indigo-50: #eef4fb;
+  --color-indigo-100: #dbe6f5;
+  --color-indigo-150: #cbdaf0;
+  --color-indigo-200: #bccfeb;
+  --color-indigo-300: #8fb0dc;
+  --color-indigo-400: #6690cc;
+  --color-indigo-500: #3f72b8;
+  --color-indigo-600: #1e56a0;
+  --color-indigo-700: #184683;
+  --color-indigo-800: #13386b;
+  --color-indigo-900: #0b2b5c;
+  --color-indigo-950: #071d3f;
+
+  /*
+   * Neutros con matiz marino FCS: reemplazan slate. En modo claro dan grises
+   * fríos y limpios; en modo oscuro, un azul profundo institucional en lugar
+   * de gris genérico. Incluye los tonos intermedios (150, 250, 350…) que la
+   * app ya usaba y que no existen en Tailwind.
+   */
+  --color-slate-50: #f5f7fb;
+  --color-slate-100: #eceff6;
+  --color-slate-150: #e3e8f1;
+  --color-slate-200: #d6dde9;
+  --color-slate-250: #c8d1e0;
+  --color-slate-300: #b0bccf;
+  --color-slate-350: #98a6bd;
+  --color-slate-400: #8191ab;
+  --color-slate-450: #6e7f9a;
+  --color-slate-500: #5b6b86;
+  --color-slate-550: #4d5c77;
+  --color-slate-600: #404f6a;
+  --color-slate-650: #36445e;
+  --color-slate-700: #2c3a53;
+  --color-slate-750: #243149;
+  --color-slate-800: #1b2740;
+  --color-slate-850: #152037;
+  --color-slate-900: #101a2f;
+  --color-slate-950: #08111f;
+
+  /* Otros tonos intermedios usados en la app. */
+  --color-emerald-150: #baf7da;
+  --color-amber-150: #fdeca6;
+  --color-red-650: #d4000a;
+
+  /* Sombras con tinte marino, más suaves y con más profundidad que el gris plano. */
+  --shadow-3xs: 0 1px 1px 0 rgb(11 43 92 / 0.04);
+  --shadow-2xs: 0 1px 0 0 rgb(11 43 92 / 0.05);
+  --shadow-xs: 0 1px 2px 0 rgb(11 43 92 / 0.06);
+  --shadow-sm: 0 1px 2px 0 rgb(11 43 92 / 0.06), 0 2px 6px -1px rgb(11 43 92 / 0.07);
+  --shadow-md: 0 2px 4px -1px rgb(11 43 92 / 0.06), 0 8px 16px -4px rgb(11 43 92 / 0.1);
+  --shadow-lg: 0 4px 8px -2px rgb(11 43 92 / 0.06), 0 16px 32px -8px rgb(11 43 92 / 0.14);
+  --shadow-xl: 0 8px 16px -4px rgb(11 43 92 / 0.08), 0 24px 48px -12px rgb(11 43 92 / 0.18);
+  --shadow-2xl: 0 32px 64px -16px rgb(11 43 92 / 0.28);
+
+  /* Colores configurables desde la app (appConfig); estos son los valores por defecto. */
+  --color-accent: var(--accent-color, #1e56a0);
   --color-accent-text: var(--accent-text-color, #ffffff);
-  --color-sidebar: var(--sidebar-color, #0f172a);
-  --color-sidebar-text: var(--sidebar-text-color, #94a3b8);
+  --color-sidebar: var(--sidebar-color, #0b2b5c);
+  --color-sidebar-text: var(--sidebar-text-color, #b4c5df);
   --color-sidebar-text-active: var(--sidebar-text-active-color, #ffffff);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /*
+   * Títulos en el ancho condensado de Instrument Sans: compactos y con
+   * carácter, en todas las pantallas sin tocar cada componente.
+   */
+  h1,
+  h2,
+  h3 {
+    font-stretch: 82%;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  /* Cifras alineadas en tablas: series, montos, fechas. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: var(--color-blue-200);
+    color: var(--color-blue-950);
+  }
+
+  /* Foco visible y consistente para navegación con teclado. */
+  :focus-visible {
+    outline: 2px solid var(--color-blue-500);
+    outline-offset: 2px;
+  }
+
+  /* Barras de desplazamiento discretas. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-slate-300) transparent;
+  }
+  .dark * {
+    scrollbar-color: var(--color-slate-700) transparent;
+  }
+
+  /* Respeta la preferencia del sistema de reducir movimiento. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
