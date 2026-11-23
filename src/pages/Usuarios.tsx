@@ -54,6 +54,7 @@ import { Usuario, UserRole, Equipo, HistorialConexion } from '../types';
 import { registrarConexionUsuario } from '../services/connectionLogService';
 import { sanitizeAdminUserPayload } from '../lib/fieldSecurity';
 import { cn } from '../lib/utils';
+import { PageHeader, Panel, PanelTitle, Segmented, Chip, EmptyState, Avatar, btnPrimary, btnSmall, iconBtn, inputBase, thClass, tdClass } from '../components/ui';
 import { motion, AnimatePresence } from 'motion/react';
 
 const compressAndEncodeToBase64 = (file: File, maxWidth = 192, maxHeight = 192): Promise<string> => {
@@ -429,6 +430,40 @@ export default function Usuarios() {
     }
   };
 
+  // Solicitudes de acceso pendientes y aprobación rápida
+  const DOMINIOS_INSTITUCIONALES = ['fundacioncarlosslim.org', 'desarrollofcs.mx'];
+  const esCorreoInstitucional = (correo?: string) =>
+    DOMINIOS_INSTITUCIONALES.includes((correo || '').toLowerCase().trim().split('@')[1] || '');
+  const pendientes = usuarios
+    .filter((u) => u.estado === 'inactivo')
+    .sort((a, b) => (parseDateValue(b.fechaCreacion)?.getTime() || 0) - (parseDateValue(a.fechaCreacion)?.getTime() || 0));
+  const [rolAprobacion, setRolAprobacion] = useState<Record<string, UserRole>>({});
+  const [aprobando, setAprobando] = useState<string | null>(null);
+  const handleAprobarAcceso = async (usuario: Usuario, rol: UserRole) => {
+    if (!canModify) return;
+    if (rol === 'Administrador' && !isAdmin) return;
+    const ok = await confirm({
+      title: `¿Dar acceso a ${usuario.nombreCompleto}?`,
+      message: `${usuario.correo} podrá entrar al inventario con el rol ${rol}.${esCorreoInstitucional(usuario.correo) ? '' : ' Este correo no es del dominio institucional.'}`,
+      confirmText: 'Aprobar acceso',
+      cancelText: 'Cancelar',
+      variant: esCorreoInstitucional(usuario.correo) ? 'info' : 'warning'
+    });
+    if (!ok) return;
+    try {
+      setAprobando(usuario.id);
+      await updateDoc(doc(db, 'usuarios', usuario.id), {
+        ...sanitizeAdminUserPayload({ estado: 'activo', rol }),
+        actualizadoEn: serverTimestamp()
+      });
+    } catch (err) {
+      console.error('Error al aprobar acceso:', err);
+      alert('No se pudo aprobar el acceso. Intenta de nuevo.');
+    } finally {
+      setAprobando(null);
+    }
+  };
+
   // Obtener valores únicos de áreas para el filtro de Área
   const uniqueAreas = Array.from(new Set(usuarios.map(u => u.area).filter(Boolean))).sort() as string[];
 
@@ -559,59 +594,29 @@ export default function Usuarios() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Page Title & Actions Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gestión de Usuarios</h2>
-          <p className="mt-1 text-slate-500 dark:text-slate-400 text-sm">Invita nuevos colaboradores y administra sus permisos en el sistema.</p>
-        </div>
-        
-        {isAdmin && (
-          <button 
-            onClick={() => handleOpenModal()}
-            className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all cursor-pointer"
-          >
-            <UserPlus size={15} />
-            Invitar Colaborador
-          </button>
-        )}
-      </div>
+    <div className="space-y-6 pb-16">
+      <PageHeader
+        title="Usuarios"
+        subtitle={`${metricActivos} ${metricActivos === 1 ? 'persona' : 'personas'} con acceso al inventario`}
+        actions={
+          isAdmin ? (
+            <button type="button" onClick={() => handleOpenModal()} className={btnPrimary}>
+              <UserPlus size={16} />
+              Invitar usuario
+            </button>
+          ) : undefined
+        }
+      />
 
-      {/* Tabs Selector: Colaboradores vs Historial de Conexiones */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800">
-        <button
-          onClick={() => setActiveTab('usuarios')}
-          className={cn(
-            "flex items-center gap-2 px-4 py-3 font-bold text-xs tracking-wide transition-all border-b-2 cursor-pointer",
-            activeTab === 'usuarios'
-              ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/40 dark:bg-blue-950/30 rounded-t-xl"
-              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-t-xl"
-          )}
-        >
-          <Users size={16} />
-          <span>Colaboradores</span>
-          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono font-bold">
-            {usuarios.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('historial')}
-          className={cn(
-            "flex items-center gap-2 px-4 py-3 font-bold text-xs tracking-wide transition-all border-b-2 cursor-pointer",
-            activeTab === 'historial'
-              ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/40 dark:bg-blue-950/30 rounded-t-xl"
-              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-t-xl"
-          )}
-        >
-          <History size={16} />
-          <span>Historial de Conexiones</span>
-          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono font-bold">
-            {historialConexiones.length}
-          </span>
-        </button>
-      </div>
+      <Segmented
+        label="Sección de usuarios"
+        value={activeTab}
+        onChange={(v) => setActiveTab(v)}
+        options={[
+          { value: 'usuarios', label: 'Personas', count: usuarios.length },
+          { value: 'historial', label: 'Historial de conexiones', count: historialConexiones.length },
+        ]}
+      />
 
       {activeTab === 'usuarios' && (
         <div className="space-y-6">
@@ -670,401 +675,230 @@ export default function Usuarios() {
         </motion.div>
       )}
 
-      {/* Summary Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total usuarios */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <Users size={22} />
+      {/* Solicitudes de acceso por revisar */}
+      {canModify && (
+        <section aria-labelledby="solicitudes-titulo" className="rounded-3xl border border-blue-200/70 bg-blue-50 p-5 sm:p-6 dark:border-blue-900/60 dark:bg-blue-950/40">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="solicitudes-titulo" className="text-xl font-bold text-fcs-navy dark:text-blue-100 text-display-soft">
+              {pendientes.length === 0
+                ? 'Solicitudes de acceso'
+                : pendientes.length === 1 ? '1 solicitud de acceso por revisar' : `${pendientes.length} solicitudes de acceso por revisar`}
+            </h2>
+            <span className="text-[13px] text-blue-800 dark:text-blue-300">Revisa que el correo sea institucional antes de aprobar</span>
           </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricTotal}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Total usuarios</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Usuarios registrados</div>
-          </div>
-        </div>
+          {pendientes.length === 0 ? (
+            <p className="mt-2 text-sm text-blue-800 dark:text-blue-300">No hay solicitudes por revisar. Las nuevas aparecerán aquí.</p>
+          ) : (
+            <ul className="mt-4 flex flex-col gap-2.5">
+              {pendientes.map((u) => {
+                const sospechoso = !esCorreoInstitucional(u.correo);
+                const rolElegido = rolAprobacion[u.id] || 'Consulta';
+                return (
+                  <li key={u.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-blue-100 bg-white px-4 py-3.5 dark:border-blue-900/50 dark:bg-slate-900">
+                    <Avatar name={u.nombreCompleto} src={u.fotoPerfil} size={40} />
+                    <span className="flex min-w-[200px] flex-1 flex-col">
+                      <span className="text-sm font-semibold text-slate-900 dark:text-white">{u.nombreCompleto}</span>
+                      <span className={cn('text-[13px]', sospechoso ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400')}>{u.correo}</span>
+                    </span>
+                    <span className="min-w-[150px] flex-1 text-[13px] text-slate-500 dark:text-slate-400">
+                      {u.fechaCreacion ? `Se registró ${formatUltimoAcceso(u.fechaCreacion).toLowerCase()}` : 'Sin fecha de registro'}
+                    </span>
+                    {sospechoso && <Chip tone="amber">Dominio distinto al institucional</Chip>}
+                    <label className="flex h-10 items-center gap-2 rounded-[10px] border border-slate-200 px-3 text-[13px] text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                      Rol
+                      <select
+                        value={rolElegido}
+                        onChange={(e) => setRolAprobacion((prev) => ({ ...prev, [u.id]: e.target.value as UserRole }))}
+                        className="bg-transparent text-sm font-semibold text-slate-900 outline-none cursor-pointer dark:text-white"
+                      >
+                        <option value="Consulta">Consulta</option>
+                        <option value="Soporte TI">Soporte TI</option>
+                        {isAdmin && <option value="Administrador">Administrador</option>}
+                      </select>
+                    </label>
+                    <span className="flex gap-2">
+                      {isAdmin && (
+                        <button type="button" onClick={() => handleTriggerDelete(u)} className={cn(btnSmall, 'h-10 text-red-700 dark:text-red-400')}>
+                          Rechazar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleAprobarAcceso(u, rolElegido)}
+                        disabled={aprobando === u.id}
+                        className={cn(btnSmall, 'h-10 border-0 bg-fcs-navy px-4 text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-60')}
+                      >
+                        {aprobando === u.id ? <Loader2 size={14} className="animate-spin" /> : null}
+                        Aprobar acceso
+                      </button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
-        {/* Activos */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <UserCheck size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricActivos}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Activos</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Usuarios activos</div>
-          </div>
-        </div>
-
-        {/* Invitaciones pendientes */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-            <UserPlus size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricPendientes}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Invitaciones pendientes</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Pendientes de aceptar</div>
-          </div>
-        </div>
-
-        {/* Roles */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-            <Shield size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricRoles}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Roles</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Roles configurados</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Advanced Filters Controls */}
-      <div className="flex flex-col xl:flex-row gap-4 items-end bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 w-full">
-        {/* Search */}
-        <div className="relative flex-1 w-full min-w-[250px]">
-          <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Buscar</label>
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" size={16} />
-            <input 
-              type="text" 
-              placeholder="Buscar por nombre, correo o área..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all text-slate-800 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
+      {/* Directorio */}
+      <Panel aria-labelledby="directorio-titulo" className="overflow-hidden">
+        <div className="flex flex-col gap-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <PanelTitle id="directorio-titulo">Directorio</PanelTitle>
+            <Segmented
+              label="Filtrar por rol"
+              size="sm"
+              value={filterRol}
+              onChange={(v) => { setFilterRol(v); setCurrentPage(1); }}
+              options={[
+                { value: 'Todos', label: 'Todos', count: usuarios.length },
+                { value: 'Administrador', label: 'Administradores', count: usuarios.filter((u) => u.rol === 'Administrador').length },
+                { value: 'Soporte TI', label: 'Soporte TI', count: usuarios.filter((u) => u.rol === 'Soporte TI').length },
+                { value: 'Consulta', label: 'Consulta', count: usuarios.filter((u) => u.rol === 'Consulta').length },
+              ]}
             />
           </div>
-        </div>
-        
-        {/* Filters Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full xl:w-auto shrink-0 items-end">
-          {/* Estado */}
-          <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Estado</label>
-            <select
-              value={filterEstado}
-              onChange={(e) => {
-                setFilterEstado(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
-            >
-              <option value="Todos">Todos</option>
-              <option value="Activo">Activos</option>
-              <option value="Inactivo">Inactivos</option>
-            </select>
-          </div>
-
-          {/* Rol */}
-          <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Rol</label>
-            <select
-              value={filterRol}
-              onChange={(e) => {
-                setFilterRol(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
-            >
-              <option value="Todos">Todos</option>
-              <option value="Administrador">Administrador</option>
-              <option value="Soporte TI">Soporte TI</option>
-              <option value="Consulta">Consulta</option>
-            </select>
-          </div>
-
-          {/* Área */}
-          <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5 block px-1">Área</label>
-            <select
-              value={filterArea}
-              onChange={(e) => {
-                setFilterArea(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
-            >
-              <option value="Todos">Todas las áreas</option>
-              {uniqueAreas.map(area => (
-                <option key={area} value={area}>{area}</option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[240px] flex-1">
+              <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                aria-label="Buscar usuarios"
+                value={searchTerm}
+                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+                placeholder="Buscar por nombre, correo o área"
+                className={cn(inputBase, 'w-full pl-10 pr-4')}
+              />
+            </div>
+            <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+              Estado
+              <select value={filterEstado} onChange={(e) => { setFilterEstado(e.target.value); setCurrentPage(1); }} className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer">
+                <option value="Todos">Todos</option>
+                <option value="activo">Activos</option>
+                <option value="inactivo">Inactivos</option>
+              </select>
+            </label>
+            <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+              Área
+              <select value={filterArea} onChange={(e) => { setFilterArea(e.target.value); setCurrentPage(1); }} className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer">
+                <option value="Todos">Todas</option>
+                {uniqueAreas.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
           </div>
         </div>
 
-        {/* Clear Filters Button */}
-        {(searchTerm || filterEstado !== 'Todos' || filterRol !== 'Todos' || filterArea !== 'Todos') && (
-          <button
-            onClick={() => {
-              setSearchTerm('');
-              setFilterEstado('Todos');
-              setFilterRol('Todos');
-              setFilterArea('Todos');
-              setCurrentPage(1);
-            }}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 transition-all shadow-sm w-full xl:w-auto shrink-0 h-[38px] cursor-pointer"
-          >
-            <X size={14} className="text-slate-400 dark:text-slate-500" />
-            <span>Limpiar</span>
-          </button>
-        )}
-      </div>
-
-      {/* List / Table Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden">
         {loading ? (
-          <div className="py-24 text-center font-bold text-slate-300 dark:text-slate-600 italic flex flex-col items-center justify-center gap-3">
-            <Loader2 className="animate-spin text-blue-500" size={32} />
-            <span>Cargando colaboradores...</span>
+          <div className="flex items-center justify-center gap-3 border-t border-slate-100 dark:border-slate-800 py-14 text-sm text-slate-500">
+            <Loader2 size={18} className="animate-spin text-blue-600" />
+            Cargando usuarios
           </div>
         ) : filteredUsuarios.length === 0 ? (
-          <div className="py-24 text-center text-slate-400 dark:text-slate-500 font-medium font-sans">
-            No se encontraron usuarios que coincidan con la búsqueda o filtros aplicados.
+          <div className="border-t border-slate-100 dark:border-slate-800">
+            <EmptyState title="No hay personas con este filtro" icon={<Users size={22} />}>
+              Cambia el rol, el estado o borra la búsqueda.
+            </EmptyState>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] border-collapse text-left">
+            <table className="w-full min-w-[900px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/60 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                  <th className="pl-6 pr-4 py-3.5">Usuario</th>
-                  <th className="px-4 py-3.5">Correo</th>
-                  <th className="px-4 py-3.5">Área</th>
-                  <th className="px-4 py-3.5">Rol</th>
-                  <th className="px-4 py-3.5">Estado</th>
-                  <th className="px-4 py-3.5">Último acceso</th>
-                  {isAdmin && <th className="pr-6 pl-4 py-3.5 text-right">Acciones</th>}
+                <tr className="border-y border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850/60">
+                  <th scope="col" className={cn(thClass, 'pl-6')}>Persona</th>
+                  <th scope="col" className={thClass}>Área y puesto</th>
+                  <th scope="col" className={thClass}>Rol</th>
+                  <th scope="col" className={cn(thClass, 'text-right')}>Equipos</th>
+                  <th scope="col" className={thClass}>Último acceso</th>
+                  <th scope="col" className={thClass}>Estado</th>
+                  <th scope="col" className={cn(thClass, 'relative pr-6')}><span className="sr-only">Acciones</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {currentItems.map((usuario) => {
-                  const isCurrentUser = userData?.correo === usuario.correo;
+                  const activo = usuario.estado === 'activo';
+                  const nEquipos = equipos.filter((e) => e.usuarioAsignadoId === usuario.id || (!!e.usuarioAsignadoNombre && e.usuarioAsignadoNombre === usuario.nombreCompleto)).length;
                   return (
-                    <motion.tr 
-                      layout
-                      key={usuario.id}
-                      onClick={() => setSelectedUserForDrawer(usuario)}
-                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-all group cursor-pointer duration-200"
-                    >
-                      {/* 1. Usuario (Avatar + Nombre) */}
-                      <td className="pl-6 pr-4 py-4">
-                        <div className="flex items-center gap-3">
-                           {/* Avatar Circle */}
-                          <div className="h-9 w-9 rounded-full overflow-hidden shrink-0 border border-slate-100 dark:border-slate-700 shadow-sm flex items-center justify-center">
-                            {usuario.fotoPerfil ? (
-                              <img 
-                                src={usuario.fotoPerfil} 
-                                alt={usuario.nombreCompleto} 
-                                className="h-full w-full object-cover hover:scale-105 transition-transform"
-                                referrerPolicy="no-referrer"
-                              />
-                            ) : (
-                              <div className={cn(
-                                "h-full w-full font-bold text-xs flex items-center justify-center border shadow-sm",
-                                getAvatarStyles(usuario.nombreCompleto)
-                              )}>
-                                {getInitials(usuario.nombreCompleto)}
-                              </div>
-                            )}
-                          </div>
-                          
-                          {/* Nombre completo */}
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-800 dark:text-slate-100 text-xs tracking-tight leading-snug">
-                              {usuario.nombreCompleto}
-                            </span>
-                            {isCurrentUser && (
-                              <span className="inline-flex items-center rounded-md bg-blue-50 dark:bg-blue-900/40 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300 border border-blue-100/50 dark:border-blue-800/50">
-                                Tú
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                    <tr key={usuario.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                      <td className={cn(tdClass, 'pl-6')}>
+                        <button type="button" onClick={() => setSelectedUserForDrawer(usuario)} className="group flex items-center gap-3 text-left cursor-pointer">
+                          <Avatar name={usuario.nombreCompleto} src={usuario.fotoPerfil} muted={!activo} />
+                          <span className="flex min-w-0 flex-col">
+                            <span className="font-semibold text-slate-900 dark:text-white group-hover:text-blue-700 dark:group-hover:text-blue-300">{usuario.nombreCompleto}</span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">{usuario.correo}</span>
+                          </span>
+                        </button>
                       </td>
-
-                      {/* 2. Correo */}
-                      <td className="px-4 py-4">
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium font-mono">
-                          {usuario.correo}
+                      <td className={tdClass}>
+                        <span className="flex flex-col">
+                          <span className="text-slate-700 dark:text-slate-200">{usuario.area || 'Sin área'}</span>
+                          {usuario.puesto && <span className="text-xs text-slate-500 dark:text-slate-400">{usuario.puesto}</span>}
                         </span>
                       </td>
-
-                      {/* 3. Área */}
-                      <td className="px-4 py-4">
-                        {usuario.area ? (
-                          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                            {usuario.area}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400 dark:text-slate-500 font-medium italic">
-                            Sin área asignada
-                          </span>
-                        )}
+                      <td className={tdClass}>
+                        <Chip tone={usuario.rol === 'Administrador' ? 'navy' : usuario.rol === 'Soporte TI' ? 'blue' : 'gray'}>{usuario.rol}</Chip>
                       </td>
-
-                      {/* 4. Rol */}
-                      <td className="px-4 py-4">
-                        <span className={cn(
-                          "inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-bold border",
-                          usuario.rol === 'Administrador' ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border-blue-100 dark:border-blue-800/50' :
-                          usuario.rol === 'Soporte TI' ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border-emerald-100 dark:border-emerald-800/50' :
-                          'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border-indigo-100 dark:border-indigo-800/50' // Consulta / Usuario
-                        )}>
-                          {usuario.rol}
+                      <td className={cn(tdClass, 'text-right font-semibold tabular-nums text-slate-900 dark:text-white')}>{nEquipos}</td>
+                      <td className={tdClass}>
+                        <span className="flex flex-col">
+                          <span className="text-slate-700 dark:text-slate-300">{formatUltimoAcceso(usuario.ultimoAcceso)}</span>
+                          {usuario.ultimaUbicacion && <span className="text-xs text-slate-500 dark:text-slate-400">{usuario.ultimaUbicacion}</span>}
                         </span>
                       </td>
-
-                      {/* 5. Estado */}
-                      <td className="px-4 py-4">
-                        <div className="flex items-center gap-1.5">
-                          <span className={cn(
-                            "h-1.5 w-1.5 rounded-full shrink-0",
-                            usuario.estado === 'activo' ? 'bg-emerald-500' : 'bg-rose-500'
-                          )} />
-                          <span className={cn(
-                            "text-xs font-bold capitalize",
-                            usuario.estado === 'activo' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
-                          )}>
-                            {usuario.estado === 'activo' ? 'Activo' : 'Inactivo'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* 6. Último acceso */}
-                      <td className="px-4 py-4">
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                          {formatUltimoAcceso(usuario.ultimoAcceso)}
+                      <td className={cn(tdClass, 'whitespace-nowrap')}>
+                        <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                          <span className={cn('h-2 w-2 rounded-full', activo ? 'bg-emerald-500' : 'bg-slate-350 dark:bg-slate-600')} />
+                          {activo ? 'Activo' : 'Inactivo'}
                         </span>
                       </td>
-
-                      {/* 7. Acciones */}
-                      {isAdmin && (
-                        <td className="pr-6 pl-4 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
-                            <button 
-                              onClick={(e) => { e.stopPropagation(); handleResendInvite(usuario); }}
+                      <td className={cn(tdClass, 'pr-6')}>
+                        <div className="flex items-center justify-end gap-1">
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleResendInvite(usuario)}
                               disabled={resendingEmail === usuario.correo}
-                              title="Reenviar correo de invitación"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
+                              className={iconBtn}
+                              aria-label={`Reenviar invitación a ${usuario.nombreCompleto}`}
+                              title="Reenviar invitación"
                             >
-                              {resendingEmail === usuario.correo ? (
-                                <Loader2 size={13} className="animate-spin text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <Send size={13} />
-                              )}
+                              {resendingEmail === usuario.correo ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
                             </button>
-                            <button 
-                              onClick={(e) => { e.stopPropagation(); handleOpenModal(usuario); }}
-                              title="Editar colaborador"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
+                          )}
+                          {isAdmin && (
+                            <button type="button" onClick={() => handleOpenModal(usuario)} className={iconBtn} aria-label={`Editar a ${usuario.nombreCompleto}`} title="Editar">
+                              <Edit2 size={15} />
+                            </button>
+                          )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleTriggerDelete(usuario)}
+                              className={cn(iconBtn, 'hover:text-red-600 dark:hover:text-red-400')}
+                              aria-label={`Eliminar a ${usuario.nombreCompleto}`}
+                              title="Eliminar"
                             >
-                              <Edit2 size={13} />
+                              <Trash2 size={15} />
                             </button>
-                            <button 
-                              onClick={(e) => { e.stopPropagation(); handleTriggerDelete(usuario); }}
-                              title="Eliminar colaborador"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </td>
-                      )}
-                    </motion.tr>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
-        )}
-
-        {/* Pagination Row */}
-        {filteredUsuarios.length > 0 && (
-          <div className="border-t border-slate-100 dark:border-slate-800 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50 dark:bg-slate-900/80">
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Mostrando <span className="font-bold text-slate-700 dark:text-slate-200">{indexOfFirstItem + 1}</span> a{' '}
-              <span className="font-bold text-slate-700 dark:text-slate-200">
-                {Math.min(indexOfLastItem, filteredUsuarios.length)}
-              </span>{' '}
-              de <span className="font-bold text-slate-700 dark:text-slate-200">{filteredUsuarios.length}</span> usuarios
-            </div>
-
-            <div className="flex items-center gap-4">
-              {/* Items per page selector */}
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Por página</span>
-                <select
-                  value={itemsPerPage}
-                  onChange={(e) => {
-                    setItemsPerPage(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer outline-none focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value={5}>5</option>
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                </select>
-              </div>
-
-              {/* Navigation controls */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  disabled={safeCurrentPage === 1}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                  if (
-                    pageNum === 1 || 
-                    pageNum === totalPages || 
-                    Math.abs(pageNum - safeCurrentPage) <= 1
-                  ) {
-                    return (
-                      <button
-                        key={pageNum}
-                        onClick={() => setCurrentPage(pageNum)}
-                        className={cn(
-                          "h-8 w-8 rounded-lg text-xs font-bold transition-all cursor-pointer",
-                          safeCurrentPage === pageNum
-                            ? "bg-blue-600 text-white shadow-sm shadow-blue-500/10"
-                            : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-white"
-                        )}
-                      >
-                        {pageNum}
-                      </button>
-                    );
-                  } else if (
-                    pageNum === 2 || 
-                    pageNum === totalPages - 1
-                  ) {
-                    return <span key={pageNum} className="text-slate-400 dark:text-slate-500 text-xs px-0.5">...</span>;
-                  }
-                  return null;
-                })}
-
-                <button
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  disabled={safeCurrentPage === totalPages}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800 px-6 py-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+              <span>Mostrando {indexOfFirstItem + 1} a {Math.min(indexOfLastItem, filteredUsuarios.length)} de {filteredUsuarios.length}</span>
+              <span className="flex gap-2">
+                <button type="button" disabled={safeCurrentPage <= 1} onClick={() => setCurrentPage(safeCurrentPage - 1)} className={cn(btnSmall, 'disabled:opacity-50 disabled:cursor-not-allowed')}>Anterior</button>
+                <button type="button" disabled={safeCurrentPage >= totalPages} onClick={() => setCurrentPage(safeCurrentPage + 1)} className={cn(btnSmall, 'disabled:opacity-50 disabled:cursor-not-allowed')}>Siguiente</button>
+              </span>
             </div>
           </div>
         )}
-      </div>
-    </div>
-  )}
+      </Panel>
+        </div>
+      )}
 
       {/* Historial de Conexiones Tab View */}
       {activeTab === 'historial' && (
