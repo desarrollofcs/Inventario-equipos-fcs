@@ -49,7 +49,7 @@ function NavItem({ to, icon, label, onClick, isLight, badge }: NavItemProps) {
       className={({ isActive }) => cn(
         "flex items-center justify-between rounded-lg px-4 py-2.5 text-sm font-semibold transition-all duration-200 w-full",
         isActive 
-          ? "bg-accent text-accent-text font-extrabold shadow-sm"
+          ? "bg-accent text-accent-text font-bold shadow-sm ring-1 ring-inset ring-white/15"
           : cn(
               "text-sidebar-text hover:text-sidebar-text-active",
               isLight ? "hover:bg-slate-900/5" : "hover:bg-white/10"
@@ -222,12 +222,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {/* Sidebar */}
       <aside className={cn(
         "fixed inset-y-0 left-0 z-50 w-64 flex-col bg-sidebar border-r shadow-xl transition-transform duration-300 transform lg:static lg:flex lg:translate-x-0 shrink-0",
-        isSidebarLight ? "border-slate-100" : "border-slate-800/40",
+        isSidebarLight ? "border-slate-100" : "border-white/5",
         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
         <div className={cn(
           "flex flex-col items-center border-b px-6 py-8",
-          isSidebarLight ? "border-slate-100" : "border-slate-800"
+          isSidebarLight ? "border-slate-100" : "border-white/10"
         )}>
           <img 
             src={appConfig?.logoApp || defaultLogo} 
@@ -253,11 +253,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
         <div className={cn(
           "mt-auto border-t p-4",
-          isSidebarLight ? "border-slate-100" : "border-slate-800"
+          isSidebarLight ? "border-slate-100" : "border-white/10"
         )}>
           <div className={cn(
             "mb-4 flex items-center gap-3 rounded-xl p-2",
-            isSidebarLight ? "bg-slate-100" : "bg-slate-800/50"
+            isSidebarLight ? "bg-slate-100" : "bg-white/10"
           )}>
             <div className="h-10 w-10 overflow-hidden rounded-lg bg-accent flex items-center justify-center font-bold text-accent-text shrink-0 shadow-sm">
               {userData?.fotoPerfil ? (
@@ -275,7 +275,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               )}>{userData?.nombreCompleto}</span>
               <span className={cn(
                 "truncate text-xs",
-                isSidebarLight ? "text-slate-450 font-medium" : "text-slate-400"
+                isSidebarLight ? "text-slate-500 font-medium" : "text-sidebar-text"
               )}>{userData?.rol}</span>
             </div>
           </div>
@@ -283,7 +283,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             onClick={handleLogout}
             className={cn(
               "flex w-full items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-red-500/10 hover:text-red-400",
-              isSidebarLight ? "text-slate-600" : "text-slate-400"
+              isSidebarLight ? "text-slate-600" : "text-sidebar-text"
             )}
           >
             <LogOut size={18} />
@@ -292,7 +292,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <div className="mt-4 px-4 text-center">
             <span className={cn(
               "text-[11px] font-semibold uppercase tracking-wider",
-              isSidebarLight ? "text-slate-600" : "text-slate-300"
+              isSidebarLight ? "text-slate-500" : "text-sidebar-text/70"
             )}>Versión 1.6</span>
           </div>
         </div>
@@ -317,7 +317,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <input 
                 type="text" 
                 placeholder="Buscar por Serie, Tag o Usuario..." 
-                className="w-full bg-[#edf1f7] dark:bg-slate-800 dark:text-white border-none rounded-xl pl-11 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all duration-200"
+                className="w-full bg-[#edf1f7] dark:bg-slate-800 dark:text-white border-none rounded-xl pl-11 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-400 outline-none transition-all duration-200"
               />
             </div>
           </div>

@@ -104,7 +104,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                 {onEnterViewer && (
                   <button
                     onClick={onEnterViewer}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 bg-[#0B2B5C] hover:bg-blue-900 text-white font-bold rounded-xl text-sm shadow-md transition-all active:scale-[0.98]"
+                    className="w-full flex items-center justify-center gap-2 py-3.5 bg-fcs-navy hover:bg-blue-800 text-white font-bold rounded-xl text-sm shadow-md transition-all active:scale-[0.98]"
                   >
                     <span>Ingresar al visor</span>
                     <ArrowRight className="w-4 h-4" />
@@ -175,7 +175,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                   <button
                     type="submit"
                     disabled={isLoggingIn}
-                    className="w-full bg-[#0B2B5C] hover:bg-blue-900 text-white font-bold py-3 px-4 rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.98]"
+                    className="w-full bg-fcs-navy hover:bg-blue-800 text-white font-bold py-3 px-4 rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.98]"
                   >
                     {isLoggingIn ? (
                       <>
@@ -216,7 +216,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             </p>
             <button
               onClick={() => setActiveTab("login")}
-              className="px-4 py-2 bg-[#0B2B5C] text-white rounded-xl text-xs font-bold"
+              className="px-4 py-2 bg-fcs-navy text-white rounded-xl text-xs font-bold"
             >
               Volver al inicio de sesión
             </button>

@@ -1,13 +1,88 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --color-accent: var(--accent-color, #2563eb);
+
+  /*
+   * Paleta institucional Fundación Carlos Slim.
+   * Se construye a partir del azul marino FCS (#0B2B5C, blue-900) y sustituye
+   * las escalas "blue" e "indigo" de Tailwind, de modo que todas las pantallas
+   * que ya usan esas clases adoptan la identidad sin reescribir componentes.
+   */
+  --color-fcs-navy: #0b2b5c;
+  --color-fcs-blue: #1e56a0;
+
+  --color-blue-50: #eef4fb;
+  --color-blue-100: #dbe6f5;
+  --color-blue-200: #bccfeb;
+  --color-blue-300: #8fb0dc;
+  --color-blue-400: #6690cc;
+  --color-blue-500: #3f72b8;
+  --color-blue-600: #1e56a0;
+  --color-blue-700: #184683;
+  --color-blue-800: #13386b;
+  --color-blue-900: #0b2b5c;
+  --color-blue-950: #071d3f;
+
+  /* Tono intermedio usado en varias pantallas (no existe en Tailwind por defecto). */
+  --color-slate-450: #7b8798;
+
+  --color-indigo-50: #eef4fb;
+  --color-indigo-100: #dbe6f5;
+  --color-indigo-200: #bccfeb;
+  --color-indigo-300: #8fb0dc;
+  --color-indigo-400: #6690cc;
+  --color-indigo-500: #3f72b8;
+  --color-indigo-600: #1e56a0;
+  --color-indigo-700: #184683;
+  --color-indigo-800: #13386b;
+  --color-indigo-900: #0b2b5c;
+  --color-indigo-950: #071d3f;
+
+  /* Colores configurables desde la app (appConfig); estos son los valores por defecto. */
+  --color-accent: var(--accent-color, #1e56a0);
   --color-accent-text: var(--accent-text-color, #ffffff);
-  --color-sidebar: var(--sidebar-color, #0f172a);
-  --color-sidebar-text: var(--sidebar-text-color, #94a3b8);
+  --color-sidebar: var(--sidebar-color, #0b2b5c);
+  --color-sidebar-text: var(--sidebar-text-color, #b4c5df);
   --color-sidebar-text-active: var(--sidebar-text-active-color, #ffffff);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  /* Cifras alineadas en tablas: series, montos, fechas. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: var(--color-blue-200);
+    color: var(--color-blue-950);
+  }
+
+  /* Foco visible y consistente para navegación con teclado. */
+  :focus-visible {
+    outline: 2px solid var(--color-blue-500);
+    outline-offset: 2px;
+  }
+
+  /* Barras de desplazamiento discretas. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-slate-300) transparent;
+  }
+  .dark * {
+    scrollbar-color: var(--color-slate-700) transparent;
+  }
 }
