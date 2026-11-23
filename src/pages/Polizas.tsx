@@ -51,6 +51,7 @@ import { syncAlerts } from '../lib/alerts';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { Equipo, HistorialPoliza } from '../types';
+import { PageHeader, Panel, PanelTitle, Segmented, Chip, ProgressBar, EmptyState, btnPrimary, btnSecondary, btnSmall, iconBtn, inputBase, thClass, tdClass, toneText, type Tone } from '../components/ui';
 import { formatDate, getDaysRemaining, cn } from '../lib/utils';
 import { createAndDownloadXlsx, safeExportDate } from '../lib/exportUtils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -96,7 +97,7 @@ export default function Polizas() {
 
   // Sección activa en la explicación
   const [activeGuideTab, setActiveGuideTab] = useState<'coberturas' | 'comparativa' | 'siniestros' | 'aseguradoras'>('coberturas');
-  const [isGuideOpen, setIsGuideOpen] = useState(true);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
 
   // Modal de edición individual de póliza
   const [editingEquipo, setEditingEquipo] = useState<Equipo | null>(null);
@@ -358,6 +359,57 @@ export default function Polizas() {
     });
   }, [equipos, statusFilter, insurerFilter, areaFilter, searchQuery]);
 
+  // Tarjetas por aseguradora (las 2 con más equipos) más la de equipos sin póliza
+  const [visibleCount, setVisibleCount] = useState(15);
+  useEffect(() => setVisibleCount(15), [statusFilter, insurerFilter, areaFilter, searchQuery]);
+  const formatMoney = (n: number) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
+  const insurerCards = useMemo(() => {
+    const groups: Record<string, Equipo[]> = {};
+    equipos.forEach((e) => {
+      const info = calculatePolicyInfo(e);
+      if (!info.hasPolicy || !e.aseguradora) return;
+      (groups[e.aseguradora] = groups[e.aseguradora] || []).push(e);
+    });
+    const mode = (vals: string[]) => {
+      const c: Record<string, number> = {};
+      vals.filter(Boolean).forEach((v) => (c[v] = (c[v] || 0) + 1));
+      return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    };
+    const cards = Object.entries(groups)
+      .sort((a, b) => b[1].length - a[1].length)
+      .slice(0, 2)
+      .map(([name, list]) => {
+        const fin = mode(list.map((e) => e.vigenciaPolizaFin || e.fechaVencimientoPoliza || ''));
+        const ref = list.find((e) => (e.vigenciaPolizaFin || e.fechaVencimientoPoliza) === fin);
+        const inicio = ref?.vigenciaPolizaInicio || '';
+        const days = fin ? getDaysRemaining(fin) : 9999;
+        let elapsed = 0;
+        if (inicio && fin) {
+          const s0 = new Date(inicio).getTime();
+          const s1 = new Date(fin).getTime();
+          if (s1 > s0) elapsed = Math.round(Math.min(Math.max(((Date.now() - s0) / (s1 - s0)) * 100, 0), 100));
+        }
+        const numeros = Array.from(new Set(list.map((e) => e.numeroPoliza).filter(Boolean)));
+        return {
+          key: name,
+          name,
+          isSin: false,
+          subtitle: numeros.length === 0 ? 'Sin número de póliza' : numeros.length === 1 ? `Póliza ${numeros[0]}` : `Póliza ${numeros[0]} y ${numeros.length - 1} más`,
+          count: list.length,
+          value: list.reduce((sum, e) => sum + (Number(e.costo) || 0), 0),
+          inicio,
+          fin,
+          days,
+          elapsed,
+          status: days < 0 ? 'Vencida' : days <= 90 ? 'Renovar pronto' : 'Vigente'
+        };
+      });
+    return [
+      ...cards,
+      { key: '__sin', name: 'Sin póliza', isSin: true, subtitle: 'Equipos por incluir', count: stats.sinPoliza, value: 0, inicio: '', fin: '', days: 0, elapsed: 0, status: `${stats.sinPoliza} equipos` }
+    ];
+  }, [equipos, stats.sinPoliza]);
+
   // Exportar reporte a Excel
   const handleExportPolicyReport = () => {
     const dataToExport = filteredEquipos.map((e) => {
@@ -561,187 +613,295 @@ export default function Polizas() {
   };
 
   return (
-    <div className="space-y-8 pb-16">
-      {/* Header Principal */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-950 rounded-3xl p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="relative z-10 space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-bold text-indigo-200 border border-white/15">
-            <ShieldAlert size={14} className="text-indigo-300" />
-            <span>Protección de Activos y Cobertura Patrimonial</span>
-          </div>
-          <h1 className="text-3xl font-extrabold tracking-tight">Centro de Pólizas de Seguro</h1>
-          <p className="text-slate-300 text-sm max-w-2xl leading-relaxed">
-            Administración institucional de pólizas de seguro de equipos de cómputo, cobertura de siniestros, robo con violencia, desastres naturales y control de aseguradoras en Fundación Carlos Slim.
-          </p>
-        </div>
+    <div className="space-y-6 pb-16">
+      <PageHeader
+        title="Pólizas de seguro"
+        subtitle={`${stats.totalVigentesTotal} de ${stats.total} equipos están asegurados`}
+        actions={
+          <>
+            <button type="button" onClick={fetchEquipos} disabled={refreshing} className={btnSecondary}>
+              <RefreshCw size={16} className={cn(refreshing && 'animate-spin')} />
+              Actualizar
+            </button>
+            <button type="button" onClick={handleExportPolicyReport} className={btnSecondary}>
+              <Download size={16} />
+              Exportar a Excel
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedEquipoIds.length === 0) {
+                    alert('Selecciona en la tabla los equipos a los que quieres asignar la póliza.');
+                    return;
+                  }
+                  setIsBulkModalOpen(true);
+                }}
+                className={btnPrimary}
+              >
+                <Plus size={16} />
+                {selectedEquipoIds.length > 0 ? `Asignar póliza a ${selectedEquipoIds.length}` : 'Asignar póliza'}
+              </button>
+            )}
+          </>
+        }
+      />
 
-        <div className="relative z-10 flex flex-wrap items-center gap-3">
-          {isAdmin && (
+      {/* Tarjetas por aseguradora: también filtran la tabla */}
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        {insurerCards.map((card) => {
+          const active = card.isSin ? statusFilter === 'sin_poliza' : insurerFilter === card.name;
+          const tone: Tone = card.isSin ? 'gray' : card.days < 0 ? 'red' : card.days <= 90 ? 'amber' : 'green';
+          return (
             <button
+              key={card.key}
               type="button"
+              aria-pressed={active}
               onClick={() => {
-                if (selectedEquipoIds.length === 0) {
-                  alert('Por favor selecciona al menos un equipo en la tabla para asignarle una póliza en lote.');
-                  return;
+                if (card.isSin) {
+                  setInsurerFilter('todas');
+                  setStatusFilter(active ? 'todos' : 'sin_poliza');
+                } else {
+                  setStatusFilter('todos');
+                  setInsurerFilter(active ? 'todas' : card.name);
                 }
-                setIsBulkModalOpen(true);
               }}
               className={cn(
-                "inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer",
-                selectedEquipoIds.length > 0
-                  ? "bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30 ring-2 ring-white/30 animate-pulse"
-                  : "bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10"
+                'flex flex-col gap-5 rounded-3xl border p-6 text-left transition-colors cursor-pointer',
+                active
+                  ? 'border-fcs-navy bg-fcs-navy text-white shadow-xl dark:border-blue-500 dark:bg-blue-950'
+                  : 'border-slate-200/80 bg-white text-slate-900 shadow-sm hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-white dark:hover:border-slate-700'
               )}
             >
-              <Plus size={15} />
-              <span>Asignar Póliza Lote {selectedEquipoIds.length > 0 ? `(${selectedEquipoIds.length})` : ''}</span>
+              <span className="flex items-start justify-between gap-3">
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-[22px] leading-tight font-bold text-display">{card.name}</span>
+                  <span className={cn('text-[13px]', active ? 'text-blue-200' : 'text-slate-500 dark:text-slate-400')}>{card.subtitle}</span>
+                </span>
+                {active ? (
+                  <span className="inline-flex min-h-[26px] shrink-0 items-center rounded-full bg-white/15 px-2.5 text-xs font-semibold text-white">{card.status}</span>
+                ) : (
+                  <Chip tone={tone} className="shrink-0">{card.status}</Chip>
+                )}
+              </span>
+              <span className="flex flex-wrap gap-x-6 gap-y-2">
+                <span className="flex flex-col">
+                  <span className={cn('text-[13px]', active ? 'text-blue-200' : 'text-slate-500 dark:text-slate-400')}>Equipos</span>
+                  <span className="text-[26px] leading-tight font-bold tabular-nums text-display">{card.count}</span>
+                </span>
+                <span className="flex flex-col">
+                  <span className={cn('text-[13px]', active ? 'text-blue-200' : 'text-slate-500 dark:text-slate-400')}>Valor asegurado</span>
+                  <span className="text-[26px] leading-tight font-bold tabular-nums text-display">{card.isSin ? 'Sin cobertura' : formatMoney(card.value)}</span>
+                </span>
+              </span>
+              {!card.isSin && (
+                <span className="flex flex-col gap-2">
+                  <span className={cn('block h-2 w-full overflow-hidden rounded-full', active ? 'bg-white/15' : 'bg-slate-100 dark:bg-slate-800')}>
+                    <span
+                      className={cn('block h-full rounded-full', tone === 'amber' ? 'bg-amber-500' : tone === 'red' ? 'bg-red-500' : active ? 'bg-blue-300' : 'bg-blue-600 dark:bg-blue-500')}
+                      style={{ width: `${card.elapsed}%` }}
+                    />
+                  </span>
+                  <span className={cn('flex justify-between gap-3 text-[13px]', active ? 'text-blue-200' : 'text-slate-500 dark:text-slate-400')}>
+                    <span>{card.inicio ? formatDate(card.inicio) : 'Sin inicio'}</span>
+                    <span className="text-right">{card.fin ? `${formatDate(card.fin)}${card.days < 0 ? ', vencida' : card.days === 1 ? ', queda 1 día' : `, quedan ${card.days} días`}` : 'Sin fin registrado'}</span>
+                  </span>
+                </span>
+              )}
+              {card.isSin && (
+                <span className={cn('text-[13px]', active ? 'text-blue-200' : 'text-slate-500 dark:text-slate-400')}>
+                  Selecciónalos en la tabla y usa Asignar póliza.
+                </span>
+              )}
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={fetchEquipos}
-            disabled={refreshing}
-            className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors backdrop-blur-sm border border-white/10 cursor-pointer disabled:opacity-50"
-            title="Recargar datos"
-          >
-            <RefreshCw size={15} className={cn(refreshing && 'animate-spin')} />
-            <span>Actualizar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportPolicyReport}
-            className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md hover:shadow-emerald-600/30 cursor-pointer"
-          >
-            <Download size={15} />
-            <span>Exportar Excel</span>
-          </button>
-        </div>
-
-        {/* Efecto decorativo */}
-        <div className="absolute -right-16 -bottom-16 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute right-1/3 -top-20 w-60 h-60 bg-blue-500/10 rounded-full blur-2xl pointer-events-none" />
+          );
+        })}
       </div>
 
-      {/* Tarjetas de Métricas / KPIs de Pólizas */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* Pólizas Vigentes */}
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'vigentes' ? 'todos' : 'vigentes')}
-          className={cn(
-            "bg-white dark:bg-slate-900 border rounded-2xl p-5 shadow-xs transition-all cursor-pointer hover:shadow-md",
-            statusFilter === 'vigentes' 
-              ? "border-emerald-500 ring-2 ring-emerald-500/20 bg-emerald-50/20 dark:bg-emerald-950/20" 
-              : "border-slate-200 dark:border-slate-800"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Asegurados</span>
-            <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">
-              <ShieldCheck size={18} />
+      {/* Tabla de equipos */}
+      <Panel aria-labelledby="tabla-polizas" className="overflow-hidden">
+        <div className="flex flex-col gap-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <PanelTitle id="tabla-polizas">
+              {insurerFilter !== 'todas' ? `Equipos asegurados con ${insurerFilter}` : statusFilter === 'sin_poliza' ? 'Equipos sin póliza' : 'Equipos y su póliza'}
+            </PanelTitle>
+            <Segmented
+              label="Filtrar por vigencia"
+              size="sm"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: 'todos', label: 'Todas', count: stats.total },
+                { value: 'urgente_30', label: 'Por vencer', count: stats.urgentes30 },
+                { value: 'proximo_90', label: 'En 90 días', count: stats.proximos90 },
+                { value: 'vigentes', label: 'Vigentes', count: stats.totalVigentesTotal },
+                { value: 'vencidas', label: 'Vencidas', count: stats.vencidas },
+                { value: 'sin_poliza', label: 'Sin póliza', count: stats.sinPoliza },
+              ]}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[240px] flex-1">
+              <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                aria-label="Buscar pólizas"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar por serie, modelo, usuario, póliza o aseguradora"
+                className={cn(inputBase, 'w-full pl-10 pr-4')}
+              />
             </div>
+            <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+              Aseguradora
+              <select value={insurerFilter} onChange={(e) => setInsurerFilter(e.target.value)} className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer">
+                <option value="todas">Todas</option>
+                {uniqueInsurers.map((i) => <option key={i} value={i}>{i}</option>)}
+              </select>
+            </label>
+            <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+              Área
+              <select value={areaFilter} onChange={(e) => setAreaFilter(e.target.value)} className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer">
+                <option value="todas">Todas</option>
+                {uniqueAreas.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
           </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900 dark:text-white">{stats.vigentes}</span>
-            <span className="text-xs font-bold text-emerald-600">Póliza Activa</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">{stats.porcentajeCobertura}% del parque total</p>
+          {isAdmin && selectedEquipoIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-blue-50 dark:bg-blue-950/50 px-4 py-3 text-sm text-blue-900 dark:text-blue-200">
+              <span><strong>{selectedEquipoIds.length}</strong> equipos seleccionados</span>
+              <span className="flex gap-2">
+                <button type="button" onClick={() => setSelectedEquipoIds([])} className={btnSmall}>Quitar selección</button>
+                <button type="button" onClick={() => setIsBulkModalOpen(true)} className={cn(btnSmall, 'border-0 bg-fcs-navy text-white hover:bg-blue-800 dark:bg-blue-600')}>Asignar póliza</button>
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Por Vencer (31-90 días) */}
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'proximo_90' ? 'todos' : 'proximo_90')}
-          className={cn(
-            "bg-white dark:bg-slate-900 border rounded-2xl p-5 shadow-xs transition-all cursor-pointer hover:shadow-md",
-            statusFilter === 'proximo_90' 
-              ? "border-yellow-500 ring-2 ring-yellow-500/20 bg-yellow-50/20 dark:bg-yellow-950/20" 
-              : "border-slate-200 dark:border-slate-800"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Por Vencer</span>
-            <div className="p-2 rounded-xl bg-yellow-100 dark:bg-yellow-950 text-yellow-600 dark:text-yellow-400">
-              <Clock size={18} />
+        {loading ? (
+          <div className="flex items-center justify-center gap-3 border-t border-slate-100 dark:border-slate-800 py-14 text-sm text-slate-500">
+            <RefreshCw size={18} className="animate-spin text-blue-600" />
+            Cargando pólizas
+          </div>
+        ) : filteredEquipos.length === 0 ? (
+          <div className="border-t border-slate-100 dark:border-slate-800">
+            <EmptyState title="No hay equipos con este filtro" icon={<ShieldAlert size={22} />}>
+              Cambia la pestaña, la aseguradora o borra la búsqueda.
+            </EmptyState>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[920px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-y border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850/60">
+                  {isAdmin && (
+                    <th scope="col" className={cn(thClass, 'w-12 pl-6')}>
+                      <input
+                        type="checkbox"
+                        aria-label="Seleccionar todos los equipos visibles"
+                        checked={selectedEquipoIds.length === filteredEquipos.length && filteredEquipos.length > 0}
+                        onChange={handleToggleSelectAll}
+                        className="h-4 w-4 cursor-pointer accent-fcs-navy"
+                      />
+                    </th>
+                  )}
+                  <th scope="col" className={cn(thClass, !isAdmin && 'pl-6')}>Equipo</th>
+                  <th scope="col" className={thClass}>Usuario / área</th>
+                  <th scope="col" className={thClass}>Póliza</th>
+                  <th scope="col" className={cn(thClass, 'text-right')}>Valor asegurado</th>
+                  <th scope="col" className={cn(thClass, 'w-[240px]')}>Vigencia</th>
+                  <th scope="col" className={cn(thClass, 'relative pr-6')}><span className="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredEquipos.slice(0, visibleCount).map((eq) => {
+                  const info = calculatePolicyInfo(eq);
+                  const fin = eq.vigenciaPolizaFin || eq.fechaVencimientoPoliza;
+                  const tone: Tone =
+                    !info.hasPolicy ? 'gray' :
+                    info.isExpired ? 'red' :
+                    info.status === 'urgente_30' || info.status === 'proximo_90' ? 'amber' : 'green';
+                  const restante =
+                    !info.hasPolicy ? 'Sin póliza' :
+                    !fin ? 'Sin fecha fin' :
+                    info.isExpired ? `Venció hace ${Math.abs(info.daysRemaining)} d` :
+                    info.daysRemaining === 1 ? 'Queda 1 día' : `Quedan ${info.daysRemaining} días`;
+                  const selected = selectedEquipoIds.includes(eq.id);
+                  return (
+                    <tr key={eq.id} className={cn('transition-colors', selected ? 'bg-blue-50/70 dark:bg-blue-950/30' : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30')}>
+                      {isAdmin && (
+                        <td className={cn(tdClass, 'pl-6')}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Seleccionar ${eq.marca || ''} ${eq.modelo || ''}`}
+                            checked={selected}
+                            onChange={() => handleToggleSelectEquipo(eq.id)}
+                            className="h-4 w-4 cursor-pointer accent-fcs-navy"
+                          />
+                        </td>
+                      )}
+                      <td className={cn(tdClass, !isAdmin && 'pl-6')}>
+                        <button type="button" onClick={() => setViewingEquipo(eq)} className="group flex flex-col text-left cursor-pointer">
+                          <span className="font-semibold text-slate-900 dark:text-white group-hover:text-blue-700 dark:group-hover:text-blue-300">
+                            {[eq.marca, eq.modelo].filter(Boolean).join(' ') || eq.nombreEquipo || 'Equipo sin nombre'}
+                          </span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{eq.serviceTag || eq.numeroSerie || 'Sin serie'}</span>
+                        </button>
+                      </td>
+                      <td className={tdClass}>
+                        <span className="flex flex-col">
+                          <span className={eq.usuarioAsignadoNombre ? 'text-slate-700 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'}>{eq.usuarioAsignadoNombre || 'Sin asignar'}</span>
+                          {eq.area && <span className="text-xs text-slate-500 dark:text-slate-400">{eq.area}</span>}
+                        </span>
+                      </td>
+                      <td className={tdClass}>
+                        {info.hasPolicy ? (
+                          <span className="flex flex-col">
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">{eq.aseguradora || 'Aseguradora sin registrar'}</span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{eq.numeroPoliza ? `Póliza ${eq.numeroPoliza}` : 'Sin número'}</span>
+                          </span>
+                        ) : (
+                          <Chip tone="gray">Sin póliza</Chip>
+                        )}
+                      </td>
+                      <td className={cn(tdClass, 'text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap')}>
+                        {info.hasPolicy && eq.costo ? formatMoney(Number(eq.costo)) : <span className="font-normal text-slate-500 dark:text-slate-400">{info.hasPolicy ? 'Sin valor' : 'Sin cobertura'}</span>}
+                      </td>
+                      <td className={tdClass}>
+                        <div className="flex flex-col gap-1.5">
+                          <span className="flex items-baseline justify-between gap-3">
+                            <span className={cn('text-[13px] font-semibold whitespace-nowrap', toneText[tone])}>{restante}</span>
+                            {fin && <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{formatDate(fin)}</span>}
+                          </span>
+                          {info.hasPolicy && fin && <ProgressBar value={info.isExpired ? 100 : 100 - info.progressPercent} tone={tone} />}
+                        </div>
+                      </td>
+                      <td className={cn(tdClass, 'pr-6')}>
+                        <div className="flex items-center justify-end gap-1">
+                          <button type="button" onClick={() => setViewingEquipo(eq)} className={iconBtn} aria-label="Ver expediente de póliza" title="Ver expediente">
+                            <Eye size={16} />
+                          </button>
+                          {isAdmin && (
+                            <button type="button" onClick={() => handleOpenEditModal(eq)} className={btnSmall}>
+                              {info.hasPolicy ? (info.isExpired || tone === 'amber' ? 'Renovar' : 'Editar') : 'Asignar'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800 px-6 py-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+              <span>Mostrando {Math.min(visibleCount, filteredEquipos.length)} de {filteredEquipos.length}</span>
+              {visibleCount < filteredEquipos.length && (
+                <button type="button" onClick={() => setVisibleCount((n) => n + 15)} className={btnSmall}>Mostrar 15 más</button>
+              )}
             </div>
           </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900 dark:text-white">{stats.proximos90}</span>
-            <span className="text-xs font-bold text-yellow-600">31 - 90 días</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">Renovación institucional</p>
-        </div>
-
-        {/* Urgentes (<=30 días) */}
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'urgente_30' ? 'todos' : 'urgente_30')}
-          className={cn(
-            "bg-white dark:bg-slate-900 border rounded-2xl p-5 shadow-xs transition-all cursor-pointer hover:shadow-md",
-            statusFilter === 'urgente_30' 
-              ? "border-amber-500 ring-2 ring-amber-500/20 bg-amber-50/20 dark:bg-amber-950/20" 
-              : "border-slate-200 dark:border-slate-800"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Urgentes</span>
-            <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-400">
-              <AlertTriangle size={18} />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900 dark:text-white">{stats.urgentes30}</span>
-            <span className="text-xs font-bold text-amber-600">&le; 30 días</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">Alerta de desprotección</p>
-        </div>
-
-        {/* Pólizas Vencidas */}
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'vencidas' ? 'todos' : 'vencidas')}
-          className={cn(
-            "bg-white dark:bg-slate-900 border rounded-2xl p-5 shadow-xs transition-all cursor-pointer hover:shadow-md",
-            statusFilter === 'vencidas' 
-              ? "border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/20 dark:bg-rose-950/20" 
-              : "border-slate-200 dark:border-slate-800"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Vencidas</span>
-            <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400">
-              <XCircle size={18} />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900 dark:text-white">{stats.vencidas}</span>
-            <span className="text-xs font-bold text-rose-600">Sin vigencia</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">Requieren endoso / renovación</p>
-        </div>
-
-        {/* Suma de Valor Asegurado */}
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'con_poliza' ? 'todos' : 'con_poliza')}
-          className={cn(
-            "bg-white dark:bg-slate-900 border rounded-2xl p-5 shadow-xs transition-all cursor-pointer hover:shadow-md",
-            statusFilter === 'con_poliza' 
-              ? "border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/20 dark:bg-indigo-950/20" 
-              : "border-slate-200 dark:border-slate-800"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Valor Asegurado</span>
-            <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
-              <DollarSign size={18} />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-xl font-black text-slate-900 dark:text-white">
-              ${stats.sumaValorAsegurado.toLocaleString('es-MX')}
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">Patrimonio en riesgo cubierto</p>
-        </div>
-      </div>
+        )}
+      </Panel>
 
       {/* SECCIÓN DIDÁCTICA: GUÍA Y EXPLICACIÓN INTEGRAL DE PÓLIZAS DE SEGURO */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden">
@@ -1047,494 +1207,6 @@ export default function Polizas() {
         )}
       </div>
 
-      {/* BARRA DE BÚSQUEDA, FILTROS Y ACCIÓN MASIVA */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Buscador */}
-          <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input
-              type="text"
-              placeholder="Buscar por Póliza, Serie, Service Tag, Modelo, Marca, Usuario o Área..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none transition-all dark:text-white"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-              >
-                Limpiar
-              </button>
-            )}
-          </div>
-
-          {/* Filtros rápidos de estado */}
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3.5 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-            >
-              <option value="todos">Todos los Estados ({equipos.length})</option>
-              <option value="vigentes">Pólizas Vigentes ({stats.vigentes + stats.proximos90 + stats.urgentes30})</option>
-              <option value="proximo_90">Por Vencer &lt;90d ({stats.proximos90})</option>
-              <option value="urgente_30">Urgentes &le;30d ({stats.urgentes30})</option>
-              <option value="vencidas">Pólizas Vencidas ({stats.vencidas})</option>
-              <option value="sin_poliza">Sin Póliza ({stats.sinPoliza})</option>
-              <option value="con_poliza">Con Póliza ({stats.totalConPoliza})</option>
-            </select>
-
-            <select
-              value={insurerFilter}
-              onChange={(e) => setInsurerFilter(e.target.value)}
-              className="px-3.5 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-            >
-              <option value="todas">Todas las Aseguradoras</option>
-              {uniqueInsurers.map((ins) => (
-                <option key={ins} value={ins}>{ins}</option>
-              ))}
-            </select>
-
-            <select
-              value={areaFilter}
-              onChange={(e) => setAreaFilter(e.target.value)}
-              className="px-3.5 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-            >
-              <option value="todas">Todas las Áreas</option>
-              {uniqueAreas.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-
-            {/* Alternar vista tabla / tarjetas */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={cn(
-                  "px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer",
-                  viewMode === 'table'
-                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                )}
-                title="Vista de Tabla"
-              >
-                Tabla
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('cards')}
-                className={cn(
-                  "px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer",
-                  viewMode === 'cards'
-                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                )}
-                title="Vista de Tarjetas"
-              >
-                Tarjetas
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Resumen del filtro y barra de selección múltiple */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={handleToggleSelectAll}
-                className="inline-flex items-center gap-1.5 font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-              >
-                {selectedEquipoIds.length === filteredEquipos.length && filteredEquipos.length > 0 ? (
-                  <CheckSquare size={15} />
-                ) : (
-                  <Square size={15} />
-                )}
-                <span>
-                  {selectedEquipoIds.length === filteredEquipos.length && filteredEquipos.length > 0 
-                    ? 'Deseleccionar todos' 
-                    : `Seleccionar todos los visibles (${filteredEquipos.length})`}
-                </span>
-              </button>
-            )}
-
-            <span>
-              Mostrando <strong>{filteredEquipos.length}</strong> de <strong>{equipos.length}</strong> equipos registrados.
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {selectedEquipoIds.length > 0 && (
-              <span className="px-2.5 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs">
-                {selectedEquipoIds.length} seleccionados
-              </span>
-            )}
-
-            {(statusFilter !== 'todos' || insurerFilter !== 'todas' || areaFilter !== 'todas' || searchQuery) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter('todos');
-                  setInsurerFilter('todas');
-                  setAreaFilter('todas');
-                  setSearchQuery('');
-                }}
-                className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
-              >
-                Restablecer Filtros
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* CONTENIDO PRINCIPAL: TABLA O TARJETAS */}
-      {loading ? (
-        <div className="flex flex-col items-center justify-center p-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl space-y-4">
-          <RefreshCw className="h-10 w-10 animate-spin text-indigo-600" />
-          <p className="text-sm font-bold text-slate-600 dark:text-slate-300">Cargando inventario de pólizas y seguros...</p>
-        </div>
-      ) : filteredEquipos.length === 0 ? (
-        <div className="text-center p-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl space-y-4">
-          <div className="p-4 rounded-full bg-slate-100 dark:bg-slate-800 w-16 h-16 mx-auto flex items-center justify-center text-slate-400">
-            <ShieldAlert size={28} />
-          </div>
-          <h3 className="text-base font-bold text-slate-800 dark:text-white">No se encontraron equipos</h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            No hay ningún equipo que coincida con los criterios de búsqueda y filtros seleccionados para pólizas de seguro.
-          </p>
-        </div>
-      ) : viewMode === 'table' ? (
-        /* VISTA DE TABLA */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  {isAdmin && (
-                    <th className="py-4 px-4 w-10 text-center">
-                      <span className="sr-only">Seleccionar</span>
-                    </th>
-                  )}
-                  <th className="py-4 px-4">Equipo / Hardware</th>
-                  <th className="py-4 px-4">Usuario / Área</th>
-                  <th className="py-4 px-4">Póliza de Seguro</th>
-                  <th className="py-4 px-4">Aseguradora</th>
-                  <th className="py-4 px-4">Vigencia y Días</th>
-                  <th className="py-4 px-4">Valor Asegurado</th>
-                  <th className="py-4 px-4 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs">
-                {filteredEquipos.map((eq) => {
-                  const policyInfo = calculatePolicyInfo(eq);
-                  const isSelected = selectedEquipoIds.includes(eq.id);
-
-                  return (
-                    <tr 
-                      key={eq.id}
-                      className={cn(
-                        "hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors",
-                        isSelected && "bg-indigo-50/40 dark:bg-indigo-950/20"
-                      )}
-                    >
-                      {isAdmin && (
-                        <td className="py-4 px-4 text-center">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => handleToggleSelectEquipo(eq.id)}
-                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer h-4 w-4"
-                          />
-                        </td>
-                      )}
-
-                      {/* Identificación del Equipo */}
-                      <td className="py-4 px-4">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
-                            <Laptop size={18} />
-                          </div>
-                          <div>
-                            <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <span>{eq.nombreEquipo || `${eq.marca} ${eq.modelo}`}</span>
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
-                              <span className="font-mono">{eq.numeroSerie || eq.serviceTag || 'S/N'}</span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(eq.numeroSerie || eq.serviceTag || '', eq.id)}
-                                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
-                                title="Copiar número de serie"
-                              >
-                                {copiedId === eq.id ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
-                              </button>
-                            </div>
-                            {/* Enlaces Rápidos entre Secciones */}
-                            <div className="pt-1">
-                              <DeviceQuickConnections equipo={eq} excludeModule="polizas" />
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Usuario Asignado */}
-                      <td className="py-4 px-4">
-                        {eq.usuarioAsignadoNombre ? (
-                          <div>
-                            <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                              <User size={13} className="text-slate-400" />
-                              <span>{eq.usuarioAsignadoNombre}</span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              {eq.area || 'Sin área asignada'}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                            Disponible / Stock
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Número de Póliza */}
-                      <td className="py-4 px-4">
-                        {eq.numeroPoliza ? (
-                          <div className="space-y-1">
-                            <div className="font-mono font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <ShieldAlert size={14} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
-                              <span>{eq.numeroPoliza}</span>
-                            </div>
-                            {eq.historialPolizas && eq.historialPolizas.length > 0 && (
-                              <span className="inline-block text-[10px] text-slate-400">
-                                {eq.historialPolizas.length} renovaciones
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic text-[11px]">Sin póliza registrada</span>
-                        )}
-                      </td>
-
-                      {/* Aseguradora */}
-                      <td className="py-4 px-4">
-                        {eq.aseguradora ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800">
-                            <Building size={12} />
-                            {eq.aseguradora}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">—</span>
-                        )}
-                      </td>
-
-                      {/* Vigencia y Semáforo */}
-                      <td className="py-4 px-4">
-                        <div className="space-y-1.5">
-                          <span className={cn("inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border", policyInfo.badgeBg)}>
-                            {policyInfo.status === 'vigente' && <CheckCircle2 size={11} />}
-                            {policyInfo.status === 'proximo_90' && <Clock size={11} />}
-                            {policyInfo.status === 'urgente_30' && <AlertTriangle size={11} />}
-                            {policyInfo.status === 'vencida' && <XCircle size={11} />}
-                            {policyInfo.status === 'sin_poliza' && <Shield size={11} />}
-                            <span>{policyInfo.statusLabel}</span>
-                          </span>
-
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {eq.vigenciaPolizaFin || eq.fechaVencimientoPoliza ? (
-                              <span>Hasta: {formatDate(eq.vigenciaPolizaFin || eq.fechaVencimientoPoliza)}</span>
-                            ) : (
-                              <span>Fecha fin no capturada</span>
-                            )}
-                          </div>
-
-                          {/* Mini barra de progreso si tiene fecha */}
-                          {policyInfo.hasPolicy && !policyInfo.isExpired && policyInfo.daysRemaining !== 999 && (
-                            <div className="w-28 bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                              <div 
-                                className={cn(
-                                  "h-full rounded-full transition-all",
-                                  policyInfo.status === 'vigente' ? "bg-emerald-500" :
-                                  policyInfo.status === 'proximo_90' ? "bg-yellow-500" : "bg-amber-500"
-                                )}
-                                style={{ width: `${policyInfo.progressPercent}%` }}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Valor Asegurado */}
-                      <td className="py-4 px-4 font-semibold text-slate-700 dark:text-slate-300">
-                        {eq.costo ? (
-                          <span>${Number(eq.costo).toLocaleString('es-MX')} MXN</span>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">No registrado</span>
-                        )}
-                      </td>
-
-                      {/* Acciones */}
-                      <td className="py-4 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setViewingEquipo(eq)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            title="Ver expediente de póliza"
-                          >
-                            <Eye size={15} />
-                          </button>
-
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(eq)}
-                              className="p-1.5 rounded-lg text-indigo-600 hover:text-indigo-800 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
-                              title="Editar / Renovar Póliza"
-                            >
-                              <Edit3 size={15} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        /* VISTA DE TARJETAS (BENTO GRID) */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredEquipos.map((eq) => {
-            const policyInfo = calculatePolicyInfo(eq);
-            const isSelected = selectedEquipoIds.includes(eq.id);
-
-            return (
-              <div 
-                key={eq.id}
-                className={cn(
-                  "bg-white dark:bg-slate-900 border rounded-3xl p-6 shadow-xs hover:shadow-md transition-all space-y-4 relative flex flex-col justify-between",
-                  isSelected 
-                    ? "border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/10 dark:bg-indigo-950/20" 
-                    : "border-slate-200 dark:border-slate-800"
-                )}
-              >
-                <div className="space-y-4">
-                  {/* Encabezado de la tarjeta */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
-                        <ShieldAlert size={20} />
-                      </div>
-                      <div>
-                        <h4 className="font-extrabold text-slate-900 dark:text-white text-sm">
-                          {eq.nombreEquipo || `${eq.marca} ${eq.modelo}`}
-                        </h4>
-                        <p className="text-xs text-slate-400 font-mono mt-0.5">
-                          {eq.numeroSerie || eq.serviceTag || 'S/N'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      {isAdmin && (
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => handleToggleSelectEquipo(eq.id)}
-                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer h-4 w-4"
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Badge de Estatus */}
-                  <div>
-                    <span className={cn("inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold border", policyInfo.badgeBg)}>
-                      {policyInfo.status === 'vigente' && <CheckCircle2 size={12} />}
-                      {policyInfo.status === 'proximo_90' && <Clock size={12} />}
-                      {policyInfo.status === 'urgente_30' && <AlertTriangle size={12} />}
-                      {policyInfo.status === 'vencida' && <XCircle size={12} />}
-                      {policyInfo.status === 'sin_poliza' && <Shield size={12} />}
-                      <span>{policyInfo.statusLabel}</span>
-                    </span>
-                  </div>
-
-                  {/* Datos de la Póliza */}
-                  <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-4 space-y-2.5 border border-slate-100 dark:border-slate-800 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-400 font-medium">No. Póliza:</span>
-                      <span className="font-mono font-bold text-slate-900 dark:text-white">
-                        {eq.numeroPoliza || 'Sin registrar'}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-400 font-medium">Aseguradora:</span>
-                      <span className="font-bold text-indigo-600 dark:text-indigo-400">
-                        {eq.aseguradora || 'No especificada'}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-400 font-medium">Vigencia Fin:</span>
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">
-                        {eq.vigenciaPolizaFin || eq.fechaVencimientoPoliza ? formatDate(eq.vigenciaPolizaFin || eq.fechaVencimientoPoliza) : 'No capturada'}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-400 font-medium">Usuario / Área:</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 text-right truncate max-w-[140px]">
-                        {eq.usuarioAsignadoNombre || 'Stock disponible'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Enlaces de Conexión entre Secciones */}
-                  <div className="pt-1">
-                    <DeviceQuickConnections equipo={eq} excludeModule="polizas" />
-                  </div>
-                </div>
-
-                {/* Acciones de la Tarjeta */}
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                    {eq.costo ? `$${Number(eq.costo).toLocaleString('es-MX')} MXN` : 'Sin costo registrado'}
-                  </span>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setViewingEquipo(eq)}
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      Expediente
-                    </button>
-
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditModal(eq)}
-                        className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        Editar
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
 
       {/* MODAL DE EDICIÓN INDIVIDUAL DE PÓLIZA */}
       {isEditModalOpen && editingEquipo && (
