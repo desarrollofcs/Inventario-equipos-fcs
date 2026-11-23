@@ -39,13 +39,23 @@ export async function resolveUserProfile(
   getAdminDb: () => AdminFirestore,
   uid: string,
   email?: string,
-  tokenRole?: string
+  tokenRole?: string,
+  emailVerified?: boolean
 ): Promise<UserProfileScope> {
   const cleanEmail = (email || "").toLowerCase().trim();
   const db = getAdminDb();
 
   // Read actual profile document from Firestore
-  const docSnap = await db.collection("usuarios").doc(uid).get();
+  let docSnap = await db.collection("usuarios").doc(uid).get();
+
+  // Perfiles creados antes del inicio de sesión con Firebase tienen un ID propio.
+  // Se ligan a la cuenta mediante /cuentas/{uid} sin cambiar su ID (las asignaciones lo usan).
+  if (!docSnap.exists) {
+    const linkedId = await resolveLinkedProfileId(db, uid, cleanEmail, emailVerified === true);
+    if (linkedId) {
+      docSnap = await db.collection("usuarios").doc(linkedId).get();
+    }
+  }
 
   if (!docSnap.exists) {
     return {
@@ -93,6 +103,58 @@ export async function resolveUserProfile(
 }
 
 /**
+ * Busca el perfil de /usuarios ligado a una cuenta de Firebase Auth.
+ *
+ * 1. Si ya existe /cuentas/{uid}, usa ese enlace (solo si el correo sigue coincidiendo).
+ * 2. Si no, y SOLO si el correo de la cuenta está verificado, busca un perfil con ese
+ *    correo y guarda el enlace. Un correo sin verificar nunca se liga (evita suplantación).
+ * Ante cualquier error devuelve null (fail-closed).
+ */
+export async function resolveLinkedProfileId(
+  db: AdminFirestore,
+  uid: string,
+  cleanEmail: string,
+  emailVerified: boolean
+): Promise<string | null> {
+  try {
+    const linkSnap = await db.collection("cuentas").doc(uid).get();
+    if (linkSnap.exists) {
+      const link = linkSnap.data() || {};
+      if (link.usuarioId && String(link.correo || "").toLowerCase() === cleanEmail) {
+        return String(link.usuarioId);
+      }
+      return null;
+    }
+
+    if (!emailVerified || !cleanEmail) return null;
+
+    const matches = await db.collection("usuarios").where("correo", "==", cleanEmail).limit(5).get();
+    if (matches.empty) return null;
+
+    let candidates = matches.docs;
+    if (candidates.length > 1) {
+      // Si hay duplicados, solo se liga automáticamente cuando exactamente uno está activo
+      candidates = candidates.filter(d => String(d.data()?.estado || "").toLowerCase() === "activo");
+      if (candidates.length !== 1) {
+        console.warn(`[AUTH] Varios perfiles con el mismo correo; se requiere revisión manual (uid ${uid}).`);
+        return null;
+      }
+    }
+
+    const usuarioId = candidates[0].id;
+    await db.collection("cuentas").doc(uid).set({
+      usuarioId,
+      correo: cleanEmail,
+      vinculadoEn: new Date().toISOString()
+    });
+    return usuarioId;
+  } catch (err) {
+    console.warn(`[AUTH] No se pudo resolver el enlace de perfil para uid ${uid}:`, err);
+    return null;
+  }
+}
+
+/**
  * Middleware factory for Role and Scope Authorization
  */
 export function createAuthorizeMiddleware(getAdminDb: () => AdminFirestore) {
@@ -109,7 +171,7 @@ export function createAuthorizeMiddleware(getAdminDb: () => AdminFirestore) {
     }
 
     try {
-      const profile = await resolveUserProfile(getAdminDb, req.user.uid, req.user.email, req.user.role);
+      const profile = await resolveUserProfile(getAdminDb, req.user.uid, req.user.email, req.user.role, req.user.emailVerified);
 
       if (!profile.exists) {
         return res.status(403).json({

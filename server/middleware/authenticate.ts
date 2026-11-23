@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { Auth as AdminAuth } from "firebase-admin/auth";
+import { isTwoFactorClaimFresh } from "../services/twoFactorService";
 
 export interface AuthenticatedUser {
   uid: string;
@@ -8,6 +9,8 @@ export interface AuthenticatedUser {
   emailVerified?: boolean;
   twoFactorVerified?: boolean;
   twoFactorVerifiedAt?: number;
+  /** Momento (segundos epoch) en que el usuario inició esta sesión con su contraseña. */
+  authTime?: number;
   mfaVerified?: boolean;
 }
 
@@ -74,7 +77,8 @@ export function createAuthenticateMiddleware(getAdminAuth: () => AdminAuth) {
         role: (decodedToken.role as string) || (decodedToken.rol as string) || undefined,
         emailVerified: decodedToken.email_verified,
         twoFactorVerified: Boolean(decodedToken.twoFactorVerified),
-        twoFactorVerifiedAt: typeof decodedToken.twoFactorVerifiedAt === "number" ? decodedToken.twoFactorVerifiedAt : undefined
+        twoFactorVerifiedAt: typeof decodedToken.twoFactorVerifiedAt === "number" ? decodedToken.twoFactorVerifiedAt : undefined,
+        authTime: typeof decodedToken.auth_time === "number" ? decodedToken.auth_time : undefined
       };
 
       next();
@@ -112,7 +116,8 @@ export function createAuthenticateMiddleware(getAdminAuth: () => AdminAuth) {
         role: (decodedToken.role as string) || (decodedToken.rol as string) || undefined,
         emailVerified: decodedToken.email_verified,
         twoFactorVerified: Boolean(decodedToken.twoFactorVerified),
-        twoFactorVerifiedAt: typeof decodedToken.twoFactorVerifiedAt === "number" ? decodedToken.twoFactorVerifiedAt : undefined
+        twoFactorVerifiedAt: typeof decodedToken.twoFactorVerifiedAt === "number" ? decodedToken.twoFactorVerifiedAt : undefined,
+        authTime: typeof decodedToken.auth_time === "number" ? decodedToken.auth_time : undefined
       };
     } catch (err: any) {
       console.debug("[AUTH] Token opcional no válido:", err.message);
@@ -132,7 +137,7 @@ export function createAuthenticateMiddleware(getAdminAuth: () => AdminAuth) {
       });
     }
 
-    if (!req.user.twoFactorVerified) {
+    if (!isTwoFactorClaimFresh(req.user)) {
       return res.status(403).json({
         error: "TWO_FACTOR_REQUIRED",
         message: "Esta acción requiere validación del segundo factor de autenticación (2FA)."

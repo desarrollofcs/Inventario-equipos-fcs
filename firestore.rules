@@ -1,8 +1,133 @@
 rules_version = '2';
+
+// Reglas de seguridad del Inventario FCS.
+//
+// Principios:
+// - Nada es público, salvo la configuración visual (logo y colores) que usa la página de inicio.
+// - Para leer o escribir datos se necesita: sesión de Firebase Auth + verificación 2FA de ESTA
+//   sesión (marca firmada por el servidor, con menos de 12 h) + perfil activo en /usuarios.
+// - El rol se lee del perfil en Firestore, nunca de datos enviados por el navegador.
+// - Las colecciones internas del servidor (2FA, bloqueos, archivos, enlaces de cuenta) solo
+//   las usa el servidor con el Admin SDK, que no pasa por estas reglas.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // 2FA verificado después de iniciar esta sesión y hace menos de 12 horas
+    function twoFactorOk() {
+      return signedIn()
+        && request.auth.token.twoFactorVerified == true
+        && request.auth.token.twoFactorVerifiedAt is number
+        && request.auth.token.twoFactorVerifiedAt >= request.auth.token.auth_time * 1000
+        && request.time.toMillis() - request.auth.token.twoFactorVerifiedAt < 43200000;
+    }
+
+    function profilePath(id) {
+      return /databases/$(database)/documents/usuarios/$(id);
+    }
+
+    // Perfil del usuario: /usuarios/{uid} o el perfil ligado en /cuentas/{uid}
+    function myProfileId() {
+      return exists(profilePath(request.auth.uid))
+        ? request.auth.uid
+        : get(/databases/$(database)/documents/cuentas/$(request.auth.uid)).data.usuarioId;
+    }
+
+    function me() {
+      return get(profilePath(myProfileId())).data;
+    }
+
+    function isActive() {
+      return twoFactorOk() && me().estado == 'activo';
+    }
+
+    function isAdmin() {
+      return isActive() && me().rol in ['Administrador', 'admin', 'Admin'];
+    }
+
+    function isSupportOrAdmin() {
+      return isActive() && me().rol in ['Administrador', 'admin', 'Admin', 'Soporte TI', 'soporte', 'colaborador'];
+    }
+
+    // Todo lo no listado queda denegado
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // Configuración visual: la página de inicio lee el logo antes de iniciar sesión
+    match /configuracion/{configId} {
+      allow get: if configId == 'general' || isActive();
+      allow list: if isActive();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Inventario de equipos
+    match /equipos/{equipoId} {
+      allow read: if isActive();
+      allow create, update: if isSupportOrAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Directorio de usuarios. Cada quien puede actualizar datos de su propio perfil,
+    // pero nunca su rol, estado, correo ni área.
+    match /usuarios/{usuarioId} {
+      allow read: if isActive();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isActive()
+        && usuarioId == myProfileId()
+        && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['rol', 'role', 'estado', 'isAdmin', 'permissions', 'correo', 'email', 'area', 'fechaCreacion', 'id'])
+      );
+    }
+
+    // Enlace cuenta → perfil. Solo lo escribe el servidor.
+    match /cuentas/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Bitácora de movimientos de equipos
+    match /historial/{historialId} {
+      allow read, create: if isActive();
+      allow update, delete: if isSupportOrAdmin();
+    }
+
+    // Registro de conexiones (inmutable desde el navegador)
+    match /historialConexiones/{conexionId} {
+      allow read, create: if isActive();
+      allow update, delete: if false;
+    }
+
+    match /bitacoraConexiones/{conexionId} {
+      allow read, create: if isActive();
+      allow update, delete: if false;
+    }
+
+    // Alertas: la sincronización automática corre al abrir el tablero con cualquier rol activo
+    match /alertas/{alertaId} {
+      allow read, create, update, delete: if isActive();
+    }
+
+    match /resoluciones_alertas/{resolucionId} {
+      allow read, create, update: if isActive();
+      allow delete: if isSupportOrAdmin();
+    }
+
+    // Tickets de soporte
+    match /tickets/{ticketId} {
+      allow read, create, update: if isActive();
+      allow delete: if isAdmin();
+    }
+
+    // Reportes programados
+    match /reportes_programados/{reporteId} {
+      allow read: if isActive();
+      allow create, update: if isSupportOrAdmin();
+      allow delete: if isAdmin();
     }
   }
 }

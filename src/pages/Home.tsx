@@ -21,50 +21,8 @@ export default function Home() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const navigate = useNavigate();
-  const { user, userData, loginAsUser } = useAuth();
+  const { user } = useAuth();
 
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setIsLoggingIn(true);
-
-    try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail, password: loginPassword })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || 'Credenciales inválidas o error de autenticación.');
-      }
-
-      // Login success -> update AuthContext and navigate to dashboard
-      loginAsUser({
-        id: 'usr-' + (data.user_id || 101),
-        nombreCompleto: data.userName || loginEmail.split('@')[0],
-        correo: data.email || loginEmail,
-        rol: 'Administrador',
-        estado: 'activo',
-        area: 'Salud Inteligente / TI',
-        puesto: 'Especialista Institucional'
-      });
-      navigate('/dashboard');
-    } catch (err: any) {
-      setAuthError(err.message || 'Error al conectar con el servidor de autenticación.');
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
-  const isAuthenticated = Boolean(user);
 
   return (
     <div className="min-h-screen bg-white font-sans flex flex-col justify-between selection:bg-blue-100 selection:text-blue-900 transition-colors duration-300">
@@ -208,17 +166,7 @@ export default function Home() {
         <div className="lg:col-span-5 relative flex items-center justify-center pt-4 lg:pt-0">
           <div className="w-full max-w-md">
             <LoginCard
-              isAuthenticated={isAuthenticated}
-              userName={userData?.nombreCompleto || 'Usuario'}
-              userEmail={userData?.correo || loginEmail}
-              authError={authError}
-              onLogin={handleLogin}
               onEnterViewer={() => navigate('/dashboard')}
-              loginEmail={loginEmail}
-              setLoginEmail={setLoginEmail}
-              loginPassword={loginPassword}
-              setLoginPassword={setLoginPassword}
-              isLoggingIn={isLoggingIn}
             />
           </div>
         </div>
@@ -331,17 +279,7 @@ export default function Home() {
                 </button>
               </div>
               <LoginCard
-                isAuthenticated={isAuthenticated}
-                userName={userData?.nombreCompleto || 'Usuario'}
-                userEmail={userData?.correo || loginEmail}
-                authError={authError}
-                onLogin={handleLogin}
                 onEnterViewer={() => navigate('/dashboard')}
-                loginEmail={loginEmail}
-                setLoginEmail={setLoginEmail}
-                loginPassword={loginPassword}
-                setLoginPassword={setLoginPassword}
-                isLoggingIn={isLoggingIn}
               />
             </motion.div>
           </div>

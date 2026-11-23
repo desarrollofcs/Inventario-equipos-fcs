@@ -295,6 +295,26 @@ export async function verify2FAChallenge(
   return { success: true };
 }
 
+/** Vigencia máxima de una verificación 2FA. */
+export const TWO_FACTOR_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Indica si los claims firmados del token demuestran un 2FA válido PARA ESTA SESIÓN.
+ * La verificación debe ser posterior al inicio de sesión (auth_time) y tener menos de 12 h.
+ * Así, iniciar sesión en otro dispositivo no hereda el 2FA de una sesión anterior.
+ */
+export function isTwoFactorClaimFresh(claims?: {
+  twoFactorVerified?: boolean;
+  twoFactorVerifiedAt?: number;
+  authTime?: number;
+} | null): boolean {
+  if (!claims || claims.twoFactorVerified !== true) return false;
+  const verifiedAt = Number(claims.twoFactorVerifiedAt) || 0;
+  if (!verifiedAt || Date.now() - verifiedAt >= TWO_FACTOR_MAX_AGE_MS) return false;
+  if (typeof claims.authTime === "number" && verifiedAt < claims.authTime * 1000) return false;
+  return true;
+}
+
 /**
  * Comprueba si la sesión del usuario tiene 2FA válido y vigente en el servidor
  */
@@ -305,14 +325,9 @@ export async function isUserSession2FAVerified(
 ): Promise<boolean> {
   if (!uid) return false;
 
-  // 1. Verificación primaria: Firebase Auth Custom Claim firmado
-  if (tokenClaims && tokenClaims.twoFactorVerified === true) {
-    // Si la marca de tiempo de verificación es válida (dentro de las últimas 12h)
-    const verifiedAt = Number(tokenClaims.twoFactorVerifiedAt) || 0;
-    const maxAgeMs = 12 * 60 * 60 * 1000;
-    if (Date.now() - verifiedAt < maxAgeMs) {
-      return true;
-    }
+  // 1. Verificación primaria: Firebase Auth Custom Claim firmado, ligado a esta sesión
+  if (isTwoFactorClaimFresh(tokenClaims)) {
+    return true;
   }
 
   // 2. Verificación secundaria: Registro de sesión activa en Firestore
@@ -320,7 +335,8 @@ export async function isUserSession2FAVerified(
     const snap = await db.collection("seguridad_sesiones_2fa").doc(uid).get();
     if (!snap.exists) return false;
     const data = snap.data();
-    if (data?.verified === true && Number(data?.expiresAt) > Date.now()) {
+    const authTimeMs = typeof tokenClaims?.authTime === "number" ? tokenClaims.authTime * 1000 : 0;
+    if (data?.verified === true && Number(data?.expiresAt) > Date.now() && Number(data?.verifiedAt || 0) >= authTimeMs) {
       return true;
     }
   } catch (err) {

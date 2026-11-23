@@ -303,10 +303,12 @@ async function startServer() {
 
   app.get("/api/auth/session-status", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
     const user = req.userProfile!;
-    const is2FA = await isUserSession2FAVerified(getFirebaseAdminDb(), user.uid, req.user);
+    // La sesión 2FA se guarda con el UID de Firebase Auth, no con el ID del perfil
+    const is2FA = await isUserSession2FAVerified(getFirebaseAdminDb(), req.user!.uid, req.user);
     return res.json({
       authenticated: true,
       uid: user.uid,
+      profileId: user.id,
       email: user.correo,
       rol: user.rol,
       estado: user.estado,
@@ -329,7 +331,7 @@ async function startServer() {
    * Almacena archivos de manera segura en el servidor y devuelve una URL accesible (/api/files/...)
    * para prevenir que documentos de más de 1MB bloqueen Firestore o la app.
    */
-  app.post("/api/upload", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
+  app.post("/api/upload", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, async (req, res) => {
     try {
       const { data, fileName, mimeType, folder } = req.body;
       if (!data || typeof data !== 'string') {
@@ -384,27 +386,6 @@ async function startServer() {
   // =========================================================================
   // MEJORA DE SEGURIDAD #11: LIMITACIÓN DE INTENTOS Y PROTECCIÓN CONTRA FUERZA BRUTA
   // =========================================================================
-
-  /**
-   * Endpoint de Autenticación de Salud Inteligente
-   */
-  app.post('/api/auth/login', async (req, res) => {
-    try {
-      const { email, password } = req.body;
-      if (!email || !password) {
-        return res.status(400).json({ success: false, message: 'Faltan credenciales requeridas.' });
-      }
-      res.json({
-        success: true,
-        token: 'token_salud_inteligente_' + Date.now(),
-        user_id: 101,
-        userName: email.split('@')[0],
-        email: email
-      });
-    } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message || 'Error interno en el servidor' });
-    }
-  });
 
   /**
    * Consulta de Bloqueo Distribuido por Cuenta
@@ -578,7 +559,7 @@ async function startServer() {
    * campos ordinarios (nombreCompleto, telefono, area, puesto, direccion, fotoPerfil).
    * Se bloquean estrictamente rol, estado, correo, isAdmin, permissions e inmutables.
    */
-  app.patch("/api/users/profile", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
+  app.patch("/api/users/profile", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, async (req, res) => {
     try {
       const targetUid = req.userProfile!.uid;
       const incomingData = req.body;
@@ -627,7 +608,7 @@ async function startServer() {
   /**
    * 2. Endpoint Administrativo Dedicado: Cambio de Rol (Solo Administradores)
    */
-  app.patch("/api/admin/users/:id/role", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+  app.patch("/api/admin/users/:id/role", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireAdmin, async (req, res) => {
     try {
       const targetUserId = req.params.id;
       const { rol } = req.body;
@@ -676,7 +657,7 @@ async function startServer() {
   /**
    * 3. Endpoint Administrativo Dedicado: Cambio de Estado / Activación (Solo Administradores)
    */
-  app.patch("/api/admin/users/:id/status", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+  app.patch("/api/admin/users/:id/status", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireAdmin, async (req, res) => {
     try {
       const targetUserId = req.params.id;
       const { estado } = req.body;
@@ -725,7 +706,7 @@ async function startServer() {
   /**
    * 4. Endpoint Administrativo: Actualización de datos de Usuario (Allowlist estricta)
    */
-  app.patch("/api/admin/users/:id", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+  app.patch("/api/admin/users/:id", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireAdmin, async (req, res) => {
     try {
       const targetUserId = req.params.id;
       const incomingData = req.body;
@@ -773,7 +754,7 @@ async function startServer() {
   /**
    * 5. Creación Segura de Equipos (Soporte TI o Admin)
    */
-  app.post("/api/equipos", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
+  app.post("/api/equipos", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
     try {
       const incomingData = req.body;
 
@@ -831,7 +812,7 @@ async function startServer() {
   /**
    * 6. Actualización Segura de Equipos (Bloqueo de serviceTag, numeroSerie, creadoPor, creadoEn)
    */
-  app.patch("/api/equipos/:id", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
+  app.patch("/api/equipos/:id", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
     try {
       const equipoId = req.params.id;
       const incomingData = req.body;
@@ -889,7 +870,7 @@ async function startServer() {
    * 7. Endpoint Diagnóstico y Benchmark de Consultas Firestore (Mejora #13)
    * Solo para Administradores: Analiza planes de ejecución y latencias sin exponer datos sensibles.
    */
-  app.post("/api/admin/monitoring/explain", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+  app.post("/api/admin/monitoring/explain", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireAdmin, async (req, res) => {
     try {
       const { collection: colName = "equipos", limitCount = 10 } = req.body;
       const allowedCollections = ["equipos", "usuarios", "alertas", "tickets", "historial", "historialConexiones"];
@@ -1111,7 +1092,7 @@ async function startServer() {
     return lenovoData;
   }
 
-  app.post("/api/hardware-info", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
+  app.post("/api/hardware-info", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
     const { serialOrTag } = req.body;
     if (!serialOrTag) {
       return res.status(400).json({ error: "Serial number or Service Tag is required" });
@@ -1230,7 +1211,7 @@ async function startServer() {
   });
 
   // API Route for dashboard AI interpretation
-  app.post("/api/dashboard/ai-interpret", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
+  app.post("/api/dashboard/ai-interpret", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, async (req, res) => {
     const { equipos, tickets } = req.body;
 
     try {
@@ -1294,7 +1275,7 @@ async function startServer() {
   });
 
   // API Route for single equipment AI interpretation
-  app.post("/api/equipo/ai-interpret", verifyAppCheck, authenticateUser, attachUserProfile, authorizeEquipoScope, async (req, res) => {
+  app.post("/api/equipo/ai-interpret", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, authorizeEquipoScope, async (req, res) => {
     const { equipo, tickets, historial } = req.body;
     if (!equipo) {
       return res.status(400).json({ error: "Equipo data is required" });
@@ -1402,6 +1383,27 @@ async function startServer() {
     let resetLink: string | null = null;
     try {
       const adminAuth = getFirebaseAdminAuth();
+
+      // Primer acceso: si la persona está registrada y activa en /usuarios pero aún no tiene
+      // cuenta en Firebase Auth, se crea sin contraseña. Solo quien reciba el enlace en su
+      // correo podrá definirla.
+      try {
+        await adminAuth.getUserByEmail(cleanEmail);
+      } catch (lookupErr: any) {
+        if (lookupErr?.code === 'auth/user-not-found') {
+          try {
+            const profileSnap = await getFirebaseAdminDb().collection('usuarios').where('correo', '==', cleanEmail).limit(5).get();
+            const hasActiveProfile = profileSnap.docs.some(d => String(d.data()?.estado || '').toLowerCase() === 'activo');
+            if (hasActiveProfile) {
+              await adminAuth.createUser({ email: cleanEmail, emailVerified: true, displayName: cleanEmail.split('@')[0] });
+              console.log(`[RESET] Cuenta de acceso creada para perfil registrado ${maskEmail(cleanEmail)}.`);
+            }
+          } catch (createErr: any) {
+            console.warn("[RESET] No se pudo preparar la cuenta de primer acceso:", createErr.message);
+          }
+        }
+      }
+
       const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
       try {
         const actionCodeSettings = {
@@ -1537,11 +1539,14 @@ async function startServer() {
       }
     }
 
+    // Nunca se devuelve el enlace al navegador: quien lo tuviera podría tomar la cuenta.
+    // La respuesta es la misma exista o no la cuenta, para no revelar qué correos están registrados.
+    if (!resetLink || !smtpDiag.isValid) {
+      console.warn(`[RESET] No se envió correo de restablecimiento a ${maskEmail(cleanEmail)} (enlace: ${resetLink ? "generado" : "no generado"}, SMTP: ${smtpDiag.isValid ? "ok" : "no configurado"}).`);
+    }
     return res.json({
       success: true,
-      mode: 'firebase_client_spanish',
-      resetLink: resetLink || null,
-      message: 'Se procede a enviar el correo en español vía Firebase Auth.'
+      message: 'Si el correo está registrado, recibirás un enlace para crear o restablecer tu contraseña.'
     });
   });
 
@@ -1695,7 +1700,7 @@ async function startServer() {
   });
 
   // API Endpoint para ejecutar diagnóstico manual de variables SMTP
-  app.get("/api/auth/smtp-diagnostic", authenticateUser, attachUserProfile, requireAdmin, (req, res) => {
+  app.get("/api/auth/smtp-diagnostic", authenticateUser, requireTwoFactor, attachUserProfile, requireAdmin, (req, res) => {
     const diagnostic = validateSmtpEnvironment(false);
     res.json({
       success: diagnostic.isValid,
@@ -1758,7 +1763,7 @@ async function startServer() {
   });
 
   // API Route to dispatch email notifications
-  app.post("/api/alerts/notify", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
+  app.post("/api/alerts/notify", verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
     const { alerts, recipients } = req.body;
     if (!alerts || !Array.isArray(alerts) || alerts.length === 0) {
       return res.status(400).json({ error: "Alerts array is required and cannot be empty" });
@@ -1916,7 +1921,7 @@ async function startServer() {
   });
 
   // API Route to dispatch invitation email
-  app.post("/api/invite", userInviteRateLimiter, verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+  app.post("/api/invite", userInviteRateLimiter, verifyAppCheck, authenticateUser, requireTwoFactor, attachUserProfile, requireAdmin, async (req, res) => {
     const { email, role, appUrl: customAppUrl } = req.body;
     if (!email) {
       return res.status(400).json({ error: "Email is required" });

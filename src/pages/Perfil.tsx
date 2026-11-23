@@ -321,7 +321,7 @@ export default function Perfil() {
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'profile' | 'logo') => {
     const file = e.target.files?.[0];
-    const targetUid = user?.uid || userData?.id || 'admin-ejmora-uid';
+    const targetUid = userData?.id || '';
     if (!file) return;
 
     setUploading(true);
@@ -391,7 +391,7 @@ export default function Perfil() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetUid = user?.uid || userData?.id || 'admin-ejmora-uid';
+    const targetUid = userData?.id || '';
     setLoading(true);
     setSuccess('');
     setError('');
