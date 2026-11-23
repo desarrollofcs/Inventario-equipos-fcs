@@ -28,10 +28,14 @@ import {
   UserCheck,
   Laptop,
   CheckCircle,
-  HelpCircle
+  HelpCircle,
+  ShieldCheck,
+  ShieldAlert,
+  CheckCircle2
 } from 'lucide-react';
 import { Alerta, Equipo } from '../types';
 import { cn, formatDate } from '../lib/utils';
+import { PageHeader, Panel, Segmented, Chip, EmptyState, btnPrimary, btnSecondary, inputBase, toneText, type Tone } from '../components/ui';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { filterAlertasByScope, filterEquiposByScope } from '../lib/permissions';
@@ -249,12 +253,8 @@ export default function Alertas() {
     }
   });
 
-  const [recentActivity, setRecentActivity] = useState<Array<{ id: string, text: string, time: string, type: 'info' | 'success' | 'warning' | 'error' }>>([
-    { id: 'act-1', text: 'Sincronización de inventario completada.', time: 'Hoy, 09:43 AM', type: 'success' },
-    { id: 'act-2', text: 'Correo automatizado de alertas enviado a administradores.', time: 'Ayer, 04:15 PM', type: 'info' },
-    { id: 'act-3', text: 'Alerta de garantía resuelta para Dell Latitude PF23KLM.', time: 'Ayer, 11:30 AM', type: 'success' },
-    { id: 'act-4', text: 'Mantenimiento preventivo calendarizado para 8 equipos.', time: 'Ayer, 09:12 AM', type: 'info' }
-  ]);
+  // Actividad registrada durante esta sesión (sin eventos precargados de ejemplo)
+  const [recentActivity, setRecentActivity] = useState<Array<{ id: string, text: string, time: string, type: 'info' | 'success' | 'warning' | 'error' }>>([]);
 
   // AI Summary panel states
   const [aiSummary, setAiSummary] = useState<string>(() => {
@@ -476,11 +476,9 @@ export default function Alertas() {
     // If the user has any real equipment in their inventory, do not show mock alerts!
     // This ensures only 100% real alerts from their actual inventory are displayed.
     // If they have no equipment (clean demo state), show sample alerts.
-    if (equipos.length > 0) {
-      setAllMergedAlerts(activeDbAlerts);
-    } else {
-      setAllMergedAlerts([...activeDbAlerts, ...activeSampleAlerts]);
-    }
+    // Solo alertas reales: las plantillas de ejemplo ya no se muestran nunca.
+    void activeSampleAlerts;
+    setAllMergedAlerts(activeDbAlerts);
   }, [dbAlerts, equipos, resolvedLocalIds, deletedLocalIds]);
 
   // Automatically ensure all locally resolved alerts and resolved conditions are permanently marked 'Resuelta' in Firestore
@@ -556,14 +554,14 @@ export default function Alertas() {
       } else {
         setSyncResult({
           type: 'error',
-          message: `Fallo de sincronización: ${res.message}`
+          message: `No se pudo sincronizar: ${res.message || 'el servidor no dio más detalles. Intenta de nuevo en unos minutos.'}`
         });
       }
     } catch (err: any) {
       console.error("Error al sincronizar alertas:", err);
       setSyncResult({
         type: 'error',
-        message: `Fallo de sincronización: ${err.message || 'Error desconocido'}`
+        message: `No se pudo sincronizar: ${err.message || 'revisa tu conexión e intenta de nuevo.'}`
       });
     } finally {
       setSyncing(false);
@@ -779,6 +777,65 @@ export default function Alertas() {
   const startIndex = (currentPage - 1) * itemsPerPage;
   const paginatedAlerts = filteredAlerts.slice(startIndex, startIndex + itemsPerPage);
 
+  // Bandeja: agrupación por urgencia y alerta enfocada
+  const [focoId, setFocoId] = useState<string | null>(null);
+  const grupos = (() => {
+    const orden = activeTab === 'Resueltas'
+      ? [{ titulo: 'Atendidas', test: () => true }]
+      : [
+          { titulo: 'Vencidas', test: (a: RichAlerta) => typeof a.diasRestantes === 'number' && a.diasRestantes < 0 },
+          { titulo: 'Próximos 7 días', test: (a: RichAlerta) => typeof a.diasRestantes === 'number' && a.diasRestantes >= 0 && a.diasRestantes <= 7 },
+          { titulo: 'Este mes', test: (a: RichAlerta) => typeof a.diasRestantes === 'number' && a.diasRestantes > 7 && a.diasRestantes <= 30 },
+          { titulo: 'Más adelante', test: (a: RichAlerta) => typeof a.diasRestantes !== 'number' || a.diasRestantes > 30 },
+        ];
+    const nivelPeso = { Alta: 0, Media: 1, Baja: 2 } as const;
+    const ordenadas = [...filteredAlerts].sort(
+      (a, b) => nivelPeso[a.nivelAlerta] - nivelPeso[b.nivelAlerta] || (a.diasRestantes ?? 999) - (b.diasRestantes ?? 999)
+    );
+    const usados = new Set<string>();
+    return orden
+      .map((g) => {
+        const items = ordenadas.filter((a) => !usados.has(a.id) && g.test(a));
+        items.forEach((a) => usados.add(a.id));
+        return { titulo: g.titulo, items };
+      })
+      .filter((g) => g.items.length > 0);
+  })();
+  const alertaFoco = filteredAlerts.find((a) => a.id === focoId) || grupos[0]?.items[0] || null;
+  const nivelTone = (n: RichAlerta['nivelAlerta']): Tone => (n === 'Alta' ? 'red' : n === 'Media' ? 'amber' : 'gray');
+  const iconTone: Record<Tone, string> = {
+    red: 'bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400',
+    amber: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400',
+    gray: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+    green: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400',
+    blue: 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
+    navy: 'bg-fcs-navy text-white',
+  };
+  const iconoAlerta = (a: RichAlerta) => {
+    const t = (a.tipoAlerta || '').toLowerCase();
+    if (t.includes('garant')) return <ShieldCheck size={18} />;
+    if (t.includes('póliza') || t.includes('poliza')) return <FileText size={18} />;
+    if (t.includes('antivirus')) return <ShieldAlert size={18} />;
+    if (t.includes('usuario') || t.includes('invitación')) return <UserCheck size={18} />;
+    if (t.includes('mantenimiento') || t.includes('ticket')) return <Clock size={18} />;
+    return <Bell size={18} />;
+  };
+  const cuandoAlerta = (a: RichAlerta) => {
+    if (a.estado === 'Resuelta') return 'Atendida';
+    const d = a.diasRestantes;
+    if (typeof d !== 'number') return a.creadaEn ? formatDate(a.creadaEn) : '';
+    if (d < 0) return Math.abs(d) === 1 ? 'Hace 1 día' : `Hace ${Math.abs(d)} días`;
+    if (d === 0) return 'Hoy';
+    return d === 1 ? 'Mañana' : `En ${d} días`;
+  };
+  const relacionadoAlerta = (a: RichAlerta) => {
+    if (a.device) return `${a.device.nombre}${a.device.serial ? `, ${a.device.serial}` : ''}`;
+    if (a.user) return a.user.nombre;
+    if (a.bulk) return a.bulk.label;
+    if (a.report) return a.report.label;
+    return a.equipoId || 'Sin relación';
+  };
+
   // Helper to highlight key days/dates in alert details dynamically
   const formatDetailText = (text: string) => {
     // Highlight pattern like "5 días", "12 días", "18 días", "venció", "vencerá" with elegant styled bold tags
@@ -809,57 +866,29 @@ export default function Alertas() {
   };
 
   return (
-    <div className="space-y-8 bg-transparent p-1 rounded-3xl">
-      {/* 1. Header Section */}
-      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-6 pb-2">
-        <div className="flex items-start gap-4">
-          <div className="h-12 w-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/10">
-            <Shield size={24} className="stroke-[2.25]" />
-          </div>
-          <div>
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Centro de Alertas</h2>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-slate-500 dark:text-slate-400">
-              <p className="text-sm">Control preventivo e incidencias del equipamiento TI de la Fundación Carlos Slim.</p>
-              <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-100 dark:border-emerald-800 shadow-2xs">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>En línea</span>
-              </div>
-            </div>
-          </div>
-        </div>
-        
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="text-left sm:text-right">
-            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Sincronización TI</span>
-            <div className="flex items-center gap-1.5 mt-0.5 justify-start sm:justify-end">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Última sync: Hoy, 09:43 AM</span>
-            </div>
-          </div>
-
-          {isAdmin && (
-            <button
-              onClick={() => sincronizarYEnviarAlertas(true)}
-              disabled={syncing}
-              className="flex items-center justify-center gap-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 px-5 py-3 text-sm font-extrabold text-white shadow-md shadow-slate-900/15 hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-50 transition-all cursor-pointer whitespace-nowrap"
-              id="btn-sync-alerts"
-            >
-              {syncing ? (
-                <>
-                  <Loader2 className="animate-spin" size={16} />
-                  <span>Sincronizando...</span>
-                </>
-              ) : (
-                <>
-                  <RefreshCw size={14} className="animate-none" />
-                  <Mail size={14} />
-                  <span>Sincronizar & Notificar</span>
-                </>
-              )}
+    <div className="space-y-6 pb-16">
+      <PageHeader
+        title="Alertas"
+        subtitle={
+          grandTotalActive === 0
+            ? 'No hay alertas sin atender'
+            : `${grandTotalActive} sin atender${totalCriticas > 0 ? `, ${totalCriticas} de prioridad alta` : ''}`
+        }
+        actions={
+          <>
+            {isAdmin && (
+              <a href="#avisos-correo" className={btnSecondary}>
+                <Mail size={16} />
+                Avisos por correo
+              </a>
+            )}
+            <button type="button" onClick={() => sincronizarYEnviarAlertas(true)} disabled={syncing} className={btnSecondary}>
+              <RefreshCw size={16} className={cn(syncing && 'animate-spin')} />
+              {syncing ? 'Sincronizando' : 'Sincronizar ahora'}
             </button>
-          )}
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Operation messages */}
       {syncResult && (
@@ -897,568 +926,160 @@ export default function Alertas() {
         </motion.div>
       )}
 
-      {/* 2. Stats Grid Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* Card 1: Críticas */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between transition-all hover:shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/60 text-red-600 dark:text-red-400 flex items-center justify-center">
-                <AlertTriangle size={20} className="stroke-[2.25]" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-450 dark:text-slate-400 uppercase tracking-wider block">Críticas</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium block">Atención inmediata</span>
-              </div>
-            </div>
-            <span className="text-3xl font-black text-red-600 dark:text-red-400 leading-none">{totalCriticas}</span>
-          </div>
-          <div className="mt-5 space-y-1.5">
-            <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div 
-                className="h-full bg-red-600 dark:bg-red-500 rounded-full transition-all duration-500" 
-                style={{ width: `${grandTotalActive > 0 ? (totalCriticas / grandTotalActive) * 100 : 0}%` }}
+      {/* Bandeja: lista agrupada por urgencia y detalle */}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+        <Panel aria-label="Bandeja de alertas" className="overflow-hidden">
+          <div className="flex flex-col gap-3 p-4">
+            <Segmented
+              label="Filtrar por prioridad"
+              size="sm"
+              className="w-full [&>button]:flex-1"
+              value={activeTab}
+              onChange={(v) => { setActiveTab(v); setCurrentPage(1); }}
+              options={[
+                { value: 'Todas', label: 'Todas', count: grandTotalActive },
+                { value: 'Críticas', label: 'Alta', count: totalCriticas },
+                { value: 'Pendientes', label: 'Media', count: totalPendientes },
+                { value: 'Informativas', label: 'Baja', count: totalInformativas },
+                { value: 'Resueltas', label: 'Atendidas', count: totalResueltas },
+              ]}
+            />
+            <div className="relative">
+              <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                aria-label="Buscar alertas"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar por equipo, tipo o mensaje"
+                className={cn(inputBase, 'w-full pl-10 pr-4')}
               />
             </div>
-            <div className="flex justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500">
-              <span>PROPORCIÓN ACTIVA</span>
-              <span>{grandTotalActive > 0 ? Math.round((totalCriticas / grandTotalActive) * 100) : 0}%</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 2: Pendientes */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between transition-all hover:shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-100 dark:border-amber-900/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                <Clock size={20} className="stroke-[2.25]" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-450 dark:text-slate-400 uppercase tracking-wider block">Pendientes</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium block">Requieren seguimiento</span>
-              </div>
-            </div>
-            <span className="text-3xl font-black text-amber-600 dark:text-amber-400 leading-none">{totalPendientes}</span>
-          </div>
-          <div className="mt-5 space-y-1.5">
-            <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div 
-                className="h-full bg-amber-600 dark:bg-amber-500 rounded-full transition-all duration-500" 
-                style={{ width: `${grandTotalActive > 0 ? (totalPendientes / grandTotalActive) * 100 : 0}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500">
-              <span>PROPORCIÓN ACTIVA</span>
-              <span>{grandTotalActive > 0 ? Math.round((totalPendientes / grandTotalActive) * 100) : 0}%</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Informativas */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between transition-all hover:shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-100 dark:border-purple-900/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                <Info size={20} className="stroke-[2.25]" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-450 dark:text-slate-400 uppercase tracking-wider block">Informativas</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium block">Auditoría interna</span>
-              </div>
-            </div>
-            <span className="text-3xl font-black text-purple-600 dark:text-purple-400 leading-none">{totalInformativas}</span>
-          </div>
-          <div className="mt-5 space-y-1.5">
-            <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div 
-                className="h-full bg-purple-600 dark:bg-purple-500 rounded-full transition-all duration-500" 
-                style={{ width: `${grandTotalActive > 0 ? (totalInformativas / grandTotalActive) * 100 : 0}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500">
-              <span>PROPORCIÓN ACTIVA</span>
-              <span>{grandTotalActive > 0 ? Math.round((totalInformativas / grandTotalActive) * 100) : 0}%</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 4: Resueltas */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between transition-all hover:shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                <CheckCircle size={20} className="stroke-[2.25]" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-450 dark:text-slate-400 uppercase tracking-wider block">Resueltas</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium block">Historial de solución</span>
-              </div>
-            </div>
-            <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400 leading-none">{totalResueltas}</span>
-          </div>
-          <div className="mt-5 space-y-1.5">
-            <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div 
-                className="h-full bg-emerald-600 dark:bg-emerald-500 rounded-full transition-all duration-500" 
-                style={{ width: `${(totalResueltas + grandTotalActive) > 0 ? (totalResueltas / (totalResueltas + grandTotalActive)) * 100 : 0}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-[10px] font-bold text-slate-400 dark:text-slate-500">
-              <span>TASA DE SOLUCIÓN</span>
-              <span>{(totalResueltas + grandTotalActive) > 0 ? Math.round((totalResueltas / (totalResueltas + grandTotalActive)) * 100) : 0}%</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Main Split Grid (8 cols Main List + 4 cols Sidebar) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        
-        {/* A. Left Main Section (8 Columns) */}
-        <div className="lg:col-span-8 space-y-6">
-          
-          {/* Controls Bar */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-            {/* Filter Tabs matching the mockup style exactly */}
-            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-100/50 dark:border-slate-700/50">
-              {(['Todas', 'Críticas', 'Pendientes', 'Informativas', 'Resueltas'] as const).map((tab) => {
-                const isActive = activeTab === tab;
-                let count = 0;
-                let badgeColor = '';
-                
-                if (tab === 'Todas') {
-                  count = grandTotalActive;
-                  badgeColor = 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200';
-                } else if (tab === 'Críticas') {
-                  count = totalCriticas;
-                  badgeColor = 'bg-red-500 text-white';
-                } else if (tab === 'Pendientes') {
-                  count = totalPendientes;
-                  badgeColor = 'bg-amber-500 text-white';
-                } else if (tab === 'Informativas') {
-                  count = totalInformativas;
-                  badgeColor = 'bg-purple-500 text-white';
-                } else if (tab === 'Resueltas') {
-                  count = totalResueltas;
-                  badgeColor = 'bg-emerald-500 text-white';
-                }
-
-                return (
-                  <button
-                    key={tab}
-                    onClick={() => {
-                      setActiveTab(tab);
-                      setCurrentPage(1);
-                    }}
-                    className={cn(
-                      "flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap",
-                      isActive 
-                        ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs border border-slate-100 dark:border-slate-700" 
-                        : "text-slate-550 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100/50 dark:hover:bg-slate-700/50"
-                    )}
-                  >
-                    <span>{tab}</span>
-                    <span className={cn(
-                      "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-extrabold",
-                      badgeColor
-                    )}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Actions & Filters */}
-            <div className="flex items-center gap-3 grow md:grow-0">
-              <div className="relative w-full md:w-56">
-                <Search className="absolute left-3.5 inset-y-0 my-auto text-slate-400 dark:text-slate-500" size={14} />
-                <input
-                  type="text"
-                  placeholder="Buscar alerta..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="w-full bg-[#f6f8fa] dark:bg-slate-800 border border-slate-100 dark:border-slate-700 focus:border-slate-300 dark:focus:border-slate-600 focus:bg-white dark:focus:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-xl pl-9 pr-4 py-2 text-xs outline-none transition-all"
-                />
-              </div>
-
-              <button className="flex items-center justify-center gap-2 rounded-xl border border-slate-100 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all cursor-pointer shadow-3xs" title="Filtros avanzados">
-                <Filter size={14} />
-                <span className="text-xs font-bold hidden sm:inline">Filtros</span>
-              </button>
-            </div>
           </div>
 
-          {/* Loading state or Empty state or Table rendering */}
           {loading ? (
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-16 text-center text-slate-400 dark:text-slate-500 shadow-2xs">
-              <Loader2 className="animate-spin mx-auto text-blue-500 mb-3" size={32} />
-              <p className="text-sm font-medium text-slate-600 dark:text-slate-300">Buscando alertas activas de inventario...</p>
+            <div className="flex items-center justify-center gap-3 border-t border-slate-100 dark:border-slate-800 py-14 text-sm text-slate-500">
+              <Loader2 size={18} className="animate-spin text-blue-600" />
+              Cargando alertas
             </div>
-          ) : paginatedAlerts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-24 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-3xs text-center px-6">
-              <div className="h-16 w-16 rounded-full bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-emerald-500 dark:text-emerald-400 mb-4 border border-emerald-100/50 dark:border-emerald-800/50">
-                <CheckCircle size={32} className="stroke-[2.25]" />
+          ) : grupos.length === 0 ? (
+            <div className="border-t border-slate-100 dark:border-slate-800">
+              <EmptyState title={activeTab === 'Resueltas' ? 'Aún no hay alertas atendidas' : 'Todo en orden'} icon={<CheckCircle2 size={22} />}>
+                {activeTab === 'Resueltas' ? 'Las alertas que marques como atendidas aparecerán aquí.' : 'No hay alertas sin atender con este filtro.'}
+              </EmptyState>
+            </div>
+          ) : (
+            grupos.map((g) => (
+              <div key={g.titulo}>
+                <h2 className="border-y border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850/60 px-5 py-2.5 text-[13px] font-semibold text-slate-600 dark:text-slate-300">
+                  {g.titulo} <span className="font-normal text-slate-500 dark:text-slate-400">{g.items.length}</span>
+                </h2>
+                <ul>
+                  {g.items.map((a) => {
+                    const on = alertaFoco?.id === a.id;
+                    const tone = nivelTone(a.nivelAlerta);
+                    return (
+                      <li key={a.id} className="border-b border-slate-100 dark:border-slate-800 last:border-b-0">
+                        <button
+                          type="button"
+                          aria-current={on ? 'true' : undefined}
+                          onClick={() => setFocoId(a.id)}
+                          className={cn(
+                            'flex w-full items-center gap-3.5 px-5 py-3.5 text-left transition-colors cursor-pointer',
+                            on ? 'bg-blue-50 shadow-[inset_3px_0_0_var(--color-blue-600)] dark:bg-blue-950/40' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          )}
+                        >
+                          <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', iconTone[tone])}>
+                            {iconoAlerta(a)}
+                          </span>
+                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="flex items-baseline justify-between gap-3">
+                              <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">{a.tipoAlerta}</span>
+                              <span className={cn('shrink-0 text-xs font-semibold', a.estado === 'Resuelta' ? 'text-slate-500 dark:text-slate-400' : toneText[tone])}>
+                                {cuandoAlerta(a)}
+                              </span>
+                            </span>
+                            <span className="truncate text-[13px] text-slate-500 dark:text-slate-400">{relacionadoAlerta(a)}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
-              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white font-sans">Todo en perfecto orden</h3>
-              <p className="text-slate-450 dark:text-slate-400 mt-1.5 text-xs max-w-sm leading-relaxed">
-                No se encontraron alertas activas {searchQuery ? 'con los criterios de búsqueda actuales' : 'en esta sección'}. Todo el equipamiento TI se encuentra protegido.
-              </p>
-              {searchQuery && (
-                <button 
-                  onClick={() => setSearchQuery('')}
-                  className="mt-4 text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-100 dark:border-blue-800 px-4 py-2 rounded-xl cursor-pointer transition-all"
+            ))
+          )}
+        </Panel>
+
+        {alertaFoco ? (
+          <Panel as="article" aria-labelledby="alerta-foco-titulo" className="overflow-hidden lg:sticky lg:top-24">
+            <div className="border-b border-slate-100 dark:border-slate-800 p-6 sm:p-7">
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone={nivelTone(alertaFoco.nivelAlerta)}>Prioridad {alertaFoco.nivelAlerta.toLowerCase()}</Chip>
+                {alertaFoco.estado === 'Resuelta' && <Chip tone="green">Atendida</Chip>}
+              </div>
+              <h2 id="alerta-foco-titulo" className="mt-3.5 text-[32px] leading-[1.05] font-bold text-slate-900 dark:text-white text-display">
+                {alertaFoco.tipoAlerta}
+              </h2>
+              <p className="mt-2.5 max-w-[62ch] text-[15px] leading-relaxed text-slate-700 dark:text-slate-300">{alertaFoco.mensaje}</p>
+            </div>
+            <dl className="grid gap-x-6 gap-y-4 border-b border-slate-100 dark:border-slate-800 p-6 sm:grid-cols-3 sm:px-7">
+              <div>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Relacionado con</dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">{relacionadoAlerta(alertaFoco)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Fecha límite</dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
+                  {alertaFoco.fechaVencimiento ? formatDate(alertaFoco.fechaVencimiento) : 'Sin fecha'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Creada</dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
+                  {alertaFoco.creadaEn ? formatDate(alertaFoco.creadaEn) : 'Sin registro'}
+                </dd>
+              </div>
+            </dl>
+            <div className="flex flex-wrap gap-2.5 p-6 sm:px-7">
+              {alertaFoco.estado !== 'Resuelta' && isSupport && (
+                <button type="button" onClick={() => handleResolveAlert(alertaFoco)} className={btnPrimary}>
+                  <CheckCircle2 size={16} />
+                  Marcar como atendida
+                </button>
+              )}
+              {alertaFoco.device?.serial && (
+                <Link to={`/equipos?search=${encodeURIComponent(alertaFoco.device.serial)}`} className={btnSecondary}>
+                  <Laptop size={16} />
+                  Ver equipo
+                </Link>
+              )}
+              <button type="button" onClick={() => setSelectedAlert(alertaFoco)} className={btnSecondary}>
+                Ver pasos sugeridos
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteAlert(alertaFoco)}
+                  className={cn(btnSecondary, 'text-red-700 dark:text-red-400')}
                 >
-                  Limpiar búsqueda
+                  <Trash2 size={16} />
+                  Eliminar
                 </button>
               )}
             </div>
-          ) : (
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-2xs overflow-hidden">
-              {/* Desktop Table View */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
-                      <th className="px-6 py-4 text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider text-center w-28">Prioridad</th>
-                      <th className="px-6 py-4 text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider w-36">Alerta</th>
-                      <th className="px-6 py-4 text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider">Detalle</th>
-                      <th className="px-6 py-4 text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider w-48">Relacionado</th>
-                      <th className="px-6 py-4 text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider w-24">Fecha</th>
-                      <th className="px-6 py-4 text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider text-center w-20">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {paginatedAlerts.map((alerta, index) => {
-                      const isHigh = alerta.nivelAlerta === 'Alta';
-                      const isMedium = alerta.nivelAlerta === 'Media';
-                      const isResolved = alerta.estado === 'Resuelta';
+          </Panel>
+        ) : (
+          <Panel className="hidden lg:block">
+            <EmptyState title="Elige una alerta" icon={<Bell size={22} />}>
+              Su detalle y las acciones disponibles aparecerán aquí.
+            </EmptyState>
+          </Panel>
+        )}
+      </div>
 
-                      return (
-                        <tr 
-                          key={`${alerta.id}-${index}`}
-                          className={cn(
-                            "group hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-all",
-                            isResolved ? "opacity-75" : ""
-                          )}
-                        >
-                          {/* 1. Prioridad Badge */}
-                          <td className="px-6 py-4 text-center">
-                            <span className={cn(
-                              "inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-[9px] font-black uppercase tracking-widest border shadow-3xs",
-                              isResolved
-                                ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400"
-                                : isHigh 
-                                  ? "bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400" 
-                                  : isMedium 
-                                    ? "bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400" 
-                                    : "bg-purple-50 dark:bg-purple-950/50 border-purple-200 dark:border-purple-800 text-purple-600 dark:text-purple-400"
-                            )}>
-                              {isResolved ? 'Resuelta' : isHigh ? 'Crítica' : isMedium ? 'Pendiente' : 'Informativa'}
-                            </span>
-                          </td>
-
-                          {/* 2. Alerta Title */}
-                          <td className="px-6 py-4">
-                            <span className={cn(
-                              "font-bold text-slate-800 dark:text-white text-xs block",
-                              isResolved ? "line-through text-slate-400 dark:text-slate-500 font-medium" : ""
-                            )}>
-                              {alerta.tipoAlerta}
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 block mt-0.5">ID: {alerta.equipoId}</span>
-                          </td>
-
-                          {/* 3. Detalle text with custom tag-highlights */}
-                          <td className="px-6 py-4">
-                            {formatDetailText(alerta.mensaje)}
-                          </td>
-
-                          {/* 4. Relacionado Card mapping */}
-                          <td className="px-6 py-4">
-                            {alerta.device ? (
-                              <div className="flex items-center gap-2.5 bg-slate-50/70 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/80 p-1.5 rounded-xl shadow-3xs">
-                                <img src={alerta.device.image} alt={alerta.device.nombre} className="h-7 w-10 object-cover rounded border border-slate-200/55 dark:border-slate-700" referrerPolicy="no-referrer" />
-                                <div className="overflow-hidden leading-tight">
-                                  <span className="font-extrabold text-[10px] text-slate-700 dark:text-slate-200 block truncate">{alerta.device.nombre}</span>
-                                  <span className="text-[8px] font-bold text-slate-450 dark:text-slate-400 block font-mono">{alerta.device.serial}</span>
-                                </div>
-                              </div>
-                            ) : alerta.user ? (
-                              <div className="flex items-center gap-2.5 bg-slate-50/70 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/80 p-1.5 rounded-xl shadow-3xs">
-                                <div className="h-7 w-7 rounded-lg bg-blue-600 flex items-center justify-center text-[10px] font-bold text-white shrink-0 uppercase">
-                                  {alerta.user.iniciales}
-                                </div>
-                                <div className="overflow-hidden leading-tight">
-                                  <span className="font-extrabold text-[10px] text-slate-700 dark:text-slate-200 block truncate">{alerta.user.nombre}</span>
-                                  <span className="text-[8px] font-bold text-slate-450 dark:text-slate-400 block truncate font-mono">{alerta.user.correo}</span>
-                                </div>
-                              </div>
-                            ) : alerta.bulk ? (
-                              <div className="flex items-center gap-2 bg-indigo-50/50 dark:bg-indigo-950/40 border border-indigo-100/50 dark:border-indigo-900/50 px-2.5 py-1.5 rounded-xl shadow-3xs">
-                                <Laptop className="text-indigo-500 shrink-0" size={13} />
-                                <div className="leading-tight">
-                                  <span className="font-black text-[10px] text-indigo-700 dark:text-indigo-300 block">{alerta.bulk.label}</span>
-                                  <span className="text-[8px] font-bold text-indigo-400 dark:text-indigo-400 block tracking-wider uppercase">{alerta.bulk.subtitle}</span>
-                                </div>
-                              </div>
-                            ) : alerta.report ? (
-                              <div className="flex items-center gap-2 bg-rose-50/50 dark:bg-rose-950/40 border border-rose-100/50 dark:border-rose-900/50 px-2.5 py-1.5 rounded-xl shadow-3xs">
-                                <FileText className="text-rose-500 shrink-0" size={13} />
-                                <div className="leading-tight">
-                                  <span className="font-black text-[10px] text-rose-700 dark:text-rose-300 block">{alerta.report.label}</span>
-                                  <span className="text-[8px] font-bold text-rose-400 dark:text-rose-400 block tracking-wider uppercase">{alerta.report.subtitle}</span>
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-slate-400 dark:text-slate-500 text-xs font-semibold block">-</span>
-                            )}
-                          </td>
-
-                          {/* 5. Fecha formatting */}
-                          <td className="px-6 py-4 text-xs font-bold text-slate-500 dark:text-slate-400">
-                            {formatDate(alerta.creadaEn)}
-                          </td>
-
-                          {/* 6. Acciones Buttons */}
-                          <td className="px-6 py-4 text-center">
-                            <div className="relative flex items-center justify-center gap-1.5">
-                              {/* Eye icon to open Slideover */}
-                              <button 
-                                onClick={() => setSelectedAlert(alerta)}
-                                className="h-7 w-7 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-blue-50 dark:hover:bg-blue-900/40 hover:text-blue-600 dark:hover:text-blue-400 transition-all border border-slate-150/40 dark:border-slate-700 shadow-3xs cursor-pointer"
-                                title="Ver detalles completo"
-                              >
-                                <Eye size={13} />
-                              </button>
-
-                              {/* Direct solver checkmark */}
-                              {!isResolved && (
-                                <button 
-                                  onClick={() => handleResolveAlert(alerta)}
-                                  className="h-7 w-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center hover:bg-emerald-600 hover:text-white dark:hover:bg-emerald-600 dark:hover:text-white transition-all border border-emerald-150/40 dark:border-emerald-800 shadow-3xs cursor-pointer"
-                                  title="Marcar como resuelto"
-                                >
-                                  <Check size={13} className="stroke-[2.5]" />
-                                </button>
-                              )}
-
-                              {/* Context menu trigger */}
-                              <div className="relative">
-                                <button 
-                                  onClick={() => setActiveMenuId(activeMenuId === alerta.id ? null : alerta.id)}
-                                  className="h-7 w-7 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 transition-all border border-slate-150/40 dark:border-slate-700 shadow-3xs cursor-pointer"
-                                >
-                                  <MoreVertical size={13} />
-                                </button>
-                                
-                                {activeMenuId === alerta.id && (
-                                  <>
-                                    <div className="fixed inset-0 z-10" onClick={() => setActiveMenuId(null)} />
-                                    <div className="absolute right-0 mt-1 w-32 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-lg shadow-lg py-1.5 z-20 text-left">
-                                      {!isResolved && (
-                                        <button 
-                                          onClick={() => handleResolveAlert(alerta)}
-                                          className="flex w-full items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-                                        >
-                                          <Check size={12} className="text-emerald-500 stroke-[2.5]" />
-                                          <span>Resolver</span>
-                                        </button>
-                                      )}
-                                      <button 
-                                        onClick={() => handleDeleteAlert(alerta)}
-                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
-                                      >
-                                        <Trash2 size={12} className="text-red-500" />
-                                        <span>Descartar</span>
-                                      </button>
-                                    </div>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Card Stack View */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                {paginatedAlerts.map((alerta, index) => {
-                  const isHigh = alerta.nivelAlerta === 'Alta';
-                  const isMedium = alerta.nivelAlerta === 'Media';
-                  const isResolved = alerta.estado === 'Resuelta';
-
-                  return (
-                    <div 
-                      key={`${alerta.id}-${index}`} 
-                      className={cn(
-                        "p-4 space-y-4 hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-all",
-                        isResolved ? "opacity-75" : ""
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-1">
-                          <span className={cn(
-                            "inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-[8px] font-black uppercase tracking-widest border shadow-3xs",
-                            isResolved
-                              ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400"
-                              : isHigh 
-                                ? "bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400" 
-                                : isMedium 
-                                  ? "bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400" 
-                                  : "bg-purple-50 dark:bg-purple-950/50 border-purple-200 dark:border-purple-800 text-purple-600 dark:text-purple-400"
-                          )}>
-                            {isResolved ? 'Resuelta' : isHigh ? 'Crítica' : isMedium ? 'Pendiente' : 'Informativa'}
-                          </span>
-                          <h4 className="font-extrabold text-slate-800 dark:text-white text-xs block mt-1">{alerta.tipoAlerta}</h4>
-                          <span className="text-[9px] font-mono text-slate-400 dark:text-slate-500 block">ID: {alerta.equipoId}</span>
-                        </div>
-                        
-                        <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">{formatDate(alerta.creadaEn)}</span>
-                      </div>
-
-                      <div className="text-xs text-slate-650 dark:text-slate-300">
-                        {alerta.mensaje}
-                      </div>
-
-                      {/* Relacionado widget for mobile */}
-                      {alerta.device ? (
-                        <div className="flex items-center gap-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/80 p-2 rounded-xl">
-                          <img src={alerta.device.image} alt={alerta.device.nombre} className="h-7 w-10 object-cover rounded border border-slate-200/55 dark:border-slate-700 shadow-3xs" referrerPolicy="no-referrer" />
-                          <div className="leading-tight">
-                            <span className="font-extrabold text-[10px] text-slate-700 dark:text-slate-200 block truncate">{alerta.device.nombre}</span>
-                            <span className="text-[8px] font-bold text-slate-450 dark:text-slate-400 block font-mono">{alerta.device.serial}</span>
-                          </div>
-                        </div>
-                      ) : alerta.user ? (
-                        <div className="flex items-center gap-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/80 p-2 rounded-xl">
-                          <div className="h-7 w-7 rounded-lg bg-blue-600 flex items-center justify-center text-[10px] font-bold text-white shrink-0 uppercase">
-                            {alerta.user.iniciales}
-                          </div>
-                          <div className="leading-tight">
-                            <span className="font-extrabold text-[10px] text-slate-700 dark:text-slate-200 block truncate">{alerta.user.nombre}</span>
-                            <span className="text-[8px] font-bold text-slate-450 dark:text-slate-400 block truncate font-mono">{alerta.user.correo}</span>
-                          </div>
-                        </div>
-                      ) : alerta.bulk ? (
-                        <div className="flex items-center gap-2 bg-indigo-50/50 dark:bg-indigo-950/40 border border-indigo-100/50 dark:border-indigo-900/50 px-3 py-2 rounded-xl">
-                          <Laptop className="text-indigo-500" size={14} />
-                          <div className="leading-tight">
-                            <span className="font-black text-[10px] text-indigo-700 dark:text-indigo-300 block">{alerta.bulk.label}</span>
-                            <span className="text-[8px] font-bold text-indigo-400 dark:text-indigo-400 block uppercase">{alerta.bulk.subtitle}</span>
-                          </div>
-                        </div>
-                      ) : alerta.report && (
-                        <div className="flex items-center gap-2 bg-rose-50/50 dark:bg-rose-950/40 border border-rose-100/50 dark:border-rose-900/50 px-3 py-2 rounded-xl">
-                          <FileText className="text-rose-500" size={14} />
-                          <div className="leading-tight">
-                            <span className="font-black text-[10px] text-rose-700 dark:text-rose-300 block">{alerta.report.label}</span>
-                            <span className="text-[8px] font-bold text-rose-400 dark:text-rose-400 block uppercase">{alerta.report.subtitle}</span>
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-50 dark:border-slate-800">
-                        <button 
-                          onClick={() => setSelectedAlert(alerta)}
-                          className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all cursor-pointer"
-                        >
-                          <Eye size={12} />
-                          <span>Detalles</span>
-                        </button>
-
-                        {!isResolved && (
-                          <button 
-                            onClick={() => handleResolveAlert(alerta)}
-                            className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 px-3 py-1.5 text-[10px] font-extrabold hover:bg-emerald-600 hover:text-white dark:hover:bg-emerald-600 dark:hover:text-white transition-all cursor-pointer"
-                          >
-                            <Check size={12} className="stroke-[2.5]" />
-                            <span>Resolver</span>
-                          </button>
-                        )}
-
-                        <button 
-                          onClick={() => handleDeleteAlert(alerta)}
-                          className="flex items-center justify-center gap-1.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/60 text-red-600 dark:text-red-400 px-3 py-1.5 text-[10px] font-extrabold hover:bg-red-500 hover:text-white transition-all cursor-pointer"
-                        >
-                          <Trash2 size={12} />
-                          <span>Descartar</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* 4. Beautiful Pagination Section */}
-              <div className="bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-xs font-semibold text-slate-450 dark:text-slate-400">Mostrar:</span>
-                  <select
-                    value={itemsPerPage}
-                    onChange={(e) => {
-                      setItemsPerPage(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-                  >
-                    <option value={5}>5 por página</option>
-                    <option value={10}>10 por página</option>
-                    <option value={15}>15 por página</option>
-                  </select>
-                  <span className="text-xs text-slate-450 dark:text-slate-400 font-semibold ml-2">
-                    Mostrando {Math.min(filteredAlerts.length, startIndex + 1)} a {Math.min(filteredAlerts.length, startIndex + itemsPerPage)} de {filteredAlerts.length} alertas
-                  </span>
-                </div>
-
-                {totalPages > 1 && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                      disabled={currentPage === 1}
-                      className="h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-all cursor-pointer"
-                    >
-                      ✕
-                    </button>
-                    {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((page) => (
-                      <button
-                        key={page}
-                        onClick={() => setCurrentPage(page)}
-                        className={cn(
-                          "h-8 w-8 rounded-lg text-xs font-bold transition-all cursor-pointer",
-                          currentPage === page 
-                            ? "bg-blue-600 text-white shadow-3xs" 
-                            : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
-                        )}
-                      >
-                        {page}
-                      </button>
-                    ))}
-                    <button
-                      onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                      disabled={currentPage === totalPages}
-                      className="h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-all cursor-pointer"
-                    >
-                      ➜
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* B. Right Sidebar Section (4 Columns) */}
-        <div className="lg:col-span-4 space-y-6">
-          
+      {/* Actividad, resumen con IA y avisos por correo */}
+      <div id="avisos-correo" className="grid items-start gap-6 scroll-mt-24 lg:grid-cols-3">
           {/* Recent Activity Card */}
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-2xs">
             <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
@@ -1467,6 +1088,9 @@ export default function Alertas() {
             </h3>
             
             <div className="mt-5 relative border-l-2 border-slate-100 dark:border-slate-800 pl-4 ml-2.5 space-y-6">
+              {recentActivity.length === 0 && (
+                <p className="text-xs text-slate-500 dark:text-slate-400">Lo que hagas en esta sesión (sincronizar, atender o eliminar alertas) aparecerá aquí.</p>
+              )}
               {recentActivity.map((act, idx) => (
                 <div key={`${act.id || 'act'}-${idx}`} className="relative">
                   {/* Glowing dot indicator */}
@@ -1688,7 +1312,6 @@ export default function Alertas() {
               </div>
             </div>
           )}
-        </div>
       </div>
 
       {/* 4. Animated Slideover Drawer for Alert Details */}

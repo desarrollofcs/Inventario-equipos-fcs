@@ -93,6 +93,16 @@
   --color-sidebar-text-active: var(--sidebar-text-active-color, #ffffff);
 }
 
+/* Títulos y cifras en el ancho condensado de Instrument Sans. */
+@utility text-display {
+  font-stretch: 78%;
+  letter-spacing: -0.02em;
+}
+@utility text-display-soft {
+  font-stretch: 85%;
+  letter-spacing: -0.01em;
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;

@@ -41,6 +41,7 @@ import {
   Building
 } from 'lucide-react';
 import { Equipo, Usuario } from '../types';
+import { PageHeader, Panel, PanelTitle, btnPrimary, btnSecondary, btnSmall, iconBtn } from '../components/ui';
 import * as XLSX from 'xlsx';
 import { formatDate } from '../lib/utils';
 import { buildEquipoFullExportData, createAndDownloadXlsx } from '../lib/exportUtils';
@@ -420,6 +421,16 @@ export default function Reportes() {
     }
   };
 
+  // Catálogo de reportes listos para descargar
+  const catalogoReportes = [
+    { id: 'general', nombre: 'Inventario general', descripcion: 'Todos los equipos con especificaciones, usuario y estado', filas: totalEquipos, generar: exportToExcel },
+    { id: 'area', nombre: 'Equipos por área', descripcion: 'Detalle agrupado por dirección y área', filas: equipos.filter((e) => e.area).length, generar: () => handleFrequentReport('area') },
+    { id: 'usuario', nombre: 'Equipos por usuario', descripcion: 'Quién tiene asignado cada equipo', filas: equipos.filter((e) => e.usuarioAsignadoNombre).length, generar: () => handleFrequentReport('usuario') },
+    { id: 'garantias', nombre: 'Vencimiento de garantías', descripcion: 'Garantías registradas, de la más próxima a vencer a la más lejana', filas: equipos.filter((e) => e.fechaVencimientoGarantia).length, generar: () => handleFrequentReport('garantias') },
+    { id: 'mantenimiento', nombre: 'Información técnica', descripcion: 'Procesador, memoria, almacenamiento y sistema de cada equipo', filas: totalEquipos, generar: () => handleFrequentReport('mantenimiento') },
+    { id: 'bajas', nombre: 'Equipos dados de baja', descripcion: 'Historial de equipos retirados del inventario', filas: baja, generar: () => handleFrequentReport('bajas') },
+  ];
+
   // Delete: Scheduled Report
   const handleDeleteSchedule = async (id: string) => {
     if (!window.confirm("¿Seguro que deseas cancelar esta programación de reporte?")) return;
@@ -473,159 +484,93 @@ export default function Reportes() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Title & Quick Actions Row */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Reportes y Exportación</h2>
-          <p className="mt-1 text-slate-500 dark:text-slate-400 text-sm">Genera informes detallados del inventario en formato Excel.</p>
-        </div>
-
-        <div>
-          <button
-            onClick={() => setShowScheduleModal(true)}
-            className="flex items-center justify-center gap-2 rounded-xl border border-slate-250 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all shadow-sm cursor-pointer"
-          >
-            <Clock size={15} className="text-slate-500" />
-            Programar reportes
-          </button>
-        </div>
-      </div>
-
-      {/* Main Grid: General Report and Live Statistics */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Card 1: General Inventory Report Download */}
-        <div className="rounded-3xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 md:p-8 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
-              <FileSpreadsheet size={28} />
-            </div>
-            <h3 className="mb-2 text-lg font-bold text-slate-900 dark:text-white">Informe General de Inventario</h3>
-            <p className="mb-6 text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
-              Descarga un archivo .xlsx completo con todos los campos técnicos, estados y asignaciones de los equipos registrados.
-            </p>
-            
-            <div className="space-y-3.5 mb-8">
-              <div className="flex items-center gap-3 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                <CheckCircle size={16} className="text-emerald-500" />
-                <span>Incluye detalles de hardware (CPU, RAM, Disco)</span>
-              </div>
-              <div className="flex items-center gap-3 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                <CheckCircle size={16} className="text-emerald-500" />
-                <span>Incluye estados de garantía y pólizas</span>
-              </div>
-              <div className="flex items-center gap-3 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                <CheckCircle size={16} className="text-emerald-500" />
-                <span>Incluye usuarios asignados y áreas</span>
-              </div>
-            </div>
-          </div>
-
-          {!isAdmin ? (
-            <div className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/40 dark:border-amber-900/40 p-3.5 font-bold text-amber-800 dark:text-amber-400 text-xs tracking-wide">
-              <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-              Disponible únicamente para Administradores
-            </div>
-          ) : (
-            <button 
-              onClick={exportToExcel}
-              disabled={exporting || loading || totalEquipos === 0}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 dark:bg-emerald-700 py-3 font-bold text-white shadow-sm hover:bg-emerald-700 dark:hover:bg-emerald-600 transition-all disabled:opacity-40 text-xs cursor-pointer h-[44px]"
-            >
-              {exporting ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>Generando informe...</span>
-                </>
-              ) : (
-                <>
-                  <Download size={16} />
-                  <span>Descargar informe Excel (.xlsx)</span>
-                </>
-              )}
+    <div className="space-y-6 pb-16">
+      <PageHeader
+        title="Reportes"
+        subtitle="Descarga el inventario en Excel o recíbelo por correo"
+        actions={
+          <>
+            <button type="button" onClick={() => setShowSupportModal(true)} className={btnSecondary}>
+              <Headphones size={16} />
+              Pedir otro reporte
             </button>
-          )}
-        </div>
+            <button type="button" onClick={() => setShowScheduleModal(true)} className={btnPrimary}>
+              <Clock size={16} />
+              Programar envío
+            </button>
+          </>
+        }
+      />
 
-        {/* Card 2: Interactive Statistics Summary */}
-        <div className="rounded-3xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 md:p-8 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
-              <FileText size={28} />
-            </div>
-            <h3 className="mb-2 text-lg font-bold text-slate-900 dark:text-white">Resumen Estadístico</h3>
-            <p className="mb-6 text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
-              Vista previa de la composición de tu inventario actual.
-            </p>
-
-            <div className="space-y-5">
-              {/* Total Teams Header */}
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Total Equipos</span>
-                <span className="text-3xl font-black text-slate-800 dark:text-white">{totalEquipos}</span>
-              </div>
-
-              {/* Stacked Percentage Progress Bar */}
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 flex gap-[2px]">
-                {enUsoPct > 0 && (
-                  <div className="bg-emerald-500 h-full rounded-l-full" style={{ width: `${enUsoPct}%` }} title={`En uso: ${enUso}`} />
-                )}
-                {disponiblePct > 0 && (
-                  <div className="bg-blue-500 h-full" style={{ width: `${disponiblePct}%` }} title={`Disponible: ${disponible}`} />
-                )}
-                {enReparacionPct > 0 && (
-                  <div className="bg-amber-500 h-full" style={{ width: `${enReparacionPct}%` }} title={`En reparación: ${enReparacion}`} />
-                )}
-                {bajaPct > 0 && (
-                  <div className="bg-slate-400 h-full rounded-r-full" style={{ width: `${bajaPct}%` }} title={`Dados de baja: ${baja}`} />
-                )}
-              </div>
-
-              {/* Status Breakdown Legend Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">En uso</span>
-                  </div>
-                  <div className="text-sm font-bold text-slate-800 dark:text-white pl-3.5 mt-0.5">
-                    {enUso} <span className="text-[10px] text-slate-400 font-medium">({Math.round(enUsoPct)}%)</span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-blue-500 shrink-0" />
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Disponibles</span>
-                  </div>
-                  <div className="text-sm font-bold text-slate-800 dark:text-white pl-3.5 mt-0.5">
-                    {disponible} <span className="text-[10px] text-slate-400 font-medium">({Math.round(disponiblePct)}%)</span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">En reparación</span>
-                  </div>
-                  <div className="text-sm font-bold text-slate-800 dark:text-white pl-3.5 mt-0.5">
-                    {enReparacion} <span className="text-[10px] text-slate-400 font-medium">({Math.round(enReparacionPct)}%)</span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-slate-400 shrink-0" />
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Bajas</span>
-                  </div>
-                  <div className="text-sm font-bold text-slate-800 dark:text-white pl-3.5 mt-0.5">
-                    {baja} <span className="text-[10px] text-slate-400 font-medium">({Math.round(bajaPct)}%)</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+        {/* Catálogo de reportes listos */}
+        <Panel aria-labelledby="frecuentes-titulo" className="overflow-hidden">
+          <div className="px-6 pb-3 pt-5">
+            <PanelTitle id="frecuentes-titulo">Reportes frecuentes</PanelTitle>
           </div>
-        </div>
+          <ul>
+            {catalogoReportes.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-slate-100 dark:border-slate-800 px-6 py-4">
+                <span className="flex h-[52px] w-11 shrink-0 flex-col items-center justify-end rounded-lg border border-slate-200 bg-slate-50 pb-1.5 dark:border-slate-700 dark:bg-slate-800" aria-hidden="true">
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-bold text-white bg-emerald-700">XLSX</span>
+                </span>
+                <span className="flex min-w-[240px] flex-1 flex-col gap-0.5">
+                  <span className="text-[15px] font-semibold text-slate-900 dark:text-white">{r.nombre}</span>
+                  <span className="text-[13px] text-slate-500 dark:text-slate-400">{r.descripcion}</span>
+                </span>
+                <span className="w-[130px] text-[13px] tabular-nums text-slate-500 dark:text-slate-400">
+                  {r.filas === 1 ? '1 equipo' : `${r.filas} equipos`}
+                </span>
+                <button
+                  type="button"
+                  onClick={r.generar}
+                  disabled={loading || r.filas === 0}
+                  className={cn(btnSmall, 'h-10 min-w-[112px] disabled:opacity-50 disabled:cursor-not-allowed')}
+                >
+                  <Download size={14} />
+                  Descargar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        {/* Envíos programados */}
+        <Panel aria-labelledby="programados-titulo" className="p-6">
+          <div className="flex items-baseline justify-between gap-3">
+            <PanelTitle id="programados-titulo" className="text-lg">Envíos programados</PanelTitle>
+            <button type="button" onClick={() => setShowScheduleModal(true)} className="min-h-9 rounded-[10px] bg-blue-50 px-3 text-[13px] font-semibold text-blue-800 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer">
+              Programar
+            </button>
+          </div>
+          {scheduledReports.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+              Aún no hay envíos programados. Programa uno para recibir el inventario por correo cada semana o cada mes.
+            </p>
+          ) : (
+            <ul className="mt-3.5">
+              {scheduledReports.map((item) => (
+                <li key={item.id} className="flex items-center gap-3 border-t border-slate-100 py-3 dark:border-slate-800">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white">{item.tipoReporte}</span>
+                    <span className="truncate text-[13px] text-slate-500 dark:text-slate-400">
+                      {item.frecuencia}, {item.formato}, a {item.correo}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSchedule(item.id)}
+                    className={cn(iconBtn, 'hover:text-red-600 dark:hover:text-red-400')}
+                    aria-label={`Cancelar envío de ${item.tipoReporte}`}
+                    title="Cancelar envío"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
       </div>
 
       {/* Section: Custom Interactive Reports */}
@@ -1056,160 +1001,6 @@ export default function Reportes() {
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
-
-      {/* Section: Frequently Requested Pre-compiled Reports */}
-      <div className="space-y-3.5">
-        <div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">Reportes frecuentes</h3>
-          <p className="text-slate-500 dark:text-slate-400 text-xs text-slate-500">Genera reportes de accesos, mantenimiento, bajas o inventario.</p>
-        </div>
-
-        {/* 3x2 Grid for Frequent templates */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {/* Card 1: Equipos por Área */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm hover:shadow-md hover:border-slate-200 dark:hover:border-slate-700 transition-all flex flex-col justify-between">
-            <div>
-              <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4 shrink-0">
-                <Monitor size={18} />
-              </div>
-              <h4 className="font-bold text-sm text-slate-800 dark:text-white mb-1.5">Equipos por Área</h4>
-              <p className="text-slate-400 dark:text-slate-500 text-xs leading-relaxed mb-4">
-                Resumen de equipos agrupados por área.
-              </p>
-            </div>
-            <button
-              onClick={() => handleFrequentReport('area')}
-              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer self-start transition-all"
-            >
-              <span>Generar</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          {/* Card 2: Equipos por Usuario */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm hover:shadow-md hover:border-slate-200 dark:hover:border-slate-700 transition-all flex flex-col justify-between">
-            <div>
-              <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4 shrink-0">
-                <User size={18} />
-              </div>
-              <h4 className="font-bold text-sm text-slate-800 dark:text-white mb-1.5">Equipos por Usuario</h4>
-              <p className="text-slate-400 dark:text-slate-500 text-xs leading-relaxed mb-4">
-                Listado de equipos asignados por usuario.
-              </p>
-            </div>
-            <button
-              onClick={() => handleFrequentReport('usuario')}
-              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer self-start transition-all"
-            >
-              <span>Generar</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          {/* Card 3: Garantías por Vencer */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm hover:shadow-md hover:border-slate-200 dark:hover:border-slate-700 transition-all flex flex-col justify-between">
-            <div>
-              <div className="h-10 w-10 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center mb-4 shrink-0">
-                <Shield size={18} />
-              </div>
-              <h4 className="font-bold text-sm text-slate-800 dark:text-white mb-1.5">Garantías por Vencer</h4>
-              <p className="text-slate-400 dark:text-slate-500 text-xs leading-relaxed mb-4">
-                Equipos con garantías próximas a vencer.
-              </p>
-            </div>
-            <button
-              onClick={() => handleFrequentReport('garantias')}
-              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer self-start transition-all"
-            >
-              <span>Generar</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          {/* Card 4: Mantenimientos */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm hover:shadow-md hover:border-slate-200 dark:hover:border-slate-700 transition-all flex flex-col justify-between">
-            <div>
-              <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4 shrink-0">
-                <Wrench size={18} />
-              </div>
-              <h4 className="font-bold text-sm text-slate-800 dark:text-white mb-1.5">Mantenimientos</h4>
-              <p className="text-slate-400 dark:text-slate-500 text-xs leading-relaxed mb-4">
-                Historial y pendientes de mantenimiento.
-              </p>
-            </div>
-            <button
-              onClick={() => handleFrequentReport('mantenimiento')}
-              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer self-start transition-all"
-            >
-              <span>Generar</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          {/* Card 5: Equipos Dados de Baja */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm hover:shadow-md hover:border-slate-200 dark:hover:border-slate-700 transition-all flex flex-col justify-between">
-            <div>
-              <div className="h-10 w-10 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center mb-4 shrink-0">
-                <Trash2 size={18} />
-              </div>
-              <h4 className="font-bold text-sm text-slate-800 dark:text-white mb-1.5">Equipos Dados de Baja</h4>
-              <p className="text-slate-400 dark:text-slate-500 text-xs leading-relaxed mb-4">
-                Listado de equipos dados de baja.
-              </p>
-            </div>
-            <button
-              onClick={() => handleFrequentReport('bajas')}
-              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer self-start transition-all"
-            >
-              <span>Generar</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          {/* Card 6: Inventario Completo */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm hover:shadow-md hover:border-slate-200 dark:hover:border-slate-700 transition-all flex flex-col justify-between">
-            <div>
-              <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4 shrink-0">
-                <BarChart3 size={18} />
-              </div>
-              <h4 className="font-bold text-sm text-slate-800 dark:text-white mb-1.5">Inventario Completo</h4>
-              <p className="text-slate-400 dark:text-slate-500 text-xs leading-relaxed mb-4">
-                Reporte completo de todo el inventario.
-              </p>
-            </div>
-            <button
-              onClick={() => handleFrequentReport('completo')}
-              className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer self-start transition-all"
-            >
-              <span>Generar</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Footer Banner Callout */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 rounded-2xl border border-blue-100 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 shadow-sm">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="h-9 w-9 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0 shadow-sm shadow-blue-500/10">
-            <Info size={18} />
-          </div>
-          <div>
-            <h4 className="font-bold text-slate-800 dark:text-white text-sm">¿Necesitas un reporte personalizado?</h4>
-            <p className="text-slate-500 dark:text-slate-400 text-xs mt-0.5 leading-relaxed">
-              Si requieres información específica que no está en la lista, puedes contactar al soporte técnico.
-            </p>
-          </div>
-        </div>
-
-        <button
-          onClick={() => setShowSupportModal(true)}
-          className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all shadow-sm cursor-pointer h-[38px] w-full sm:w-auto justify-center"
-        >
-          <Headphones size={15} className="text-slate-500" />
-          <span>Contactar soporte</span>
-        </button>
       </div>
 
       {/* Interactive Modal 1: Programar Reportes */}
