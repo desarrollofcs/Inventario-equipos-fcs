@@ -86,7 +86,7 @@ export function Segmented<T extends string>({
   size = 'md',
   className,
 }: {
-  options: SegmentedOption<T>[];
+  options: SegmentedOption<NoInfer<T>>[];
   value: T;
   onChange: (v: T) => void;
   label: string;

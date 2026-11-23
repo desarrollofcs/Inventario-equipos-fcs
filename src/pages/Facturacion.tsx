@@ -46,9 +46,10 @@ import { processAndUploadFile } from '../services/fileUploadService';
 import { db, storage } from '../lib/firebase';
 import { syncAlerts } from '../lib/alerts';
 import { Equipo, FacturaGroup, UserRole } from '../types';
+import { PageHeader, Panel, PanelTitle, Segmented, Chip, EmptyState, btnPrimary, btnSecondary, btnSmall, iconBtn, thClass, tdClass, type Tone } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
-import { cn } from '../lib/utils';
+import { cn, formatDate } from '../lib/utils';
 import DeviceQuickConnections from '../components/DeviceQuickConnections';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -80,7 +81,7 @@ export default function Facturacion() {
 
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'lotes' | 'equipos' | 'analisis'>('equipos');
+  const [activeTab, setActiveTab] = useState<'lotes' | 'equipos' | 'analisis'>('lotes');
 
   // Search and Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -362,6 +363,82 @@ export default function Facturacion() {
     });
     return Object.values(marcaMap).sort((a, b) => b.monto - a.monto);
   }, [equipos]);
+
+  // Resumen del periodo, libro de facturas y helpers visuales
+  const [pagoFiltro, setPagoFiltro] = useState<'todas' | 'pendientes' | 'pagadas' | 'canceladas'>('todas');
+  const [facturaAbierta, setFacturaAbierta] = useState<string | null>(null);
+  const providerColors = ['bg-fcs-navy dark:bg-blue-300', 'bg-blue-600 dark:bg-blue-500', 'bg-blue-400 dark:bg-blue-700', 'bg-slate-250 dark:bg-slate-600'];
+  const formatMoney = (n: number, moneda = 'MXN') =>
+    n.toLocaleString('es-MX', { style: 'currency', currency: (moneda || 'MXN').toUpperCase() === 'USD' ? 'USD' : 'MXN', maximumFractionDigits: 0 });
+  const pagoTone = (estado: string): Tone =>
+    estado === 'Pagado' ? 'green' : estado === 'En proceso' ? 'blue' : estado === 'Pendiente' ? 'amber' : 'gray';
+  const fechaDeCompra = (eq: Equipo) => eq.fechaFactura || eq.fechaCompra || '';
+
+  const aniosResumen = useMemo(() => {
+    const set = new Set<string>([String(new Date().getFullYear())]);
+    equipos.forEach((eq) => {
+      const f = fechaDeCompra(eq);
+      if (f && /^\d{4}/.test(f)) set.add(f.slice(0, 4));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [equipos]);
+  const [resumenAnio, setResumenAnio] = useState<string>(String(new Date().getFullYear()));
+
+  const resumen = useMemo(() => {
+    const nombresMes = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const hoy = new Date();
+    const meses = nombresMes.map((label, i) => ({
+      label,
+      total: 0,
+      actual: String(hoy.getFullYear()) === resumenAnio && hoy.getMonth() === i
+    }));
+    let total = 0;
+    let equiposCount = 0;
+    const porProveedor: Record<string, number> = {};
+    equipos.forEach((eq) => {
+      const f = fechaDeCompra(eq);
+      if (!f || f.slice(0, 4) !== resumenAnio) return;
+      if (getEstatusPago(eq) === 'Cancelado') return;
+      if ((eq.moneda || 'MXN').toUpperCase() === 'USD') return;
+      const costo = Number(eq.costo || 0);
+      const mes = Number(f.slice(5, 7)) - 1;
+      if (mes >= 0 && mes < 12) meses[mes].total += costo;
+      total += costo;
+      equiposCount++;
+      const prov = eq.proveedor?.trim() || 'Sin especificar';
+      porProveedor[prov] = (porProveedor[prov] || 0) + costo;
+    });
+    const ordenados = Object.entries(porProveedor).sort((a, b) => b[1] - a[1]);
+    const top = ordenados.slice(0, 3);
+    const otros = ordenados.slice(3).reduce((sum, [, v]) => sum + v, 0);
+    const lista = [...top, ...(otros > 0 ? [['Otros', otros] as [string, number]] : [])];
+    const proveedores = lista
+      .filter(([, v]) => v > 0)
+      .map(([nombre, monto]) => ({ nombre, monto, pct: total > 0 ? Math.round((monto / total) * 100) : 0 }));
+    const pendientes = facturasAgrupadas.filter((g) => g.estadoPago === 'Pendiente' || g.estadoPago === 'En proceso');
+    const pendienteDesde = pendientes.map((g) => g.fechaFactura).filter(Boolean).sort()[0] || '';
+    return {
+      total,
+      equipos: equiposCount,
+      meses,
+      maxMes: Math.max(1, ...meses.map((m) => m.total)),
+      proveedores,
+      pendienteMonto: pendientes.reduce((sum, g) => sum + g.totalMonto, 0),
+      pendienteFacturas: pendientes.length,
+      pendienteDesde
+    };
+  }, [equipos, facturasAgrupadas, resumenAnio]);
+
+  const facturasLibro = useMemo(() => {
+    return facturasAgrupadas
+      .filter((f) => {
+        if (pagoFiltro === 'pendientes') return f.estadoPago === 'Pendiente' || f.estadoPago === 'En proceso';
+        if (pagoFiltro === 'pagadas') return f.estadoPago === 'Pagado';
+        if (pagoFiltro === 'canceladas') return f.estadoPago === 'Cancelado';
+        return true;
+      })
+      .sort((a, b) => (b.fechaFactura || '').localeCompare(a.fechaFactura || ''));
+  }, [facturasAgrupadas, pagoFiltro]);
 
   // Open Create/Edit Modal
   const handleOpenEdit = (equipo: Equipo) => {
@@ -696,258 +773,155 @@ export default function Facturacion() {
   };
 
   return (
-    <div className="space-y-6 font-sans">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="h-12 w-12 rounded-2xl bg-teal-500/10 dark:bg-teal-500/20 text-teal-600 dark:text-teal-400 flex items-center justify-center border border-teal-500/20 shadow-xs">
-              <Receipt size={26} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black uppercase tracking-wider text-teal-600 dark:text-teal-400">
-                  Control Financiero y Adquisiciones
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full font-bold">
-                  <CheckCircle2 size={11} className="text-emerald-500" />
-                  {metrics.porcentajePagados}% Liquidado
-                </span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-                Facturación y Equipos Pagados
-              </h1>
-            </div>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-2xl leading-relaxed">
-            Módulo centralizado para el registro de facturas fiscales, control de pagos liquidados a proveedores, comprobantes PDF/XML y análisis presupuestal de los activos tecnológicos.
-          </p>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {isSupport && (
-            <button
-              onClick={() => {
-                setModalMode('create');
-                setSelectedEquipo(null);
-                setFormData({
-                  equipoIds: [],
-                  numeroFactura: '',
-                  folioFiscalUUID: '',
-                  proveedor: '',
-                  rfcProveedor: '',
-                  fechaFactura: new Date().toISOString().split('T')[0],
-                  fechaPago: new Date().toISOString().split('T')[0],
-                  estadoPago: 'Pagado',
-                  metodoPago: 'Transferencia SPEI',
-                  costo: 0,
-                  moneda: 'MXN',
-                  ordenCompra: '',
-                  urlFactura: '',
-                  nombreFactura: '',
-                  observaciones: ''
-                });
-                setFileToUpload(null);
-                setIsModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-teal-600/20 transition-all cursor-pointer"
-            >
-              <Plus size={16} />
-              <span>Registrar Factura</span>
+    <div className="space-y-6 pb-16">
+      <PageHeader
+        title="Facturación"
+        subtitle="Facturas de compra de equipo y su estado de pago"
+        actions={
+          <>
+            <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+              Periodo
+              <select
+                value={resumenAnio}
+                onChange={(e) => setResumenAnio(e.target.value)}
+                className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+              >
+                {aniosResumen.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={handleExportExcel} className={btnSecondary}>
+              <FileSpreadsheet size={16} />
+              Excel
             </button>
-          )}
-
-          <button
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer"
-            title="Exportar archivo Excel"
-          >
-            <FileSpreadsheet size={16} />
-            <span className="hidden sm:inline">Excel</span>
-          </button>
-
-          <button
-            onClick={handleExportPDF}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer"
-            title="Generar Reporte PDF"
-          >
-            <Download size={16} />
-            <span className="hidden sm:inline">PDF</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Executive Financial Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Metric 1: Total Inversión Pagada */}
-        <div className="bg-gradient-to-br from-teal-600 to-teal-800 text-white rounded-3xl p-5 shadow-lg shadow-teal-600/10 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-teal-200">
-              Total Inversión Liquidada
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-white/15 flex items-center justify-center">
-              <DollarSign size={20} className="text-white" />
-            </div>
-          </div>
-          <div className="my-3">
-            <h3 className="text-2xl sm:text-3xl font-black tracking-tight">
-              ${metrics.totalMontoMXN.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </h3>
-            <span className="text-xs font-medium text-teal-100">
-              Moneda: MXN {metrics.totalMontoUSD > 0 ? `(+ $${metrics.totalMontoUSD.toLocaleString()} USD)` : ''}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-teal-100 font-medium">
-            <TrendingUp size={13} />
-            <span>Respaldado por facturas verificadas</span>
-          </div>
-        </div>
-
-        {/* Metric 2: Equipos Pagados */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Equipos Pagados
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/60 dark:border-emerald-800/60">
-              <CheckCircle2 size={18} />
-            </div>
-          </div>
-          <div className="my-3">
-            <div className="flex items-baseline gap-2">
-              <h3 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-                {metrics.equiposPagadosCount}
-              </h3>
-              <span className="text-xs text-slate-400">
-                de {metrics.totalEquipos} activos ({metrics.porcentajePagados}%)
-              </span>
-            </div>
-            {/* Progress bar */}
-            <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full mt-2 overflow-hidden">
-              <div 
-                className="bg-emerald-500 h-full rounded-full transition-all duration-500" 
-                style={{ width: `${metrics.porcentajePagados}%` }}
-              />
-            </div>
-          </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span>Pendientes / Trámite:</span>
-            <strong className="text-amber-600 dark:text-amber-400 font-bold">{metrics.equiposPendientesCount}</strong>
-          </div>
-        </div>
-
-        {/* Metric 3: Facturas & Lotes */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Facturas & Lotes Registrados
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-200/60 dark:border-blue-800/60">
-              <Receipt size={18} />
-            </div>
-          </div>
-          <div className="my-3">
-            <div className="flex items-baseline gap-2">
-              <h3 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-                {metrics.totalFacturasUnicas}
-              </h3>
-              <span className="text-xs text-slate-400">folios únicos</span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Con archivo digital adjunto: <strong className="text-blue-600 dark:text-blue-400 font-bold">{metrics.conComprobanteCount}</strong>
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-blue-600 dark:text-blue-400 font-medium">
-            <FileCheck2 size={13} />
-            <span>Auditoría y trazabilidad fiscal activa</span>
-          </div>
-        </div>
-
-        {/* Metric 4: Costo Promedio Unitario */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Costo Promedio por Activo
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center border border-purple-200/60 dark:border-purple-800/60">
-              <Wallet size={18} />
-            </div>
-          </div>
-          <div className="my-3">
-            <h3 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-              ${metrics.promedioUnitario.toLocaleString()}
-            </h3>
-            <p className="text-xs text-slate-400 mt-1">
-              {metrics.totalProveedores} proveedores y distribuidores
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-purple-600 dark:text-purple-400 font-medium">
-            <Building2 size={13} />
-            <span>Marcas: Dell, Lenovo, HP, MacStore</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs Bar */}
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 gap-2 overflow-x-auto pb-1">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveTab('equipos')}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer shrink-0",
-              activeTab === 'equipos'
-                ? "bg-teal-600 text-white shadow-sm"
-                : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            <button type="button" onClick={handleExportPDF} className={btnSecondary}>
+              <Download size={16} />
+              PDF
+            </button>
+            {isSupport && (
+              <button
+                type="button"
+                onClick={() => {
+                  setModalMode('create');
+                  setSelectedEquipo(null);
+                  setFormData({
+                    equipoIds: [],
+                    numeroFactura: '',
+                    folioFiscalUUID: '',
+                    proveedor: '',
+                    rfcProveedor: '',
+                    fechaFactura: new Date().toISOString().split('T')[0],
+                    fechaPago: new Date().toISOString().split('T')[0],
+                    estadoPago: 'Pagado',
+                    metodoPago: 'Transferencia SPEI',
+                    costo: 0,
+                    moneda: 'MXN',
+                    ordenCompra: '',
+                    urlFactura: '',
+                    nombreFactura: '',
+                    observaciones: ''
+                  });
+                  setFileToUpload(null);
+                  setIsModalOpen(true);
+                }}
+                className={btnPrimary}
+              >
+                <Plus size={16} />
+                Registrar factura
+              </button>
             )}
-          >
-            <Laptop size={16} />
-            <span>Inventario de Equipos Pagados</span>
-            <span className={cn(
-              "px-2 py-0.5 rounded-full text-[11px] font-extrabold",
-              activeTab === 'equipos' ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-            )}>
-              {equiposFiltrados.length}
+          </>
+        }
+      />
+
+      {/* Resumen del periodo */}
+      <Panel aria-label="Resumen del periodo" className="flex flex-col lg:flex-row">
+        <div className="min-w-0 flex-[2] p-6 sm:p-7">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h2 className="text-[15px] font-semibold text-slate-500 dark:text-slate-400">Invertido en {resumenAnio}</h2>
+            <span className="text-[13px] text-slate-500 dark:text-slate-400">
+              {resumen.equipos === 1 ? '1 equipo comprado' : `${resumen.equipos} equipos comprados`}
             </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('lotes')}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer shrink-0",
-              activeTab === 'lotes'
-                ? "bg-teal-600 text-white shadow-sm"
-                : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            )}
-          >
-            <Receipt size={16} />
-            <span>Facturas y Lotes de Compra</span>
-            <span className={cn(
-              "px-2 py-0.5 rounded-full text-[11px] font-extrabold",
-              activeTab === 'lotes' ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-            )}>
-              {facturasAgrupadas.length}
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-baseline gap-2.5 tabular-nums">
+            <span className="text-[56px] sm:text-[64px] leading-[0.9] font-bold text-fcs-navy dark:text-white text-display">
+              {formatMoney(resumen.total)}
             </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('analisis')}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer shrink-0",
-              activeTab === 'analisis'
-                ? "bg-teal-600 text-white shadow-sm"
-                : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            )}
+            <span className="text-base font-semibold text-slate-500 dark:text-slate-400">MXN</span>
+          </div>
+          <div
+            role="img"
+            aria-label={`Gasto mensual en ${resumenAnio}: ${resumen.meses.map((m) => `${m.label} ${formatMoney(m.total)}`).join(', ')}`}
+            className="mt-7 grid h-[170px] grid-cols-12 items-end gap-1.5 sm:gap-2"
           >
-            <BarChart3 size={16} />
-            <span>Análisis Financiero y Gráficas</span>
-          </button>
+            {resumen.meses.map((m) => {
+              const h = m.total === 0 ? 3 : Math.max(6, Math.round((m.total / resumen.maxMes) * 130));
+              return (
+                <div key={m.label} className="flex h-full flex-col items-center justify-end gap-2" title={`${m.label}: ${formatMoney(m.total)}`}>
+                  <div
+                    className={cn(
+                      'w-full max-w-10 rounded-t-lg rounded-b-[3px]',
+                      m.total === 0 ? 'bg-slate-100 dark:bg-slate-800' : m.actual ? 'bg-blue-400' : 'bg-blue-600 dark:bg-blue-500'
+                    )}
+                    style={{ height: h }}
+                  />
+                  <span className={cn('text-xs', m.actual ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400')}>{m.label}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-6 border-t border-slate-100 dark:border-slate-800 p-6 sm:p-7 lg:border-l lg:border-t-0">
+          <div>
+            <h2 className="text-[15px] font-semibold text-slate-500 dark:text-slate-400">Pendiente de pago</h2>
+            <div className={cn('mt-1.5 text-[34px] leading-none font-bold tabular-nums text-display', resumen.pendienteMonto > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-white')}>
+              {formatMoney(resumen.pendienteMonto)}
+            </div>
+            <div className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
+              {resumen.pendienteFacturas === 0
+                ? 'Sin facturas por pagar'
+                : `${resumen.pendienteFacturas} ${resumen.pendienteFacturas === 1 ? 'factura' : 'facturas'}${resumen.pendienteDesde ? `, la más antigua del ${formatDate(resumen.pendienteDesde)}` : ''}`}
+            </div>
+          </div>
+          <div>
+            <h2 className="mb-2.5 text-[15px] font-semibold text-slate-500 dark:text-slate-400">Por proveedor</h2>
+            {resumen.proveedores.length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">Sin compras en {resumenAnio}.</p>
+            ) : (
+              <>
+                <div className="flex h-2.5 gap-[3px] overflow-hidden rounded-full">
+                  {resumen.proveedores.map((p, i) => (
+                    <div key={p.nombre} className={providerColors[i]} style={{ flex: `${p.monto} 1 0` }} />
+                  ))}
+                </div>
+                <ul className="mt-3.5 flex flex-col gap-2 text-sm">
+                  {resumen.proveedores.map((p, i) => (
+                    <li key={p.nombre} className="flex items-center gap-2.5">
+                      <span className={cn('h-2.5 w-2.5 shrink-0 rounded-[3px]', providerColors[i])} />
+                      <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-300">{p.nombre}</span>
+                      <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{p.pct}%</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
+      </Panel>
 
-        {/* Quick count indicator */}
-        <div className="hidden md:flex items-center gap-2 text-xs text-slate-400">
-          <span>Mostrando <strong className="text-slate-700 dark:text-slate-200">{equiposFiltrados.length}</strong> de {equipos.length} equipos</span>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label="Vista de facturación"
+          value={activeTab}
+          onChange={(v) => setActiveTab(v)}
+          options={[
+            { value: 'lotes', label: 'Facturas', count: facturasAgrupadas.length },
+            { value: 'equipos', label: 'Equipos', count: equiposFiltrados.length },
+            { value: 'analisis', label: 'Análisis' },
+          ]}
+        />
+        {activeTab === 'equipos' && (
+          <span className="text-[13px] text-slate-500 dark:text-slate-400">Mostrando {equiposFiltrados.length} de {equipos.length} equipos</span>
+        )}
       </div>
 
       {/* TAB 1: Inventario Detallado de Equipos */}
@@ -964,7 +938,7 @@ export default function Facturacion() {
                   placeholder="Buscar por Factura, UUID, Serie, Proveedor, Custodio..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-teal-500 transition-all"
+                  className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 transition-all"
                 />
                 {searchQuery && (
                   <button
@@ -981,7 +955,7 @@ export default function Facturacion() {
                 <select
                   value={filterEstatusPago}
                   onChange={(e) => setFilterEstatusPago(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="todos">Todos los Estatus</option>
                   <option value="pagados">✅ Solo Pagados</option>
@@ -996,7 +970,7 @@ export default function Facturacion() {
                 <select
                   value={filterProveedor}
                   onChange={(e) => setFilterProveedor(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="todos">Todos los Proveedores</option>
                   {proveedoresList.map(prov => (
@@ -1010,7 +984,7 @@ export default function Facturacion() {
                 <select
                   value={filterAnio}
                   onChange={(e) => setFilterAnio(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="todos">Todos los Años</option>
                   {aniosList.map(yr => (
@@ -1024,7 +998,7 @@ export default function Facturacion() {
                 <select
                   value={sortBy}
                   onChange={(e: any) => setSortBy(e.target.value)}
-                  className="flex-1 px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                  className="flex-1 px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="fecha">Ordenar por Fecha</option>
                   <option value="costo">Ordenar por Costo</option>
@@ -1043,12 +1017,12 @@ export default function Facturacion() {
 
             {/* Bulk actions bar if items selected */}
             {selectedEquipoIds.length > 0 && isSupport && (
-              <div className="flex items-center justify-between p-3 bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/80 rounded-xl text-xs text-teal-900 dark:text-teal-200">
+              <div className="flex items-center justify-between p-3 bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 rounded-xl text-xs text-blue-900 dark:text-blue-200">
                 <div className="flex items-center gap-2 font-bold">
                   <span>{selectedEquipoIds.length} equipo(s) seleccionado(s)</span>
                   <button
                     onClick={() => setSelectedEquipoIds([])}
-                    className="text-[11px] text-teal-600 dark:text-teal-400 underline cursor-pointer"
+                    className="text-[11px] text-blue-600 dark:text-blue-400 underline cursor-pointer"
                   >
                     Deseleccionar todos
                   </button>
@@ -1057,7 +1031,7 @@ export default function Facturacion() {
                   <button
                     onClick={handleBulkMarkAsPaid}
                     disabled={isBulkUpdating}
-                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-lg font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                   >
                     <CheckCircle2 size={13} />
                     <span>{isBulkUpdating ? 'Actualizando...' : 'Marcar como Pagados'}</span>
@@ -1086,7 +1060,7 @@ export default function Facturacion() {
                           type="checkbox"
                           checked={selectedEquipoIds.length > 0 && selectedEquipoIds.length === equiposFiltrados.length}
                           onChange={toggleSelectAll}
-                          className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                         />
                       </th>
                     )}
@@ -1122,7 +1096,7 @@ export default function Facturacion() {
                           key={eq.id}
                           className={cn(
                             "hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors",
-                            isSelected && "bg-teal-50/50 dark:bg-teal-950/20"
+                            isSelected && "bg-blue-50/50 dark:bg-blue-950/20"
                           )}
                         >
                           {isSupport && (
@@ -1131,7 +1105,7 @@ export default function Facturacion() {
                                 type="checkbox"
                                 checked={isSelected}
                                 onChange={() => toggleSelectEquipo(eq.id)}
-                                className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                               />
                             </td>
                           )}
@@ -1262,10 +1236,10 @@ export default function Facturacion() {
                                   moneda: eq.moneda || 'MXN',
                                   equipoTag: eq.serviceTag || eq.numeroSerie
                                 })}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 border border-teal-200 dark:border-teal-800 transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
                                 title="Ver Comprobante PDF de Factura"
                               >
-                                <FileText size={13} className="text-teal-600 dark:text-teal-400" />
+                                <FileText size={13} className="text-blue-600 dark:text-blue-400" />
                                 <span>Ver PDF</span>
                               </button>
                             ) : (
@@ -1289,7 +1263,7 @@ export default function Facturacion() {
                               {isSupport && (
                                 <button
                                   onClick={() => handleOpenEdit(eq)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-teal-600 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                                   title="Editar datos de facturación"
                                 >
                                   <Edit3 size={15} />
@@ -1316,129 +1290,167 @@ export default function Facturacion() {
         </div>
       )}
 
-      {/* TAB 2: Lotes y Facturas Agrupadas */}
+      {/* Facturas: libro con detalle desplegable */}
       {activeTab === 'lotes' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {facturasAgrupadas.map((factura) => (
-              <div 
-                key={factura.id}
-                className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
-              >
-                <div>
-                  {/* Top Header of Card */}
-                  <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="h-10 w-10 rounded-2xl bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400 flex items-center justify-center border border-teal-200/60 dark:border-teal-800/60 shrink-0">
-                        <Receipt size={20} />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Factura Fiscal</span>
-                        <h4 className="font-extrabold text-slate-900 dark:text-white font-mono text-sm truncate">
-                          {factura.numeroFactura}
-                        </h4>
-                      </div>
-                    </div>
-
-                    <span className={cn(
-                      "px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 border uppercase tracking-wider",
-                      factura.estadoPago === 'Pagado' ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800" :
-                      factura.estadoPago === 'Pendiente' ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800" :
-                      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
-                    )}>
-                      {factura.estadoPago}
-                    </span>
-                  </div>
-
-                  {/* Financial & Provider Details */}
-                  <div className="py-3 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Proveedor:</span>
-                      <strong className="text-slate-800 dark:text-slate-200 font-bold">{factura.proveedor}</strong>
-                    </div>
-                    {factura.rfcProveedor && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-400">RFC:</span>
-                        <span className="font-mono text-slate-600 dark:text-slate-400">{factura.rfcProveedor}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Monto Total del Lote:</span>
-                      <strong className="text-base font-black text-teal-600 dark:text-teal-400">
-                        ${factura.totalMonto.toLocaleString('es-MX', { minimumFractionDigits: 2 })} {factura.moneda}
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Equipos Amparados:</span>
-                      <span className="font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
-                        {factura.equipos.length} activo(s)
-                      </span>
-                    </div>
-                    {factura.fechaPago && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-400">Fecha de Liquidación:</span>
-                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{factura.fechaPago}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Covered Equipment Badges */}
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                      Equipos en este lote:
-                    </span>
-                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
-                      {factura.equipos.map(eq => (
-                        <button
-                          key={eq.id}
-                          onClick={() => navigate(`/equipos?search=${encodeURIComponent(eq.serviceTag || eq.numeroSerie || '')}`)}
-                          className="inline-flex items-center gap-1 px-2 py-1 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-600 text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
-                        >
-                          <Laptop size={11} className="text-slate-400" />
-                          <span className="font-mono font-bold">{eq.serviceTag || eq.numeroSerie}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Footer of Card */}
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  {factura.urlFactura ? (
-                    <button
-                      onClick={() => setPreviewFactura({
-                        url: factura.urlFactura!,
-                        nombre: factura.nombreFactura || `Factura_${factura.numeroFactura}.pdf`,
-                        numeroFactura: factura.numeroFactura,
-                        proveedor: factura.proveedor,
-                        costo: factura.totalMonto,
-                        moneda: factura.moneda,
-                        equipoTag: `${factura.equipos.length} equipos`
-                      })}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
-                    >
-                      <FileText size={14} />
-                      <span>Ver Factura PDF</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">Sin archivo PDF</span>
-                  )}
-
-                  <button
-                    onClick={() => {
-                      setSearchQuery(factura.numeroFactura);
-                      setActiveTab('equipos');
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-teal-600 cursor-pointer"
-                  >
-                    <span>Ver Desglose</span>
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
+        <Panel aria-labelledby="facturas-titulo" className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
+            <PanelTitle id="facturas-titulo">Facturas</PanelTitle>
+            <Segmented
+              label="Filtrar por estado de pago"
+              size="sm"
+              value={pagoFiltro}
+              onChange={(v) => setPagoFiltro(v)}
+              options={[
+                { value: 'todas', label: 'Todas', count: facturasAgrupadas.length },
+                { value: 'pendientes', label: 'Pendientes', count: facturasAgrupadas.filter((f) => f.estadoPago === 'Pendiente' || f.estadoPago === 'En proceso').length },
+                { value: 'pagadas', label: 'Pagadas', count: facturasAgrupadas.filter((f) => f.estadoPago === 'Pagado').length },
+                { value: 'canceladas', label: 'Canceladas', count: facturasAgrupadas.filter((f) => f.estadoPago === 'Cancelado').length },
+              ]}
+            />
           </div>
-        </div>
+          {facturasLibro.length === 0 ? (
+            <div className="border-t border-slate-100 dark:border-slate-800">
+              <EmptyState title="No hay facturas en esta vista" icon={<Receipt size={22} />}>
+                Registra una factura o cambia el filtro de estado de pago.
+              </EmptyState>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-y border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850/60">
+                    <th scope="col" className={cn(thClass, 'pl-6')}>Factura</th>
+                    <th scope="col" className={thClass}>Proveedor</th>
+                    <th scope="col" className={thClass}>Emisión</th>
+                    <th scope="col" className={cn(thClass, 'text-right')}>Equipos</th>
+                    <th scope="col" className={cn(thClass, 'text-right')}>Monto</th>
+                    <th scope="col" className={thClass}>Pago</th>
+                    <th scope="col" className={cn(thClass, 'relative pr-6')}><span className="sr-only">Comprobante</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {facturasLibro.map((factura) => {
+                    const abierta = facturaAbierta === factura.id;
+                    const sinFolio = factura.id.startsWith('SIN_FACTURA_');
+                    return (
+                      <React.Fragment key={factura.id}>
+                        <tr className={cn('border-t border-slate-100 dark:border-slate-800 transition-colors', abierta ? 'bg-slate-50 dark:bg-slate-850/60' : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30')}>
+                          <td className={cn(tdClass, 'pl-6')}>
+                            <button
+                              type="button"
+                              aria-expanded={abierta}
+                              onClick={() => setFacturaAbierta(abierta ? null : factura.id)}
+                              className="flex items-center gap-2.5 text-left cursor-pointer"
+                            >
+                              <span className={cn('flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 transition-transform', abierta && 'rotate-90')}>
+                                <ChevronRight size={14} />
+                              </span>
+                              <span className="flex flex-col">
+                                <span className={cn('font-semibold', sinFolio ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white')}>
+                                  {sinFolio ? 'Sin folio asignado' : factura.numeroFactura}
+                                </span>
+                                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                  {factura.folioFiscalUUID ? `UUID ${factura.folioFiscalUUID.slice(0, 4)}…${factura.folioFiscalUUID.slice(-4)}` : 'Sin UUID'}
+                                </span>
+                              </span>
+                            </button>
+                          </td>
+                          <td className={tdClass}>
+                            <span className="flex flex-col">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">{factura.proveedor}</span>
+                              {factura.rfcProveedor && <span className="text-xs text-slate-500 dark:text-slate-400">RFC {factura.rfcProveedor}</span>}
+                            </span>
+                          </td>
+                          <td className={cn(tdClass, 'whitespace-nowrap text-slate-700 dark:text-slate-300 tabular-nums')}>
+                            {factura.fechaFactura ? formatDate(factura.fechaFactura) : 'Sin fecha'}
+                          </td>
+                          <td className={cn(tdClass, 'text-right text-slate-700 dark:text-slate-300 tabular-nums')}>{factura.equipos.length}</td>
+                          <td className={cn(tdClass, 'text-right font-bold tabular-nums whitespace-nowrap text-slate-900 dark:text-white')}>
+                            {formatMoney(factura.totalMonto, factura.moneda)}
+                          </td>
+                          <td className={tdClass}><Chip tone={pagoTone(factura.estadoPago)}>{factura.estadoPago}</Chip></td>
+                          <td className={cn(tdClass, 'pr-6 text-right')}>
+                            {factura.urlFactura ? (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewFactura({
+                                  url: factura.urlFactura!,
+                                  nombre: factura.nombreFactura || `Factura_${factura.numeroFactura}.pdf`,
+                                  numeroFactura: factura.numeroFactura,
+                                  proveedor: factura.proveedor,
+                                  costo: factura.totalMonto,
+                                  moneda: factura.moneda,
+                                  equipoTag: `${factura.equipos.length} equipos`
+                                })}
+                                className={btnSmall}
+                                aria-label={`Ver comprobante de ${factura.numeroFactura}`}
+                              >
+                                <FileText size={14} />
+                                PDF
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-500 dark:text-slate-400">Sin PDF</span>
+                            )}
+                          </td>
+                        </tr>
+                        {abierta && (
+                          <tr className="bg-slate-50 dark:bg-slate-850/60">
+                            <td colSpan={7} className="px-6 pb-5 pt-1 sm:pl-[60px]">
+                              <div className="overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
+                                <div className="flex flex-wrap gap-x-7 gap-y-2 border-b border-slate-100 dark:border-slate-800 px-4 py-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+                                  <span>Método de pago <strong className="text-slate-900 dark:text-white">{factura.metodoPago || 'Sin registrar'}</strong></span>
+                                  <span>
+                                    {factura.estadoPago === 'Pagado' ? 'Pagada el ' : 'Fecha de pago '}
+                                    <strong className="text-slate-900 dark:text-white">
+                                      {factura.estadoPago === 'Pagado' && factura.fechaPago ? formatDate(factura.fechaPago) : factura.estadoPago === 'Cancelado' ? 'No aplica' : 'Pendiente'}
+                                    </strong>
+                                  </span>
+                                  <span className="ml-auto flex gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSearchQuery(sinFolio ? '' : factura.numeroFactura);
+                                        setActiveTab('equipos');
+                                      }}
+                                      className={btnSmall}
+                                    >
+                                      Ver en Equipos
+                                    </button>
+                                  </span>
+                                </div>
+                                <ul>
+                                  {factura.equipos.map((eq) => (
+                                    <li key={eq.id} className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-slate-50 dark:border-slate-800/60 px-4 py-3 text-sm first:border-t-0">
+                                      <span className="min-w-[200px] flex-[2] font-semibold text-slate-900 dark:text-white">
+                                        {[eq.marca, eq.modelo].filter(Boolean).join(' ') || eq.nombreEquipo || 'Equipo'}
+                                      </span>
+                                      <span className="min-w-[110px] flex-1 text-slate-700 dark:text-slate-300 tabular-nums">{eq.serviceTag || eq.numeroSerie || 'Sin serie'}</span>
+                                      <span className="min-w-[160px] flex-1 text-slate-500 dark:text-slate-400">
+                                        {eq.usuarioAsignadoNombre ? `${eq.usuarioAsignadoNombre}${eq.area ? `, ${eq.area}` : ''}` : 'En almacén'}
+                                      </span>
+                                      <span className="w-[120px] text-right font-semibold tabular-nums text-slate-900 dark:text-white">
+                                        {formatMoney(Number(eq.costo || 0), eq.moneda || factura.moneda)}
+                                      </span>
+                                      {isSupport && (
+                                        <button type="button" onClick={() => handleOpenEdit(eq)} className={iconBtn} aria-label="Editar facturación de este equipo" title="Editar">
+                                          <Edit3 size={15} />
+                                        </button>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
       )}
 
       {/* TAB 3: Análisis Financiero y Gráficas */}
@@ -1454,7 +1466,7 @@ export default function Facturacion() {
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">Monto total liquidado en MXN</p>
                 </div>
-                <div className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400">
+                <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
                   <BarChart3 size={18} />
                 </div>
               </div>
@@ -1541,11 +1553,11 @@ export default function Facturacion() {
                     return (
                       <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="py-3 font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                          <Building2 size={14} className="text-teal-600" />
+                          <Building2 size={14} className="text-blue-600" />
                           <span>{item.proveedor}</span>
                         </td>
                         <td className="py-3 font-mono">{item.cantidad} activos</td>
-                        <td className="py-3 font-extrabold text-teal-600 dark:text-teal-400">
+                        <td className="py-3 font-extrabold text-blue-600 dark:text-blue-400">
                           ${item.monto.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                         </td>
                         <td className="py-3 font-mono">${avg.toLocaleString()}</td>
@@ -1574,7 +1586,7 @@ export default function Facturacion() {
             >
               <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                  <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                     <Receipt size={20} />
                   </div>
                   <div>
@@ -1607,7 +1619,7 @@ export default function Facturacion() {
                       placeholder="Ej. F-98231 o A-45210"
                       value={formData.numeroFactura}
                       onChange={(e) => setFormData({ ...formData, numeroFactura: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden"
                     />
                   </div>
 
@@ -1621,7 +1633,7 @@ export default function Facturacion() {
                       placeholder="Ej. 4A8B9C2D-1234-5678-90AB-CDEF12345678"
                       value={formData.folioFiscalUUID}
                       onChange={(e) => setFormData({ ...formData, folioFiscalUUID: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden"
                     />
                   </div>
 
@@ -1636,7 +1648,7 @@ export default function Facturacion() {
                       placeholder="Ej. Dell México S.A. de C.V. / Lenovo"
                       value={formData.proveedor}
                       onChange={(e) => setFormData({ ...formData, proveedor: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden"
                     />
                   </div>
 
@@ -1650,7 +1662,7 @@ export default function Facturacion() {
                       placeholder="Ej. DME920401XX3"
                       value={formData.rfcProveedor}
                       onChange={(e) => setFormData({ ...formData, rfcProveedor: e.target.value.toUpperCase() })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono uppercase text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono uppercase text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden"
                     />
                   </div>
 
@@ -1663,7 +1675,7 @@ export default function Facturacion() {
                       type="date"
                       value={formData.fechaFactura}
                       onChange={(e) => setFormData({ ...formData, fechaFactura: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden cursor-pointer"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden cursor-pointer"
                     />
                   </div>
 
@@ -1676,7 +1688,7 @@ export default function Facturacion() {
                       type="date"
                       value={formData.fechaPago}
                       onChange={(e) => setFormData({ ...formData, fechaPago: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden cursor-pointer"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden cursor-pointer"
                     />
                   </div>
 
@@ -1688,7 +1700,7 @@ export default function Facturacion() {
                     <select
                       value={formData.estadoPago}
                       onChange={(e: any) => setFormData({ ...formData, estadoPago: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden cursor-pointer font-bold"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden cursor-pointer font-bold"
                     >
                       <option value="Pagado">✅ Pagado / Liquidado</option>
                       <option value="Pendiente">⏳ Pendiente de Pago</option>
@@ -1705,7 +1717,7 @@ export default function Facturacion() {
                     <select
                       value={formData.metodoPago}
                       onChange={(e) => setFormData({ ...formData, metodoPago: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden cursor-pointer"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden cursor-pointer"
                     >
                       <option value="Transferencia SPEI">Transferencia Electrónica (SPEI)</option>
                       <option value="Tarjeta Corporativa">Tarjeta Corporativa</option>
@@ -1727,7 +1739,7 @@ export default function Facturacion() {
                       required
                       value={formData.costo}
                       onChange={(e) => setFormData({ ...formData, costo: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden"
                     />
                   </div>
 
@@ -1739,7 +1751,7 @@ export default function Facturacion() {
                     <select
                       value={formData.moneda}
                       onChange={(e) => setFormData({ ...formData, moneda: e.target.value })}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden cursor-pointer font-bold"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden cursor-pointer font-bold"
                     >
                       <option value="MXN">Pesos Mexicanos (MXN)</option>
                       <option value="USD">Dólares Americanos (USD)</option>
@@ -1762,7 +1774,7 @@ export default function Facturacion() {
                           setFileToUpload(e.target.files[0]);
                         }
                       }}
-                      className="text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100 cursor-pointer"
+                      className="text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                     />
                     {formData.urlFactura && !fileToUpload && (
                       <span className="text-xs text-emerald-600 font-bold flex items-center gap-1">
@@ -1783,7 +1795,7 @@ export default function Facturacion() {
                     placeholder="https://..."
                     value={formData.urlFactura}
                     onChange={(e) => setFormData({ ...formData, urlFactura: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-hidden text-xs"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-hidden text-xs"
                   />
                 </div>
 
@@ -1799,7 +1811,7 @@ export default function Facturacion() {
                   <button
                     type="submit"
                     disabled={uploadingFile}
-                    className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold shadow-md shadow-teal-600/20 disabled:opacity-50 transition-all cursor-pointer flex items-center gap-2"
+                    className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-md shadow-blue-600/20 disabled:opacity-50 transition-all cursor-pointer flex items-center gap-2"
                   >
                     {uploadingFile ? <RefreshCw size={15} className="animate-spin" /> : <Check size={15} />}
                     <span>{uploadingFile ? 'Guardando...' : 'Guardar Facturación'}</span>
@@ -1824,7 +1836,7 @@ export default function Facturacion() {
               {/* Modal Top Header */}
               <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center">
+                  <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
                     <Receipt size={20} />
                   </div>
                   <div>
@@ -1843,7 +1855,7 @@ export default function Facturacion() {
                     target="_blank"
                     rel="noreferrer"
                     download={previewFactura.nombre}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold transition-all"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all"
                   >
                     <Download size={14} />
                     <span>Descargar</span>
