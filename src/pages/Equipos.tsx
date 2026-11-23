@@ -80,6 +80,7 @@ import {
 } from 'lucide-react';
 import { Equipo, EquipmentStatus, HistorialPoliza } from '../types';
 import { cn, formatDate, getStatusColor, getDaysRemaining } from '../lib/utils';
+import { PageHeader, Panel, Segmented, Chip, ProgressBar, EmptyState, Avatar, btnPrimary, btnSecondary, btnSmall, inputBase, thClass, tdClass, toneText, type Tone } from '../components/ui';
 import { getHardwareInfo } from '../services/geminiService';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
@@ -231,7 +232,7 @@ export default function Equipos() {
   const [filterMarca, setFilterMarca] = useState('Todos');
   const [filterArea, setFilterArea] = useState('Todos');
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(5);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
 
   // Estados para interpretación de IA
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
@@ -3164,6 +3165,54 @@ export default function Equipos() {
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentItems = filteredEquipos.slice(indexOfFirstItem, indexOfLastItem);
 
+  // Ficha lateral del equipo seleccionado
+  const [fichaId, setFichaId] = useState<string | null>(null);
+  const [masAccionesOpen, setMasAccionesOpen] = useState(false);
+  const equipoFicha = currentItems.find((e) => e.id === fichaId) || currentItems[0] || null;
+  const seleccionarEquipo = (equipo: Equipo) => {
+    // En pantallas sin espacio para la ficha lateral se abre el expediente completo
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      handleViewDetails(equipo);
+      return;
+    }
+    setFichaId(equipo.id);
+  };
+  const estadoDot: Record<string, string> = {
+    'En uso': 'bg-blue-600 dark:bg-blue-500',
+    'Disponible': 'bg-emerald-500',
+    'En reparación': 'bg-amber-500',
+    'Dado de baja': 'bg-slate-350 dark:bg-slate-600'
+  };
+  const estadoGarantia = (e: Equipo): { label: string; tone: Tone } => {
+    if (!e.fechaVencimientoGarantia) return { label: 'Sin registro', tone: 'gray' };
+    const d = getDaysRemaining(e.fechaVencimientoGarantia);
+    if (d < 0) return { label: 'Vencida', tone: 'red' };
+    if (d <= 30) return { label: 'Por vencer', tone: 'amber' };
+    return { label: 'Vigente', tone: 'green' };
+  };
+  const tramoCobertura = (tipo: string, detalle: string, inicio?: string, fin?: string) => {
+    if (!fin) return { tipo, detalle: detalle || 'Sin registrar', restante: 'Sin registro', tone: 'gray' as Tone, avance: 0 };
+    const d = getDaysRemaining(fin);
+    let avance = d < 0 ? 100 : 50;
+    if (inicio) {
+      const t0 = new Date(inicio).getTime();
+      const t1 = new Date(fin).getTime();
+      if (t1 > t0) avance = Math.round(Math.min(Math.max(((Date.now() - t0) / (t1 - t0)) * 100, 0), 100));
+    }
+    const tone: Tone = d < 0 ? 'red' : d <= 30 ? 'amber' : 'blue';
+    const restante = d < 0 ? 'Vencida' : d === 0 ? 'Vence hoy' : d === 1 ? 'Queda 1 día' : `Quedan ${d} días`;
+    return { tipo, detalle: `${detalle ? detalle + ', ' : ''}${d < 0 ? 'venció' : 'vence'} el ${formatDate(fin)}`, restante, tone, avance };
+  };
+  const coberturaFicha = equipoFicha
+    ? [
+        tramoCobertura('Garantía', [equipoFicha.tipoGarantia, equipoFicha.proveedorGarantia].filter(Boolean).join(', '), equipoFicha.fechaInicioGarantia, equipoFicha.fechaVencimientoGarantia),
+        tramoCobertura('Póliza de seguro', [equipoFicha.aseguradora, equipoFicha.numeroPoliza].filter(Boolean).join(' '), equipoFicha.vigenciaPolizaInicio, equipoFicha.vigenciaPolizaFin || equipoFicha.fechaVencimientoPoliza),
+        equipoFicha.tieneAntivirus === false
+          ? { tipo: 'Antivirus', detalle: 'Sin antivirus registrado', restante: 'Sin registro', tone: 'gray' as Tone, avance: 0 }
+          : tramoCobertura('Antivirus', [equipoFicha.antivirusMarca, equipoFicha.antivirusAplicativo].filter(Boolean).join(' '), undefined, equipoFicha.antivirusVigencia),
+      ]
+    : [];
+
   // Métricas para tarjetas de resumen
   const metricTotal = equipos.length;
   const metricEnUso = equipos.filter(e => e.estado === 'En uso').length;
@@ -3277,608 +3326,311 @@ export default function Equipos() {
     <div className="space-y-6">
       {!viewingEquipo ? (
         <>
-          {/* Page Title & Actions Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gestión de Equipos</h2>
-          <p className="mt-1 text-slate-500 dark:text-slate-400 text-sm">Administra el inventario completo de hardware TI.</p>
-        </div>
-        
-        <div className="flex flex-wrap items-center gap-2">
-          {canUserExport(userData, user?.email) && (
-            <div className="relative">
-              <button 
-                onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
-                className="flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-all cursor-pointer"
-                title="Exportar inventario de equipos a archivo CSV para auditoría y reporte externo"
-              >
-                <Download size={15} className="text-blue-600 dark:text-blue-400" />
-                <span>Exportar CSV</span>
-                {(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos') ? (
-                  <span className="text-[10px] bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-extrabold px-1.5 py-0.5 rounded-full">
-                    {filteredEquipos.length} de {equipos.length}
-                  </span>
-                ) : (
-                  <span className="text-[10px] bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold px-1.5 py-0.5 rounded-full">
-                    {equipos.length}
-                  </span>
-                )}
-                <ChevronDown size={13} className={cn("text-slate-400 transition-transform duration-200", isExportMenuOpen && "rotate-180")} />
-              </button>
-
-              {isExportMenuOpen && (
-                <>
-                  <div className="fixed inset-0 z-30" onClick={() => setIsExportMenuOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl py-2 z-40 text-left">
-                    <div className="px-3.5 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 mb-1 flex items-center justify-between">
-                      <span>Exportación CSV Auditoría</span>
-                      <span className="text-[9px] font-normal text-slate-400">Excel UTF-8 BOM</span>
-                    </div>
+          <PageHeader
+            title="Equipos"
+            subtitle={`${equipos.length} ${equipos.length === 1 ? 'equipo registrado' : 'equipos registrados'}${uniqueAreas.length ? ` en ${uniqueAreas.length} ${uniqueAreas.length === 1 ? 'área' : 'áreas'}` : ''}`}
+            actions={
+              <>
+                {canUserExport(userData, user?.email) && (
+                  <div className="relative">
                     <button
-                      onClick={() => handleExportCsv(true)}
-                      className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
+                      type="button"
+                      aria-expanded={isExportMenuOpen}
+                      onClick={() => { setIsExportMenuOpen(!isExportMenuOpen); setMasAccionesOpen(false); }}
+                      className={btnSecondary}
                     >
-                      <div>
-                        <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                          <span>Lista actual filtrada</span>
-                          {(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos') && (
-                            <span className="text-[9px] bg-blue-100 text-blue-700 dark:bg-blue-900/80 dark:text-blue-200 px-1 py-0.2 rounded font-bold">Activa</span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">Equipos visibles según filtros y búsqueda</div>
-                      </div>
-                      <span className="font-extrabold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/80 px-2 py-0.5 rounded-lg border border-blue-100 dark:border-blue-900/40">
-                        {filteredEquipos.length}
-                      </span>
+                      <Download size={16} />
+                      Exportar CSV
+                      <ChevronDown size={14} className={cn('transition-transform', isExportMenuOpen && 'rotate-180')} />
                     </button>
-                    <button
-                      onClick={() => handleExportCsv(false)}
-                      className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left border-t border-slate-100 dark:border-slate-800/60"
-                    >
-                      <div>
-                        <div className="font-bold text-slate-800 dark:text-slate-100">Inventario completo</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">Todos los activos registrados en el sistema</div>
-                      </div>
-                      <span className="font-extrabold text-slate-600 dark:text-slate-400 text-xs bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-lg">
-                        {equipos.length}
-                      </span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {isSupport && (
-            <>
-              <button 
-                onClick={() => applyAxaInsurancePolicyToAll(false)}
-                disabled={updatingInsurance}
-                className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
-                title="Aplicar Póliza Axa Seguros (Robo / Siniestro) a todos los equipos"
-              >
-                <ShieldAlert size={15} className="text-blue-400" />
-                {updatingInsurance ? 'Aplicando...' : 'Póliza Axa Seguros'}
-              </button>
-              <button 
-                onClick={() => applyTrendMicroAntivirusExceptPedro(false)}
-                disabled={updatingAntivirus}
-                className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
-                title="Aplicar Antivirus Trend Micro (Apex One) a todos los equipos excepto Pedro Carrasco Campos"
-              >
-                <ShieldCheck size={15} className="text-teal-400" />
-                {updatingAntivirus ? 'Aplicando...' : 'Antivirus Trend Micro'}
-              </button>
-              <button 
-                onClick={() => setIsImportModalOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition-all cursor-pointer"
-              >
-                <FileSpreadsheet size={15} />
-                Importar Excel
-              </button>
-              <button 
-                onClick={() => handleOpenModal()}
-                className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-all cursor-pointer"
-              >
-                <Plus size={15} />
-                Nuevo Equipo
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Summary Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* Total Equipos */}
-        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <Monitor size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricTotal}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Total de equipos</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">100% del inventario</div>
-          </div>
-        </div>
-
-        {/* En Uso */}
-        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <ShieldCheck size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricEnUso}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">En uso</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentEnUso}% asignados</div>
-          </div>
-        </div>
-
-        {/* En Reparación */}
-        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Wrench size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricEnReparacion}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">En reparación</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentEnReparacion}% inactivos</div>
-          </div>
-        </div>
-
-        {/* Disponibles */}
-        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-            <Package size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricDisponible}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Disponibles</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentDisponible}% en stock</div>
-          </div>
-        </div>
-
-        {/* Bajas */}
-        <div className="bg-white dark:bg-slate-900 p-4.5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-            <Trash2 size={22} />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">{metricBaja}</div>
-            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Bajas</div>
-            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">{percentBaja}% desincorporados</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Advanced Filters Controls */}
-      <div className="flex flex-col xl:flex-row gap-4 items-end bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 w-full">
-        {/* Search */}
-        <div className="relative flex-1 w-full min-w-[250px]">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Buscar</label>
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-            <input 
-              type="text" 
-              placeholder="Buscar por serie, modelo, marca o usuario..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all text-slate-850 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-            />
-          </div>
-        </div>
-        
-        {/* Filters Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full xl:w-auto shrink-0 items-end">
-          {/* Estado */}
-          <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Estado</label>
-            <select
-              value={filterEstado}
-              onChange={(e) => {
-                setFilterEstado(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
-            >
-              <option value="Todos" className="bg-white dark:bg-slate-900">Todos</option>
-              <option value="En uso" className="bg-white dark:bg-slate-900">En uso</option>
-              <option value="Disponible" className="bg-white dark:bg-slate-900">Disponible</option>
-              <option value="En reparación" className="bg-white dark:bg-slate-900">En reparación</option>
-              <option value="Dado de baja" className="bg-white dark:bg-slate-900">Bajas</option>
-            </select>
-          </div>
-
-          {/* Marca */}
-          <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Marca</label>
-            <select
-              value={filterMarca}
-              onChange={(e) => {
-                setFilterMarca(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
-            >
-              <option value="Todos" className="bg-white dark:bg-slate-900">Todas las marcas</option>
-              {uniqueMarcas.map(marca => (
-                <option key={marca} value={marca} className="bg-white dark:bg-slate-900">{marca}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Área */}
-          <div className="flex flex-col min-w-[130px]">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block px-1">Área</label>
-            <select
-              value={filterArea}
-              onChange={(e) => {
-                setFilterArea(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500 transition-all cursor-pointer outline-none"
-            >
-              <option value="Todos" className="bg-white dark:bg-slate-900">Todas las áreas</option>
-              {uniqueAreas.map(area => (
-                <option key={area} value={area} className="bg-white dark:bg-slate-900">{area}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Clear Filters Button */}
-        {(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos') && (
-          <button
-            onClick={() => {
-              setSearchTerm('');
-              setFilterEstado('Todos');
-              setFilterMarca('Todos');
-              setFilterArea('Todos');
-              setCurrentPage(1);
-            }}
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 transition-all shadow-sm w-full xl:w-auto shrink-0 h-[38px] cursor-pointer"
-          >
-            <X size={14} className="text-slate-400" />
-            <span>Limpiar</span>
-          </button>
-        )}
-      </div>
-
-      {/* List / Table View */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="py-24 text-center font-bold text-slate-300 dark:text-slate-600 italic flex flex-col items-center justify-center gap-3">
-            <Loader2 className="animate-spin text-blue-500" size={32} />
-            <span className="text-slate-500 dark:text-slate-400 font-sans">Cargando inventario de equipos...</span>
-          </div>
-        ) : filteredEquipos.length === 0 ? (
-          <div className="py-24 text-center text-slate-400 dark:text-slate-500 font-medium font-sans">
-            No se encontraron equipos que coincidan con la búsqueda o filtros aplicados.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1100px]">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/60 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
-                  <th className="pl-6 pr-4 py-3.5">Usuario / Área</th>
-                  <th className="px-4 py-3.5">Equipo</th>
-                  <th className="px-4 py-3.5">TAG / S.N.</th>
-                  <th className="px-4 py-3.5">Garantía</th>
-                  <th className="px-4 py-3.5">Estado / Operatividad</th>
-                  {isSupport && <th className="pr-6 pl-4 py-3.5 text-right">Acciones</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {currentItems.map((equipo) => (
-                  <motion.tr 
-                    layout
-                    key={equipo.id}
-                    className="hover:bg-slate-50/40 dark:hover:bg-slate-800/40 transition-colors group"
-                  >
-                    {/* 1. Usuario Asignado */}
-                    <td className="pl-6 pr-4 py-4 cursor-pointer" onClick={() => handleViewDetails(equipo)}>
-                      {equipo.usuarioAsignadoNombre ? (
-                        <div className="flex items-center gap-3">
-                          <div className={cn(
-                            "h-9 w-9 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border shadow-sm",
-                            getAvatarStyles(equipo.usuarioAsignadoNombre)
-                          )}>
-                            {equipo.usuarioAsignadoNombre.charAt(0).toUpperCase()}
-                          </div>
-                          <div className="flex flex-col">
-                            <span className="font-bold text-slate-800 dark:text-slate-100 text-xs tracking-tight leading-snug">
-                              {equipo.usuarioAsignadoNombre}
+                    {isExportMenuOpen && (
+                      <>
+                        <div className="fixed inset-0 z-30" onClick={() => setIsExportMenuOpen(false)} />
+                        <div className="absolute right-0 z-40 mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1.5 text-left shadow-xl dark:border-slate-800 dark:bg-slate-900">
+                          <button type="button" onClick={() => { handleExportCsv(true); setIsExportMenuOpen(false); }} className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                            <span className="flex flex-col">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-white">Lista filtrada</span>
+                              <span className="text-xs text-slate-500 dark:text-slate-400">Lo que ves con los filtros actuales</span>
                             </span>
-                            {equipo.area ? (
-                              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">
-                                {equipo.area}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-slate-450 dark:text-slate-500 font-medium mt-0.5 italic">
-                                Sin área asignada
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 font-bold bg-slate-50/40 dark:bg-slate-800/30">
-                          <User size={13} className="text-slate-300 dark:text-slate-600" />
-                          Disponible en Stock
-                        </span>
-                      )}
-                    </td>
-
-                    {/* 2. Dispositivo (Equipo) */}
-                    <td className="px-4 py-4 cursor-pointer" onClick={() => handleViewDetails(equipo)}>
-                      <div className="flex items-center gap-3.5">
-                        <div className="h-11 w-11 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
-                          <img 
-                            src={getBrandThumbnail(equipo.marca)} 
-                            alt={equipo.marca} 
-                            className="h-10 w-10 object-contain hover:scale-105 transition-transform" 
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
-                        <div className="flex flex-col">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-slate-800 dark:text-slate-100 text-xs leading-none">
-                              {equipo.marca} {equipo.modelo}
+                            <span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-300">{filteredEquipos.length}</span>
+                          </button>
+                          <button type="button" onClick={() => { handleExportCsv(false); setIsExportMenuOpen(false); }} className="flex w-full items-center justify-between gap-3 border-t border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800 cursor-pointer">
+                            <span className="flex flex-col">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-white">Inventario completo</span>
+                              <span className="text-xs text-slate-500 dark:text-slate-400">Todos los equipos registrados</span>
                             </span>
-                            {equipo.nombreEquipo && (
-                              <span className="text-[9px] font-black uppercase text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 px-1.5 py-0.5 rounded leading-none shrink-0">
-                                {equipo.nombreEquipo}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-400 font-medium mt-1">
-                            {equipo.procesador && (
-                              <span className="flex items-center gap-0.5 shrink-0">
-                                <Cpu size={10} className="text-slate-300 dark:text-slate-500" />
-                                {equipo.procesador}
-                              </span>
-                            )}
-                            {equipo.procesador && equipo.ram && <span>•</span>}
-                            {equipo.ram && <span className="shrink-0">{equipo.ram} RAM</span>}
-                            {equipo.ram && equipo.capacidadAlmacenamiento && <span>•</span>}
-                            {equipo.capacidadAlmacenamiento && (
-                              <span className="flex items-center gap-0.5 shrink-0">
-                                <HardDrive size={10} className="text-slate-300 dark:text-slate-500" />
-                                {equipo.capacidadAlmacenamiento} {equipo.tipoAlmacenamiento || ''}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* 3. Tag / SN */}
-                    <td className="px-4 py-4">
-                      <div className="flex flex-col">
-                        <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200/40 dark:border-slate-700 block w-fit">
-                          {equipo.serviceTag || 'S/N'}
-                        </span>
-                        {equipo.numeroSerie && equipo.serviceTag && (
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono block mt-1">
-                            S/N: {equipo.numeroSerie}
-                          </span>
-                        )}
-                        <div className="mt-1.5">
-                          <DeviceQuickConnections equipo={equipo} excludeModule="equipos" />
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* 4. Garantía */}
-                    <td className="px-4 py-4">
-                      {getWarrantyBadge(equipo.fechaVencimientoGarantia)}
-                    </td>
-
-                    {/* 5. Estado / Operatividad */}
-                    <td className="px-4 py-4">
-                      <div className="flex flex-col gap-1 items-start">
-                        <span className={cn(
-                          "inline-flex items-center rounded-lg px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider border",
-                          equipo.estado === 'Disponible' ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-100 dark:border-blue-800' :
-                          equipo.estado === 'En uso' ? 'bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border-emerald-100 dark:border-emerald-800' :
-                          equipo.estado === 'En reparación' ? 'bg-amber-50 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border-amber-100 dark:border-amber-800' : 
-                          'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                        )}>
-                          {equipo.estado}
-                        </span>
-                        
-                        <div className="flex items-center gap-1 mt-0.5">
-                          <span className={cn(
-                            "h-1.5 w-1.5 rounded-full",
-                            equipo.operatividad === 'No Operativo' ? 'bg-rose-500' : 'bg-emerald-500'
-                          )} />
-                          <span className={cn(
-                            "text-[10px] font-medium",
-                            equipo.operatividad === 'No Operativo' ? 'text-rose-500 font-bold' : 'text-slate-400 dark:text-slate-500'
-                          )}>
-                            {equipo.operatividad || 'Operativo'}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Acciones */}
-                    {isSupport && (
-                      <td className="pr-6 pl-4 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1 opacity-65 group-hover:opacity-100 transition-opacity">
-                          <button 
-                            onClick={() => handleViewDetails(equipo)}
-                            title="Ver detalles"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
-                          >
-                            <Eye size={15} />
+                            <span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-300">{equipos.length}</span>
                           </button>
-                          <button 
-                            onClick={() => handleStatusChange(equipo)}
-                            title="Cambio de estado rápido"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer"
-                          >
-                            <RefreshCw size={14} />
-                          </button>
-                          <button 
-                            onClick={() => handleOpenModal(equipo)}
-                            title="Editar equipo"
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 dark:hover:bg-blue-900/40 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
-                          >
-                            <Edit2 size={13} />
-                          </button>
-                          {isAdmin && (
-                            <button 
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                const confirmed = await confirm({
-                                  title: 'Dar de Baja / Eliminar Equipo',
-                                  message: `¿Estás seguro de que deseas eliminar o dar de baja el equipo ${equipo.marca} ${equipo.modelo}? Esta acción eliminará el activo del inventario y no se podrá deshacer.`,
-                                  confirmText: 'Sí, eliminar equipo',
-                                  cancelText: 'Cancelar',
-                                  variant: 'danger',
-                                  requireCheckbox: true,
-                                  checkboxLabel: 'Confirmo que entiendo que este equipo será eliminado permanentemente del inventario.',
-                                  itemDetails: {
-                                    title: `${equipo.marca} ${equipo.modelo}`,
-                                    subtitle: `Service Tag / S.N.: ${equipo.serviceTag || equipo.numeroSerie || 'Sin serie'}`,
-                                    badge: equipo.estado || 'Equipo',
-                                  }
-                                });
-                                if (confirmed) {
-                                  handleDelete(equipo.id);
-                                }
-                              }}
-                              title="Eliminar equipo"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-900/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          )}
                         </div>
-                      </td>
+                      </>
                     )}
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  </div>
+                )}
+                {isSupport && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-expanded={masAccionesOpen}
+                      onClick={() => { setMasAccionesOpen(!masAccionesOpen); setIsExportMenuOpen(false); }}
+                      className={btnSecondary}
+                    >
+                      Más acciones
+                      <ChevronDown size={14} className={cn('transition-transform', masAccionesOpen && 'rotate-180')} />
+                    </button>
+                    {masAccionesOpen && (
+                      <>
+                        <div className="fixed inset-0 z-30" onClick={() => setMasAccionesOpen(false)} />
+                        <div className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1.5 text-left shadow-xl dark:border-slate-800 dark:bg-slate-900">
+                          <button type="button" onClick={() => { setIsImportModalOpen(true); setMasAccionesOpen(false); }} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                            <FileSpreadsheet size={16} className="mt-0.5 shrink-0 text-slate-500" />
+                            <span className="flex flex-col">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-white">Importar desde Excel</span>
+                              <span className="text-xs text-slate-500 dark:text-slate-400">Registra varios equipos a la vez</span>
+                            </span>
+                          </button>
+                          <button type="button" disabled={updatingInsurance} onClick={() => { setMasAccionesOpen(false); applyAxaInsurancePolicyToAll(false); }} className="flex w-full items-start gap-3 border-t border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:hover:bg-slate-800 cursor-pointer">
+                            <ShieldAlert size={16} className="mt-0.5 shrink-0 text-slate-500" />
+                            <span className="flex flex-col">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-white">{updatingInsurance ? 'Aplicando póliza' : 'Aplicar póliza Axa a todos'}</span>
+                              <span className="text-xs text-slate-500 dark:text-slate-400">Afecta a todos los equipos del inventario</span>
+                            </span>
+                          </button>
+                          <button type="button" disabled={updatingAntivirus} onClick={() => { setMasAccionesOpen(false); applyTrendMicroAntivirusExceptPedro(false); }} className="flex w-full items-start gap-3 border-t border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:hover:bg-slate-800 cursor-pointer">
+                            <ShieldCheck size={16} className="mt-0.5 shrink-0 text-slate-500" />
+                            <span className="flex flex-col">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-white">{updatingAntivirus ? 'Aplicando antivirus' : 'Aplicar Trend Micro a todos'}</span>
+                              <span className="text-xs text-slate-500 dark:text-slate-400">Afecta a todos los equipos del inventario</span>
+                            </span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+                {isSupport && (
+                  <button type="button" onClick={() => handleOpenModal()} className={btnPrimary}>
+                    <Plus size={16} />
+                    Registrar equipo
+                  </button>
+                )}
+              </>
+            }
+          />
 
-        {/* Pagination Row */}
-        {filteredEquipos.length > 0 && (
-          <div className="border-t border-slate-100 dark:border-slate-800 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50 dark:bg-slate-900/80">
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Mostrando <span className="font-bold text-slate-700 dark:text-slate-200">{indexOfFirstItem + 1}</span> a{' '}
-              <span className="font-bold text-slate-700 dark:text-slate-200">
-                {Math.min(indexOfLastItem, filteredEquipos.length)}
-              </span>{' '}
-              de <span className="font-bold text-slate-700 dark:text-slate-200">{filteredEquipos.length}</span> equipos
-            </div>
-
-            <div className="flex items-center gap-4">
-              {/* Items per page selector */}
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Por página</span>
-                <select
-                  value={itemsPerPage}
-                  onChange={(e) => {
-                    setItemsPerPage(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer outline-none focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value={5}>5</option>
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
+          <div className="flex flex-wrap items-center gap-3">
+            <Segmented
+              label="Filtrar por estado"
+              value={filterEstado}
+              onChange={(v) => { setFilterEstado(v); setCurrentPage(1); }}
+              options={[
+                { value: 'Todos', label: 'Todos', count: equipos.length },
+                { value: 'En uso', label: 'En uso', count: metricEnUso },
+                { value: 'Disponible', label: 'Disponibles', count: equipos.filter((e) => e.estado === 'Disponible').length },
+                { value: 'En reparación', label: 'En reparación', count: metricEnReparacion },
+                { value: 'Dado de baja', label: 'Dados de baja', count: equipos.filter((e) => e.estado === 'Dado de baja').length },
+              ]}
+            />
+            <div className="ml-auto flex flex-wrap gap-2">
+              <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+                Marca
+                <select value={filterMarca} onChange={(e) => { setFilterMarca(e.target.value); setCurrentPage(1); }} className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer">
+                  <option value="Todos">Todas</option>
+                  {uniqueMarcas.map((m) => <option key={m as string} value={m as string}>{m as string}</option>)}
                 </select>
-              </div>
-
-              {/* Navigation controls */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  disabled={safeCurrentPage === 1}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                  // Only show current, first, last, and pages adjacent to current page
-                  if (
-                    pageNum === 1 || 
-                    pageNum === totalPages || 
-                    Math.abs(pageNum - safeCurrentPage) <= 1
-                  ) {
-                    return (
-                      <button
-                        key={pageNum}
-                        onClick={() => setCurrentPage(pageNum)}
-                        className={cn(
-                          "h-8 w-8 rounded-lg text-xs font-bold transition-all cursor-pointer",
-                          safeCurrentPage === pageNum
-                            ? "bg-blue-600 text-white shadow-sm shadow-blue-500/10"
-                            : "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-white"
-                        )}
-                      >
-                        {pageNum}
-                      </button>
-                    );
-                  } else if (
-                    pageNum === 2 || 
-                    pageNum === totalPages - 1
-                  ) {
-                    return <span key={pageNum} className="text-slate-400 dark:text-slate-500 text-xs px-0.5">...</span>;
-                  }
-                  return null;
-                })}
-
-                <button
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  disabled={safeCurrentPage === totalPages}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-500 transition-colors cursor-pointer"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
+              </label>
+              <label className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+                Área
+                <select value={filterArea} onChange={(e) => { setFilterArea(e.target.value); setCurrentPage(1); }} className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer">
+                  <option value="Todos">Todas</option>
+                  {uniqueAreas.map((a) => <option key={a as string} value={a as string}>{a as string}</option>)}
+                </select>
+              </label>
             </div>
           </div>
-        )}
-      </div>
 
-      {/* Help Banner Section */}
-      <div className="bg-blue-50/50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/50 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <Info size={20} />
-          </div>
-          <div>
-            <h4 className="font-bold text-slate-800 dark:text-white text-sm">¿Necesitas ayuda con la gestión de equipos?</h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Consulta la documentación integrada de TI o contacta al soporte técnico para resolver cualquier incidencia.</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2.5 w-full md:w-auto shrink-0">
-          <button 
-            onClick={() => {
-              alert("Documentación de TI: Esta sección contiene directrices de asignación, políticas de hardware y flujos de soporte.");
-            }}
-            className="flex-1 md:flex-none justify-center flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 shadow-sm transition-colors cursor-pointer"
-          >
-            Ver documentación
-          </button>
-          <a
-            href="mailto:soporte@ti-empresa.com"
-            className="flex-1 md:flex-none justify-center flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors cursor-pointer text-center"
-          >
-            Contactar soporte
-          </a>
-        </div>
-      </div>
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+            <Panel aria-label="Lista de equipos" className="overflow-hidden">
+              <div className="p-4">
+                <div className="relative">
+                  <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    aria-label="Buscar equipos"
+                    value={searchTerm}
+                    onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+                    placeholder="Buscar por service tag, serie, modelo, usuario o área"
+                    className={cn(inputBase, 'w-full pl-10 pr-4')}
+                  />
+                </div>
+              </div>
 
+              {loading ? (
+                <div className="flex items-center justify-center gap-3 border-t border-slate-100 dark:border-slate-800 py-14 text-sm text-slate-500">
+                  <RefreshCw size={18} className="animate-spin text-blue-600" />
+                  Cargando equipos
+                </div>
+              ) : filteredEquipos.length === 0 ? (
+                <div className="border-t border-slate-100 dark:border-slate-800">
+                  <EmptyState title={equipos.length === 0 ? 'Aún no hay equipos registrados' : 'No hay equipos con este filtro'} icon={<Monitor size={22} />}>
+                    {equipos.length === 0 ? 'Registra el primero o impórtalos desde Excel.' : 'Cambia el estado, la marca o el área, o borra la búsqueda.'}
+                  </EmptyState>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                    <thead>
+                      <tr className="border-y border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850/60">
+                        <th scope="col" className={cn(thClass, 'pl-5')}>Equipo</th>
+                        <th scope="col" className={thClass}>Service tag</th>
+                        <th scope="col" className={thClass}>Asignado a</th>
+                        <th scope="col" className={thClass}>Garantía</th>
+                        <th scope="col" className={cn(thClass, 'pr-5')}>Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {currentItems.map((equipo) => {
+                        const on = equipoFicha?.id === equipo.id;
+                        const garantia = estadoGarantia(equipo);
+                        return (
+                          <tr
+                            key={equipo.id}
+                            onClick={() => seleccionarEquipo(equipo)}
+                            className={cn(
+                              'cursor-pointer border-t border-slate-100 dark:border-slate-800 transition-colors',
+                              on ? 'bg-blue-50 shadow-[inset_3px_0_0_var(--color-blue-600)] dark:bg-blue-950/40' : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
+                            )}
+                          >
+                            <td className={cn(tdClass, 'pl-5')}>
+                              <button
+                                type="button"
+                                aria-pressed={on}
+                                onClick={(e) => { e.stopPropagation(); seleccionarEquipo(equipo); }}
+                                className="flex items-center gap-3 text-left cursor-pointer"
+                              >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                                  <Monitor size={18} />
+                                </span>
+                                <span className="flex flex-col">
+                                  <span className="min-w-[180px] font-semibold text-slate-900 dark:text-white">{[equipo.marca, equipo.modelo].filter(Boolean).join(' ') || 'Equipo sin nombre'}</span>
+                                  {equipo.nombreEquipo && <span className="text-xs text-slate-500 dark:text-slate-400">{equipo.nombreEquipo}</span>}
+                                </span>
+                              </button>
+                            </td>
+                            <td className={cn(tdClass, 'font-semibold whitespace-nowrap text-slate-700 dark:text-slate-300 tabular-nums')}>{equipo.serviceTag || equipo.numeroSerie || 'Sin serie'}</td>
+                            <td className={tdClass}>
+                              <span className="flex flex-col">
+                                <span className={cn('whitespace-nowrap', equipo.usuarioAsignadoNombre ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400')}>
+                                  {equipo.usuarioAsignadoNombre || 'Sin asignar'}
+                                </span>
+                                <span className="text-xs text-slate-500 dark:text-slate-400">{equipo.area || (equipo.usuarioAsignadoNombre ? '' : equipo.ubicacion || 'En almacén')}</span>
+                              </span>
+                            </td>
+                            <td className={tdClass}><Chip tone={garantia.tone}>{garantia.label}</Chip></td>
+                            <td className={cn(tdClass, 'pr-5 whitespace-nowrap')}>
+                              <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                                <span className={cn('h-2 w-2 rounded-full', estadoDot[equipo.estado] || 'bg-slate-300')} />
+                                {equipo.estado}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800 px-5 py-3.5 text-[13px] text-slate-500 dark:text-slate-400">
+                    <span>Mostrando {indexOfFirstItem + 1} a {Math.min(indexOfLastItem, filteredEquipos.length)} de {filteredEquipos.length}</span>
+                    <span className="flex items-center gap-2">
+                      <label className="flex items-center gap-2">
+                        Por página
+                        <select value={itemsPerPage} onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px] font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer">
+                          {[10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                      </label>
+                      <button type="button" disabled={safeCurrentPage <= 1} onClick={() => setCurrentPage(safeCurrentPage - 1)} className={cn(btnSmall, 'disabled:opacity-50 disabled:cursor-not-allowed')}>Anterior</button>
+                      <button type="button" disabled={safeCurrentPage >= totalPages} onClick={() => setCurrentPage(safeCurrentPage + 1)} className={cn(btnSmall, 'disabled:opacity-50 disabled:cursor-not-allowed')}>Siguiente</button>
+                    </span>
+                  </div>
+                </div>
+              )}
+            </Panel>
+
+            {/* Ficha del equipo seleccionado (escritorio) */}
+            {equipoFicha && (
+              <Panel as="aside" aria-label="Ficha del equipo" className="hidden overflow-hidden xl:sticky xl:top-24 xl:block">
+                <div className="bg-fcs-navy px-6 pb-5 pt-6 text-white dark:bg-blue-950">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[13px] text-blue-200">{equipoFicha.nombreEquipo || 'Sin hostname'}</span>
+                    <span className="inline-flex min-h-[26px] items-center rounded-full bg-white/15 px-2.5 text-xs font-semibold">{equipoFicha.estado}</span>
+                  </div>
+                  <h2 className="mt-3 text-[30px] leading-[1.05] font-bold text-display">
+                    {[equipoFicha.marca, equipoFicha.modelo].filter(Boolean).join(' ') || 'Equipo sin nombre'}
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-200">Service tag {equipoFicha.serviceTag || equipoFicha.numeroSerie || 'sin registrar'}</p>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-x-5 gap-y-4 border-b border-slate-100 px-6 py-5 dark:border-slate-800">
+                  {[
+                    ['Procesador', equipoFicha.procesador],
+                    ['Memoria', [equipoFicha.ram, equipoFicha.ramTipo].filter(Boolean).join(' ')],
+                    ['Almacenamiento', [equipoFicha.tipoAlmacenamiento, equipoFicha.capacidadAlmacenamiento].filter(Boolean).join(' ')],
+                    ['Sistema operativo', equipoFicha.sistemaOperativo],
+                  ].map(([k, v]) => (
+                    <div key={k as string}>
+                      <dt className="text-xs text-slate-500 dark:text-slate-400">{k}</dt>
+                      <dd className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">{v || 'Sin registrar'}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="border-b border-slate-100 px-6 py-5 dark:border-slate-800">
+                  <h3 className="mb-3 text-[15px] font-bold text-slate-900 dark:text-white text-display-soft">Asignación</h3>
+                  <div className="flex items-center gap-3">
+                    <Avatar name={equipoFicha.usuarioAsignadoNombre || '—'} size={40} muted={!equipoFicha.usuarioAsignadoNombre} />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white">{equipoFicha.usuarioAsignadoNombre || 'Sin asignar'}</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {equipoFicha.usuarioAsignadoNombre
+                          ? [equipoFicha.usuarioAsignadoPuesto, equipoFicha.area].filter(Boolean).join(', ') + (equipoFicha.fechaInicioAsignacion ? `. Desde el ${formatDate(equipoFicha.fechaInicioAsignacion)}` : '')
+                          : equipoFicha.ubicacion || 'En almacén'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-b border-slate-100 px-6 py-5 dark:border-slate-800">
+                  <h3 className="mb-3.5 text-[15px] font-bold text-slate-900 dark:text-white text-display-soft">Cobertura</h3>
+                  <div className="flex flex-col gap-4">
+                    {coberturaFicha.map((c) => (
+                      <div key={c.tipo}>
+                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="font-semibold text-slate-900 dark:text-white">{c.tipo}</span>
+                          <span className={cn('whitespace-nowrap text-[13px] font-semibold', toneText[c.tone])}>{c.restante}</span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{c.detalle}</div>
+                        <ProgressBar className="mt-2" value={c.avance} tone={c.tone} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 px-6 pb-6 pt-4">
+                  <button type="button" onClick={() => handleViewDetails(equipoFicha)} className={cn(btnPrimary, 'col-span-2')}>
+                    Ver expediente
+                  </button>
+                  {isSupport && (
+                    <button type="button" onClick={() => handleOpenModal(equipoFicha)} className={btnSecondary}>
+                      Editar
+                    </button>
+                  )}
+                  {isSupport && (
+                    <button type="button" onClick={() => handleStatusChange(equipoFicha)} className={btnSecondary}>
+                      Cambiar estado
+                    </button>
+                  )}
+                </div>
+              </Panel>
+            )}
+          </div>
         </>
       ) : (
         /* Sección Completa de Detalle del Equipo */
