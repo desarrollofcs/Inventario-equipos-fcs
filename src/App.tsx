@@ -40,7 +40,7 @@ interface VerificationAttempt {
 }
 
 function PendingApprovalScreen() {
-  const { user, userData } = useAuth();
+  const { user, userData, logout } = useAuth();
   const [checking, setChecking] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{ text: string; time: string } | null>(null);
   const [toasts, setToasts] = React.useState<ToastItem[]>([]);
@@ -111,6 +111,9 @@ function PendingApprovalScreen() {
   };
 
   const handleLogout = async () => {
+    // La sesión de la app vive en AuthContext/localStorage: se limpia primero
+    // para que el usuario siempre pueda salir, aunque Firebase Auth falle.
+    logout();
     try {
       sessionStorage.removeItem('localUserSession');
       await signOut(auth);
