@@ -6,6 +6,7 @@ import { db, auth, storage } from '../lib/firebase';
 import { apiFetch } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { cn, isLightColor } from '../lib/utils';
+import { DEFAULT_LOGO_URL } from '../lib/branding';
 import { sanitizeSelfProfilePayload } from '../lib/fieldSecurity';
 import { 
   User, 
@@ -794,10 +795,10 @@ export default function Perfil() {
                   <span className="text-[10px] font-bold text-slate-400 uppercase mb-3">Vista en Barra Lateral</span>
                   <div className="w-full bg-[#0B1528] rounded-lg p-4 flex items-center justify-center min-h-[90px] border border-slate-800/40 shadow-inner">
                     <img 
-                      src={logoUrlInput || "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11"} 
+                      src={logoUrlInput || DEFAULT_LOGO_URL} 
                       alt="Logo de barra lateral" 
                       className="h-auto w-32 object-contain max-h-10"
-                      onError={(e) => { (e.target as HTMLImageElement).src = "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11"; }}
+                      onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_LOGO_URL; }}
                       referrerPolicy="no-referrer"
                     />
                   </div>

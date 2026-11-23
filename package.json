@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "inventario-equipos-fcs",
   "private": true,
   "version": "1.6.0",
   "type": "module",
@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/security.test.ts"
+    "test": "tsx --test tests/security.test.ts tests/equipoHelpers.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",

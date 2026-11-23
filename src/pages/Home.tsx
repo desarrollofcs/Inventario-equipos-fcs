@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import officeImg from '../assets/images/office_workspace_clean_1781111226901.png';
 import { useAuth } from '../context/AuthContext';
+import { DEFAULT_LOGO_URL } from '../lib/branding';
 import { LoginCard } from '../components/LoginCard';
 import { 
   Laptop, 
@@ -72,7 +73,7 @@ export default function Home() {
       <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-100 px-6 md:px-12 py-4 flex items-center justify-between">
         <div className="flex items-center">
           <img 
-            src="https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11" 
+            src={DEFAULT_LOGO_URL} 
             alt="Fundación Carlos Slim" 
             className="h-10 md:h-12 w-auto object-contain"
             referrerPolicy="no-referrer"

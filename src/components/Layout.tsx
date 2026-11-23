@@ -29,6 +29,7 @@ import { collection, query, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { cn, isLightColor } from '../lib/utils';
+import { DEFAULT_LOGO_URL } from '../lib/branding';
 import { Alerta } from '../types';
 
 interface NavItemProps {
@@ -185,7 +186,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   }, [isNotificationsOpen]);
 
   const isSidebarLight = appConfig?.sidebarColor ? isLightColor(appConfig.sidebarColor) : false;
-  const defaultLogo = "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11";
 
   const handleLogout = () => {
     try {
@@ -230,7 +230,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           isSidebarLight ? "border-slate-100" : "border-slate-800"
         )}>
           <img 
-            src={appConfig?.logoApp || defaultLogo} 
+            src={appConfig?.logoApp || DEFAULT_LOGO_URL} 
             alt="Fundación Carlos Slim" 
             className="h-auto w-44 object-contain max-h-16 transition-all duration-300"
             referrerPolicy="no-referrer"
