@@ -209,6 +209,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { to: '/polizas', icon: <ShieldAlert size={20} />, label: 'Pólizas' },
     { to: '/trendmicro', icon: <ShieldCheck size={20} />, label: 'Trend Micro' },
     { to: '/usuarios', icon: <Users size={20} />, label: 'Usuarios' },
+    { to: '/auditoria', icon: <ShieldCheck size={20} />, label: 'Auditoría Interna' },
     { to: '/alertas', icon: <Bell size={20} />, label: 'Alertas', badge: activeAlertsCount },
     { to: '/reportes', icon: <FileSpreadsheet size={20} />, label: 'Reportes' },
     { to: '/perfil', icon: <User size={20} />, label: 'Mi Perfil' },
