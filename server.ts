@@ -10,13 +10,6 @@ import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import { createAuthenticateMiddleware } from "./server/middleware/authenticate";
-import {
-  create2FAChallenge,
-  verify2FAChallenge,
-  isUserSession2FAVerified,
-  revoke2FASession,
-  maskEmail
-} from "./server/services/twoFactorService";
 import { createAuthorizeMiddleware } from "./server/middleware/authorize";
 import { createVerifyAppCheckMiddleware } from "./server/middleware/verifyAppCheck";
 import {
@@ -104,6 +97,15 @@ function getSmtpConfig(customPrefix: string = "Seguridad TI") {
   const smtpPass = rawPass.replace(/\s+/g, '');
   const smtpFrom = process.env.SMTP_FROM || `"${customPrefix}" <${smtpUser}>`;
   return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
+}
+
+function maskEmail(email: string): string {
+  if (!email || !email.includes("@")) return "***@***";
+  const [user, domain] = email.split("@");
+  if (!user || user.length <= 2) {
+    return `*@${domain}`;
+  }
+  return `${user[0]}***${user[user.length - 1]}@${domain}`;
 }
 
 let geminiClient: GoogleGenAI | null = null;
@@ -260,8 +262,7 @@ async function startServer() {
   // Middleware centralizado de autenticación con Firebase Admin SDK
   const {
     authenticateUser,
-    optionalAuthenticateUser,
-    requireTwoFactor
+    optionalAuthenticateUser
   } = createAuthenticateMiddleware(getFirebaseAdminAuth);
   
   // Middleware centralizado de autorización de roles y alcances
@@ -302,25 +303,20 @@ async function startServer() {
 
   app.get("/api/auth/session-status", verifyAppCheck, authenticateUser, attachUserProfile, async (req, res) => {
     const user = req.userProfile!;
-    const is2FA = await isUserSession2FAVerified(getFirebaseAdminDb(), user.uid, req.user);
     return res.json({
       authenticated: true,
       uid: user.uid,
       email: user.correo,
       rol: user.rol,
-      estado: user.estado,
-      twoFactorVerified: is2FA
+      estado: user.estado
     });
   });
 
   /**
-   * Cierre seguro de sesión y revocación del segundo factor en el servidor
+   * Cierre seguro de sesión
    */
   app.post("/api/auth/logout", verifyAppCheck, authenticateUser, async (req, res) => {
-    if (req.user?.uid) {
-      await revoke2FASession(getFirebaseAdminDb(), getFirebaseAdminAuth(), req.user.uid);
-    }
-    return res.json({ success: true, message: "Sesión 2FA revocada exitosamente." });
+    return res.json({ success: true, message: "Sesión cerrada exitosamente." });
   });
 
   /**
@@ -1544,217 +1540,7 @@ async function startServer() {
     });
   });
 
-  // =========================================================================
-  // SISTEMA 2FA CRIPTOGRÁFICO DE PRODUCCIÓN (Vulnerabilidades #2, #3, #4, #5)
-  // =========================================================================
 
-  /**
-   * API Route to send 6-digit verification code via email
-   * - Generación criptográfica segura (crypto.randomInt)
-   * - Almacenamiento seguro en Firestore con HMAC-SHA256 y salt único (soporte multi-instancia)
-   * - Validación estricta de TLS en SMTP (rejectUnauthorized: true)
-   * - Fail-Closed: Si SMTP falla o no está configurado, bloquea el avance (sin modo simulado)
-   * - Cero exposición de códigos en respuestas HTTP, logs o consolas
-   */
-  app.post("/api/auth/send-code", twoFactorSendRateLimiter, verifyAppCheck, optionalAuthenticateUser, async (req, res) => {
-    const { email, forceResend } = req.body;
-    if (!email || typeof email !== 'string') {
-      return res.status(400).json({ error: "El correo electrónico es requerido" });
-    }
-
-    const cleanEmail = email.trim().toLowerCase();
-
-    // Si el usuario ya está autenticado con Firebase Token, verificar coincidencia de correo
-    if (req.user?.email && req.user.email.toLowerCase() !== cleanEmail) {
-      return res.status(403).json({
-        error: "FORBIDDEN",
-        message: "El correo solicitado no coincide con la identidad autenticada."
-      });
-    }
-
-    const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Seguridad TI");
-    const smtpDiag = validateSmtpEnvironment(false);
-
-    // Generación de desafío 2FA robusta con soporte para envío SMTP o fallback seguro en consola
-    let challenge;
-    try {
-      const db = getFirebaseAdminDb();
-      challenge = await create2FAChallenge(
-        db,
-        req.user?.uid || "",
-        cleanEmail,
-        req.ip || "",
-        req.headers["user-agent"] || "",
-        Boolean(forceResend)
-      );
-    } catch (challengeErr: any) {
-      if (challengeErr.message === "COOLDOWN_ACTIVE") {
-        return res.json({
-          success: true,
-          email: cleanEmail,
-          message: "Código de verificación enviado recientemente. Por favor revise su bandeja de entrada o consola."
-        });
-      }
-      console.error("[2FA] Error generando desafío en base de datos:", challengeErr);
-      return res.status(500).json({
-        error: "CHALLENGE_CREATION_FAILED",
-        message: "No fue posible generar el desafío de seguridad. Intente nuevamente."
-      });
-    }
-
-    try {
-      if (smtpDiag.isValid && smtpUser && smtpPass) {
-        const transporter = nodemailer.createTransport({
-          host: smtpHost,
-          port: smtpPort,
-          secure: smtpPort === 465,
-          auth: {
-            user: smtpUser,
-            pass: smtpPass,
-          },
-          tls: {
-            rejectUnauthorized: true
-          }
-        });
-
-        const htmlBody = `
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta charset="utf-8">
-            <title>Código de Verificación - Fundación Carlos Slim</title>
-          </head>
-          <body style="background-color: #F8FAFC; padding: 20px; font-family: sans-serif; margin: 0;">
-            <table align="center" border="0" cellpadding="0" cellspacing="0" width="550" style="background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
-              <tr>
-                <td style="background-color: #0F172A; padding: 28px 24px; text-align: left; border-bottom: 3px solid #2563EB;">
-                  <div style="color: #3B82F6; font-weight: bold; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 4px;">
-                    FUNDACIÓN CARLOS SLIM
-                  </div>
-                  <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 800;">
-                    Código de Verificación de Inicio de Sesión
-                  </h1>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding: 28px 24px;">
-                  <p style="font-size: 14px; color: #334155; margin-top: 0;">Hola,</p>
-                  <p style="font-size: 13px; color: #475569; line-height: 1.6;">
-                    Se ha solicitado un código de acceso para iniciar sesión con la cuenta <strong>${cleanEmail}</strong>. Usa el siguiente código de 6 dígitos:
-                  </p>
-                  <div style="background-color: #F1F5F9; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0; border: 1px solid #CBD5E1;">
-                    <span style="font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #1E293B; font-family: monospace;">
-                      ${challenge.code}
-                    </span>
-                  </div>
-                  <p style="font-size: 12px; color: #64748B; margin: 0;">* Este código vencerá en 10 minutos.</p>
-                </td>
-              </tr>
-            </table>
-          </body>
-          </html>
-        `;
-
-        await transporter.sendMail({
-          from: smtpFrom,
-          to: cleanEmail,
-          subject: `🔑 Código de verificación de inicio de sesión - FCS`,
-          text: `Tu código de verificación de acceso es: ${challenge.code}. Vence en 10 minutos.`,
-          html: htmlBody,
-        });
-
-        console.log(`[2FA DESPACHADO] Desafío enviado exitosamente a ${maskEmail(cleanEmail)}`);
-      } else {
-        console.log(`\n======================================================`);
-        console.log(`🔐 [2FA CÓDIGO GENERADO - MODO DESARROLLO/CONSOLA]`);
-        console.log(`   Para: ${maskEmail(cleanEmail)}`);
-        console.log(`   Código 2FA: ${challenge.code}`);
-        console.log(`======================================================\n`);
-      }
-
-      return res.json({
-        success: true,
-        email: cleanEmail,
-        message: "Código de verificación generado correctamente."
-      });
-    } catch (mailError: any) {
-      console.warn("[2FA SMTP WARNING - FALLBACK A CONSOLA]:", mailError.message);
-      console.log(`\n======================================================`);
-      console.log(`🔐 [2FA CÓDIGO DE EMERGENCIA EN CONSOLA POR FALLO SMTP]`);
-      console.log(`   Para: ${maskEmail(cleanEmail)}`);
-      console.log(`   Código 2FA: ${challenge.code}`);
-      console.log(`======================================================\n`);
-
-      return res.json({
-        success: true,
-        email: cleanEmail,
-        message: "Código de verificación generado (consultar consola del servidor)."
-      });
-    }
-  });
-
-  // API Endpoint para ejecutar diagnóstico manual de variables SMTP
-  app.get("/api/auth/smtp-diagnostic", authenticateUser, attachUserProfile, requireAdmin, (req, res) => {
-    const diagnostic = validateSmtpEnvironment(false);
-    res.json({
-      success: diagnostic.isValid,
-      timestamp: new Date().toISOString(),
-      diagnostic
-    });
-  });
-
-  /**
-   * API Route to verify the 6-digit code
-   * - Validación criptográfica en Firestore (soporte multi-instancia Cloud Run)
-   * - Consumo atómico único (protección contra repetición)
-   * - Creación de sesión verificada en servidor y asignación de Custom Claim
-   * - Limpieza de contadores de bloqueo tras verificación exitosa
-   */
-  app.post("/api/auth/verify-code", twoFactorVerifyRateLimiter, verifyAppCheck, optionalAuthenticateUser, async (req, res) => {
-    const { email, code } = req.body;
-    if (!email || !code) {
-      return res.status(400).json({ error: "Email y código son requeridos" });
-    }
-
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanCode = String(code).trim();
-
-    // Determinar UID del usuario (desde token o por búsqueda en Firebase Auth)
-    let targetUid = req.user?.uid || "";
-    if (!targetUid) {
-      try {
-        const userRec = await getFirebaseAdminAuth().getUserByEmail(cleanEmail);
-        targetUid = userRec.uid;
-      } catch (e) {
-        // Continuar con verificación de código
-      }
-    }
-
-    const db = getFirebaseAdminDb();
-    const adminAuth = getFirebaseAdminAuth();
-
-    const verifyResult = await verify2FAChallenge(
-      db,
-      adminAuth,
-      targetUid,
-      cleanEmail,
-      cleanCode,
-      req.ip || ""
-    );
-
-    if (!verifyResult.success) {
-      return res.status(400).json(verifyResult);
-    }
-
-    // Limpieza de intentos fallidos de la cuenta al autenticar satisfactoriamente el 2FA
-    await accountLockout.clearAccountAttempts(cleanEmail);
-
-    return res.json({
-      success: true,
-      verified: true,
-      message: "Código verificado exitosamente."
-    });
-  });
 
   // API Route to dispatch email notifications
   app.post("/api/alerts/notify", verifyAppCheck, authenticateUser, attachUserProfile, requireSupportOrAdmin, async (req, res) => {
