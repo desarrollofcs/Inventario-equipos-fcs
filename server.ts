@@ -1892,6 +1892,290 @@ async function startServer() {
     }
   });
 
+  // Endpoint administrativo para forzar verificación de garantías y pólizas por vencer
+  app.post("/api/admin/trigger-expiration-check", verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
+    try {
+      await checkAndSendExpirationNotifications();
+      return res.json({ success: true, message: "Verificación de garantías y pólizas ejecutada con éxito." });
+    } catch (err: any) {
+      console.error("Error triggering expiration check:", err);
+      return res.status(500).json({ error: "INTERNAL_ERROR", message: err.message });
+    }
+  });
+
+  // Background check for warranties and policies expiration (3 months, 2 months, 1 month)
+  async function checkAndSendExpirationNotifications() {
+    try {
+      const db = getFirebaseAdminDb();
+      let equiposSnapshot;
+      try {
+        equiposSnapshot = await db.collection("equipos").get();
+      } catch (err: any) {
+        console.warn("Equipos collection not found or accessible yet:", err.message);
+        return;
+      }
+      if (!equiposSnapshot || equiposSnapshot.empty) return;
+
+      let adminEmails: string[] = ["ejmora@fundacioncarlosslim.org", "desarrollo@desarrollofcs.mx"];
+      try {
+        const usuariosSnap = await db.collection("usuarios").get();
+        const foundEmails: string[] = [];
+        usuariosSnap.forEach(doc => {
+          const u = doc.data();
+          if (u.correo && u.rol === 'Administrador' && u.estado === 'activo') {
+            foundEmails.push(u.correo.toLowerCase());
+          }
+        });
+        if (foundEmails.length > 0) {
+          adminEmails = Array.from(new Set([...adminEmails, ...foundEmails]));
+        }
+      } catch (e) {
+        console.warn("Could not query usuarios collection for admin emails:", e);
+      }
+
+      const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = getSmtpConfig("Control Inventario TI");
+      const smtpDiag = validateSmtpEnvironment(true);
+      let transporter: any = null;
+      if (smtpDiag.isValid && smtpHost && smtpUser && smtpPass) {
+        transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: { user: smtpUser, pass: smtpPass },
+          tls: { rejectUnauthorized: true }
+        });
+      }
+
+      const now = new Date();
+
+      for (const docSnap of equiposSnapshot.docs) {
+        const eqId = docSnap.id;
+        const data = docSnap.data();
+        const updates: any = {};
+        const serial = data.numeroSerie || data.serie || eqId;
+        const modelo = data.modelo || data.tipoEquipo || 'Equipo Tecnológico';
+        const area = data.area || 'Sin área';
+
+        // 1. Check Warranty (Garantía)
+        if (data.fechaVencimientoGarantia) {
+          const expDate = new Date(data.fechaVencimientoGarantia);
+          if (!isNaN(expDate.getTime())) {
+            const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+
+            // 3 months (~90 days, window 85 to 95)
+            if (diffDays >= 85 && diffDays <= 95 && !data.garantiaNotif3Meses) {
+              updates.garantiaNotif3Meses = true;
+              await sendExpirationEmail(transporter, smtpFrom, adminEmails, {
+                type: 'Garantía',
+                period: '3 meses (90 días)',
+                serial,
+                modelo,
+                area,
+                expDate: data.fechaVencimientoGarantia,
+                daysLeft: diffDays
+              });
+              await createSystemAlert(db, {
+                tipoAlerta: 'Vencimiento de Garantía (3 Meses)',
+                mensaje: `La garantía del equipo ${modelo} (Serie: ${serial}, Área: ${area}) vencerá en aproximadamente 3 meses (${data.fechaVencimientoGarantia}).`,
+                severidad: 'media',
+                equipoId: eqId
+              });
+            }
+            // 2 months (~60 days, window 55 to 65)
+            else if (diffDays >= 55 && diffDays <= 65 && !data.garantiaNotif2Meses) {
+              updates.garantiaNotif2Meses = true;
+              await sendExpirationEmail(transporter, smtpFrom, adminEmails, {
+                type: 'Garantía',
+                period: '2 meses (60 días)',
+                serial,
+                modelo,
+                area,
+                expDate: data.fechaVencimientoGarantia,
+                daysLeft: diffDays
+              });
+              await createSystemAlert(db, {
+                tipoAlerta: 'Vencimiento de Garantía (2 Meses)',
+                mensaje: `La garantía del equipo ${modelo} (Serie: ${serial}, Área: ${area}) vencerá en aproximadamente 2 meses (${data.fechaVencimientoGarantia}).`,
+                severidad: 'alta',
+                equipoId: eqId
+              });
+            }
+            // 1 month (~30 days, window 25 to 35)
+            else if (diffDays >= 25 && diffDays <= 35 && !data.garantiaNotif1Mes) {
+              updates.garantiaNotif1Mes = true;
+              await sendExpirationEmail(transporter, smtpFrom, adminEmails, {
+                type: 'Garantía',
+                period: '1 mes (30 días) - URGENTE',
+                serial,
+                modelo,
+                area,
+                expDate: data.fechaVencimientoGarantia,
+                daysLeft: diffDays
+              });
+              await createSystemAlert(db, {
+                tipoAlerta: 'Urgente: Vencimiento de Garantía (1 Mes)',
+                mensaje: `La garantía del equipo ${modelo} (Serie: ${serial}, Área: ${area}) vencerá en 1 mes (${data.fechaVencimientoGarantia}). Se requiere atención inmediata.`,
+                severidad: 'urgente',
+                equipoId: eqId
+              });
+            }
+          }
+        }
+
+        // 2. Check Policy (Póliza)
+        const polFin = data.vigenciaPolizaFin || data.fechaVencimientoPoliza;
+        if (polFin) {
+          const expDate = new Date(polFin);
+          if (!isNaN(expDate.getTime())) {
+            const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+            const numPoliza = data.numeroPoliza || 'Sin número';
+
+            // 3 months (~90 days, window 85 to 95)
+            if (diffDays >= 85 && diffDays <= 95 && !data.polizaNotif3Meses) {
+              updates.polizaNotif3Meses = true;
+              await sendExpirationEmail(transporter, smtpFrom, adminEmails, {
+                type: 'Póliza de Seguro',
+                period: '3 meses (90 días)',
+                serial,
+                modelo,
+                area,
+                expDate: polFin,
+                daysLeft: diffDays,
+                policyNumber: numPoliza
+              });
+              await createSystemAlert(db, {
+                tipoAlerta: 'Vencimiento de Póliza (3 Meses)',
+                mensaje: `La póliza ${numPoliza} del equipo ${modelo} (Serie: ${serial}) vencerá en aproximadamente 3 meses (${polFin}).`,
+                severidad: 'media',
+                equipoId: eqId
+              });
+            }
+            // 2 months (~60 days, window 55 to 65)
+            else if (diffDays >= 55 && diffDays <= 65 && !data.polizaNotif2Meses) {
+              updates.polizaNotif2Meses = true;
+              await sendExpirationEmail(transporter, smtpFrom, adminEmails, {
+                type: 'Póliza de Seguro',
+                period: '2 meses (60 días)',
+                serial,
+                modelo,
+                area,
+                expDate: polFin,
+                daysLeft: diffDays,
+                policyNumber: numPoliza
+              });
+              await createSystemAlert(db, {
+                tipoAlerta: 'Vencimiento de Póliza (2 Meses)',
+                mensaje: `La póliza ${numPoliza} del equipo ${modelo} (Serie: ${serial}) vencerá en aproximadamente 2 meses (${polFin}).`,
+                severidad: 'alta',
+                equipoId: eqId
+              });
+            }
+            // 1 month (~30 days, window 25 to 35)
+            else if (diffDays >= 25 && diffDays <= 35 && !data.polizaNotif1Mes) {
+              updates.polizaNotif1Mes = true;
+              await sendExpirationEmail(transporter, smtpFrom, adminEmails, {
+                type: 'Póliza de Seguro',
+                period: '1 mes (30 días) - URGENTE',
+                serial,
+                modelo,
+                area,
+                expDate: polFin,
+                daysLeft: diffDays,
+                policyNumber: numPoliza
+              });
+              await createSystemAlert(db, {
+                tipoAlerta: 'Urgente: Vencimiento de Póliza (1 Mes)',
+                mensaje: `La póliza ${numPoliza} del equipo ${modelo} (Serie: ${serial}) vencerá en 1 mes (${polFin}). Se requiere renovación urgente.`,
+                severidad: 'urgente',
+                equipoId: eqId
+              });
+            }
+          }
+        }
+
+        if (Object.keys(updates).length > 0) {
+          await docSnap.ref.update(updates);
+        }
+      }
+    } catch (err) {
+      console.error("Error in checkAndSendExpirationNotifications:", err);
+    }
+  }
+
+  async function createSystemAlert(db: AdminFirestore, alertData: { tipoAlerta: string; mensaje: string; severidad: string; equipoId: string }) {
+    try {
+      await db.collection("alertas").add({
+        ...alertData,
+        estado: 'Pendiente',
+        fechaCreacion: new Date().toISOString(),
+        leida: false
+      });
+    } catch (e) {
+      console.error("Failed to create system alert:", e);
+    }
+  }
+
+  async function sendExpirationEmail(transporter: any, smtpFrom: string, adminEmails: string[], details: {
+    type: string;
+    period: string;
+    serial: string;
+    modelo: string;
+    area: string;
+    expDate: string;
+    daysLeft: number;
+    policyNumber?: string;
+  }) {
+    const subject = `⚠️ Notificación de Vencimiento de ${details.type} (${details.period}) - ${details.modelo}`;
+    const html = `
+      <div style="font-family: sans-serif; padding: 24px; background-color: #f8fafc; color: #0f172a; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+        <h2 style="color: #2563eb; margin-top: 0;">Aviso de Vencimiento de ${details.type}</h2>
+        <p style="font-size: 15px; color: #334155;">El sistema de control de inventario ha detectado que una <strong>${details.type.toLowerCase()}</strong> está próxima a vencer (${details.period}).</p>
+        
+        <div style="background-color: #ffffff; padding: 16px; border-radius: 8px; border: 1px solid #cbd5e1; margin: 20px 0;">
+          <p style="margin: 6px 0;"><strong>Equipo / Modelo:</strong> ${details.modelo}</p>
+          <p style="margin: 6px 0;"><strong>Número de Serie:</strong> ${details.serial}</p>
+          <p style="margin: 6px 0;"><strong>Área Asignada:</strong> ${details.area}</p>
+          ${details.policyNumber ? `<p style="margin: 6px 0;"><strong>Número de Póliza:</strong> ${details.policyNumber}</p>` : ''}
+          <p style="margin: 6px 0;"><strong>Fecha de Vencimiento:</strong> <span style="color: #dc2626; font-weight: bold;">${details.expDate}</span></p>
+          <p style="margin: 6px 0;"><strong>Días Restantes Estimados:</strong> ${details.daysLeft} days</p>
+        </div>
+
+        <p style="font-size: 14px; color: #475569;">Por favor, gestione la renovación o actualización correspondiente a través de la plataforma de Infraestructura TI.</p>
+        
+        <p style="font-size: 11px; color: #64748b; margin-top: 24px; border-top: 1px dashed #cbd5e1; padding-top: 12px;">
+          Fundación Carlos Slim • Sistema Automatizado de Monitoreo de Garantías y Pólizas
+        </p>
+      </div>
+    `;
+
+    for (const email of adminEmails) {
+      if (!email) continue;
+      try {
+        if (transporter) {
+          await transporter.sendMail({
+            from: smtpFrom,
+            to: email,
+            subject,
+            html
+          });
+          console.log(`[EXPIRATION EMAIL] Enviado correo de ${details.type} (${details.period}) a ${maskEmail(email)}`);
+        } else {
+          console.log(`[SIMULACIÓN EXPIRATION EMAIL] Para ${email}: ${subject} | Serie: ${details.serial}, Vence: ${details.expDate}`);
+        }
+      } catch (e) {
+        console.error(`Error enviando correo de expiración a ${email}:`, e);
+      }
+    }
+  }
+
+  // Schedule background check on startup and every 24 hours
+  setTimeout(() => {
+    checkAndSendExpirationNotifications();
+  }, 10000);
+  setInterval(() => {
+    checkAndSendExpirationNotifications();
+  }, 24 * 60 * 60 * 1000);
+
   // Vite middleware for development
 
   if (process.env.NODE_ENV !== "production") {

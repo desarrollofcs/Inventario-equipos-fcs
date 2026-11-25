@@ -48,8 +48,19 @@ import {
   Wifi,
   Monitor,
   History,
-  Activity
+  Activity,
+  BarChart3
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+  CartesianGrid
+} from 'recharts';
 import { Usuario, UserRole, Equipo, HistorialConexion } from '../types';
 import { registrarConexionUsuario } from '../services/connectionLogService';
 import { sanitizeAdminUserPayload } from '../lib/fieldSecurity';
@@ -173,7 +184,7 @@ export default function Usuarios() {
   const [confirmCheckbox, setConfirmCheckbox] = useState(false);
 
   // Estado de pestañas e Historial de Conexiones
-  const [activeTab, setActiveTab] = useState<'usuarios' | 'historial'>('usuarios');
+  const [activeTab, setActiveTab] = useState<'usuarios' | 'historial' | 'estadisticas'>('usuarios');
   const [historialConexiones, setHistorialConexiones] = useState<HistorialConexion[]>([]);
   const [loadingHistorial, setLoadingHistorial] = useState(true);
   const [searchTermHistorial, setSearchTermHistorial] = useState('');
@@ -615,6 +626,7 @@ export default function Usuarios() {
         options={[
           { value: 'usuarios', label: 'Personas', count: usuarios.length },
           { value: 'historial', label: 'Historial de conexiones', count: historialConexiones.length },
+          { value: 'estadisticas', label: 'Estadísticas de Acceso', count: metricPendientes },
         ]}
       />
 
@@ -1117,6 +1129,144 @@ export default function Usuarios() {
           </div>
         </div>
       )}
+
+      {activeTab === 'estadisticas' && (() => {
+        const getLast7DaysData = () => {
+          const days = [];
+          for (let i = 6; i >= 0; i--) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            d.setHours(0, 0, 0, 0);
+            
+            const nextD = new Date(d);
+            nextD.setDate(nextD.getDate() + 1);
+
+            const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+            const label = `${dayNames[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
+
+            const exitosos = historialConexiones.filter(h => {
+              const hDate = parseDateValue(h.fecha);
+              return hDate && hDate >= d && hDate < nextD;
+            }).length;
+
+            const pendientesDia = usuarios.filter(u => {
+              if (u.estado !== 'inactivo') return false;
+              const uDate = parseDateValue(u.fechaCreacion);
+              return uDate && uDate >= d && uDate < nextD;
+            }).length;
+
+            days.push({
+              date: label,
+              exitosos,
+              pendientes: pendientesDia
+            });
+          }
+          return days;
+        };
+
+        const weeklyChartData = getLast7DaysData();
+        const totalExitososSemana = weeklyChartData.reduce((acc, curr) => acc + curr.exitosos, 0);
+
+        return (
+          <div className="space-y-6">
+            {/* Summary metrics */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+                <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <Activity size={22} />
+                </div>
+                <div>
+                  <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">
+                    {totalExitososSemana}
+                  </div>
+                  <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Accesos Exitosos (7 Días)</div>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+                <div className="h-12 w-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Clock size={22} />
+                </div>
+                <div>
+                  <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">
+                    {metricPendientes}
+                  </div>
+                  <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Intentos Pendientes Actuales</div>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+                <div className="h-12 w-12 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <UserCheck size={22} />
+                </div>
+                <div>
+                  <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">
+                    {metricActivos}
+                  </div>
+                  <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Usuarios Activos</div>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-4">
+                <div className="h-12 w-12 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                  <BarChart3 size={22} />
+                </div>
+                <div>
+                  <div className="text-2xl font-extrabold text-slate-800 dark:text-white leading-none">
+                    {Math.round(totalExitososSemana / 7)}
+                  </div>
+                  <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">Promedio Diario Exitosos</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Main Bar Chart Panel */}
+            <Panel className="p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Distribución de Accesos vs. Intentos Pendientes</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Comparativa diaria de accesos exitosos registrados frente a solicitudes pendientes de aprobación durante los últimos 7 días</p>
+                </div>
+                <div className="flex items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    <span className="w-3 h-3 rounded-md bg-blue-600 inline-block"></span> Accesos Exitosos
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    <span className="w-3 h-3 rounded-md bg-amber-500 inline-block"></span> Intentos Pendientes
+                  </span>
+                </div>
+              </div>
+
+              <div className="h-[380px] w-full pt-4">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weeklyChartData} margin={{ top: 10, right: 30, left: 0, bottom: 25 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
+                    <XAxis dataKey="date" stroke="#64748b" fontSize={12} tickLine={false} />
+                    <YAxis stroke="#64748b" fontSize={12} tickLine={false} allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0f172a',
+                        border: 'none',
+                        borderRadius: '12px',
+                        color: '#fff',
+                        fontSize: '12px',
+                        boxShadow: '0 10px 15px -3px rgba(0,0,0,0.2)'
+                      }}
+                      formatter={(value: any, name: any) => [
+                        value,
+                        name === 'exitosos' ? 'Accesos Exitosos' : 'Intentos Pendientes'
+                      ]}
+                      labelStyle={{ fontWeight: 'bold', marginBottom: '4px', color: '#93c5fd' }}
+                    />
+                    <Bar dataKey="exitosos" name="exitosos" fill="#2563eb" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                    <Bar dataKey="pendientes" name="pendientes" fill="#f59e0b" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Panel>
+          </div>
+        );
+      })()}
 
       <AnimatePresence>
         {/* Animated Slideover Drawer for User Details */}

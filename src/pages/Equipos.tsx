@@ -233,6 +233,7 @@ export default function Equipos() {
   const [filterArea, setFilterArea] = useState('Todos');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [selectedEquipoIds, setSelectedEquipoIds] = useState<string[]>([]);
 
   // Estados para interpretación de IA
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
@@ -254,28 +255,103 @@ export default function Equipos() {
     if (importFileRef.current) importFileRef.current.value = '';
   };
 
-  // Estados y función para exportación de inventario a formato CSV
+  // Estados y función para exportación de inventario a formato CSV, Excel y JSON
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
 
-  const handleExportCsv = (onlyFiltered: boolean = true) => {
-    if (!canUserExport(userData, user?.email)) {
-      alert("No cuentas con permisos para exportar datos del inventario.");
+  const getExportDataByMode = (mode: string) => {
+    switch (mode) {
+      case 'selected':
+        return equipos.filter(e => selectedEquipoIds.includes(e.id));
+      case 'filtered':
+        return filteredEquipos;
+      case 'all':
+        return equipos;
+      case 'with_antivirus':
+        return filteredEquipos.filter(e => e.tieneAntivirus !== false);
+      case 'without_antivirus':
+        return filteredEquipos.filter(e => e.tieneAntivirus === false);
+      case 'with_seguro':
+        return filteredEquipos.filter(e => Boolean(e.numeroPoliza || e.aseguradora || e.tienePolizaSeguro));
+      case 'without_seguro':
+        return filteredEquipos.filter(e => !Boolean(e.numeroPoliza || e.aseguradora || e.tienePolizaSeguro));
+      case 'with_garantia':
+        return filteredEquipos.filter(e => e.fechaVencimientoGarantia && getDaysRemaining(e.fechaVencimientoGarantia) >= 0);
+      case 'without_garantia':
+        return filteredEquipos.filter(e => !e.fechaVencimientoGarantia || getDaysRemaining(e.fechaVencimientoGarantia) < 0);
+      default:
+        return filteredEquipos;
+    }
+  };
+
+  const handleExportCsv = (mode: string = 'filtered') => {
+    if (!isAdmin) {
+      alert("Solo el Administrador cuenta con permisos para exportar datos del inventario.");
       return;
     }
 
-    const dataToExport = onlyFiltered ? filteredEquipos : equipos;
+    const dataToExport = getExportDataByMode(mode);
     if (dataToExport.length === 0) {
-      alert("No hay equipos disponibles para exportar con los filtros seleccionados.");
+      alert("No hay equipos disponibles para exportar con la opción seleccionada.");
       return;
     }
+
+    const confirmed = window.confirm(`¿Estás seguro de que deseas exportar y descargar el inventario en formato CSV (${mode})?`);
+    if (!confirmed) return;
 
     const exportRows = dataToExport.map(buildEquipoFullExportData);
     const dateStr = new Date().toISOString().split('T')[0];
-    const hasActiveFilters = Boolean(searchTerm || filterEstado !== 'Todos' || filterMarca !== 'Todos' || filterArea !== 'Todos');
-    const typeLabel = onlyFiltered && hasActiveFilters ? 'Filtrado' : 'Completo';
-    const fileName = `Inventario_Equipos_TI_FCS_${typeLabel}_${dateStr}`;
+    const fileName = `Inventario_Equipos_TI_FCS_${mode}_${dateStr}`;
     
     createAndDownloadCsv(exportRows, fileName);
+    setIsExportMenuOpen(false);
+  };
+
+  const handleExportJson = (mode: string = 'filtered') => {
+    if (!isAdmin) {
+      alert("Solo el Administrador cuenta con permisos para exportar datos del inventario.");
+      return;
+    }
+    const dataToExport = getExportDataByMode(mode);
+    if (dataToExport.length === 0) {
+      alert("No hay equipos disponibles para exportar con la opción seleccionada.");
+      return;
+    }
+
+    const confirmed = window.confirm(`¿Estás seguro de que deseas exportar y descargar el inventario en formato JSON (${mode})?`);
+    if (!confirmed) return;
+
+    const jsonStr = JSON.stringify(dataToExport, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const dateStr = new Date().toISOString().split('T')[0];
+    link.download = `Inventario_Equipos_TI_FCS_${mode}_${dateStr}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setIsExportMenuOpen(false);
+  };
+
+  const handleExportXlsx = (mode: string = 'filtered') => {
+    if (!isAdmin) {
+      alert("Solo el Administrador cuenta con permisos para exportar datos del inventario.");
+      return;
+    }
+    const dataToExport = getExportDataByMode(mode);
+    if (dataToExport.length === 0) {
+      alert("No hay equipos disponibles para exportar con la opción seleccionada.");
+      return;
+    }
+
+    const confirmed = window.confirm(`¿Estás seguro de que deseas exportar y descargar el inventario en formato Excel / .XLSX (${mode})?`);
+    if (!confirmed) return;
+
+    const exportRows = dataToExport.map(buildEquipoFullExportData);
+    const worksheet = XLSX.utils.json_to_sheet(exportRows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Inventario_Equipos");
+    const dateStr = new Date().toISOString().split('T')[0];
+    XLSX.writeFile(workbook, `Inventario_Equipos_TI_FCS_${mode}_${dateStr}.xlsx`);
     setIsExportMenuOpen(false);
   };
 
@@ -3331,7 +3407,7 @@ export default function Equipos() {
             subtitle={`${equipos.length} ${equipos.length === 1 ? 'equipo registrado' : 'equipos registrados'}${uniqueAreas.length ? ` en ${uniqueAreas.length} ${uniqueAreas.length === 1 ? 'área' : 'áreas'}` : ''}`}
             actions={
               <>
-                {canUserExport(userData, user?.email) && (
+                {isAdmin && (
                   <div className="relative">
                     <button
                       type="button"
@@ -3340,27 +3416,94 @@ export default function Equipos() {
                       className={btnSecondary}
                     >
                       <Download size={16} />
-                      Exportar CSV
+                      Exportar
                       <ChevronDown size={14} className={cn('transition-transform', isExportMenuOpen && 'rotate-180')} />
                     </button>
                     {isExportMenuOpen && (
                       <>
                         <div className="fixed inset-0 z-30" onClick={() => setIsExportMenuOpen(false)} />
-                        <div className="absolute right-0 z-40 mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1.5 text-left shadow-xl dark:border-slate-800 dark:bg-slate-900">
-                          <button type="button" onClick={() => { handleExportCsv(true); setIsExportMenuOpen(false); }} className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
-                            <span className="flex flex-col">
-                              <span className="text-sm font-semibold text-slate-900 dark:text-white">Lista filtrada</span>
-                              <span className="text-xs text-slate-500 dark:text-slate-400">Lo que ves con los filtros actuales</span>
-                            </span>
-                            <span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-300">{filteredEquipos.length}</span>
-                          </button>
-                          <button type="button" onClick={() => { handleExportCsv(false); setIsExportMenuOpen(false); }} className="flex w-full items-center justify-between gap-3 border-t border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800 cursor-pointer">
-                            <span className="flex flex-col">
-                              <span className="text-sm font-semibold text-slate-900 dark:text-white">Inventario completo</span>
-                              <span className="text-xs text-slate-500 dark:text-slate-400">Todos los equipos registrados</span>
-                            </span>
-                            <span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-300">{equipos.length}</span>
-                          </button>
+                        <div className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white py-2 text-left shadow-xl dark:border-slate-800 dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                          <div className="px-4 py-2.5">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Exportar a CSV</span>
+                            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                              <button type="button" onClick={() => handleExportCsv('filtered')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-2 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Filtrados</span>
+                                <span className="text-[10px] text-slate-500">{filteredEquipos.length} equipos</span>
+                              </button>
+                              <button type="button" onClick={() => handleExportCsv('all')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-2 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Completos</span>
+                                <span className="text-[10px] text-slate-500">{equipos.length} equipos</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-2.5">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Exportar Inventario</span>
+                            <div className="mt-2 space-y-2">
+                              {selectedEquipoIds.length > 0 && (
+                                <div className="rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-900 p-2.5">
+                                  <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 block mb-1">Selección actual ({selectedEquipoIds.length} equipos)</span>
+                                  <div className="grid grid-cols-3 gap-1">
+                                    <button type="button" onClick={() => handleExportCsv('selected')} className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 text-xs font-bold text-center transition cursor-pointer">CSV</button>
+                                    <button type="button" onClick={() => handleExportXlsx('selected')} className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 text-xs font-bold text-center transition cursor-pointer">Excel</button>
+                                    <button type="button" onClick={() => handleExportJson('selected')} className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 text-xs font-bold text-center transition cursor-pointer">JSON</button>
+                                  </div>
+                                </div>
+                              )}
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button type="button" onClick={() => handleExportXlsx('filtered')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-2 text-left transition cursor-pointer">
+                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Filtrados ({filteredEquipos.length})</span>
+                                  <span className="text-[10px] text-slate-500">Excel / Tablas</span>
+                                </button>
+                                <button type="button" onClick={() => handleExportXlsx('all')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-2 text-left transition cursor-pointer">
+                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Completos ({equipos.length})</span>
+                                  <span className="text-[10px] text-slate-500">Todo el inventario</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-2.5 space-y-2">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Exportar por Antivirus</span>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button type="button" onClick={() => handleExportXlsx('with_antivirus')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-1.5 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Con Antivirus</span>
+                                <span className="text-[10px] text-slate-500">{filteredEquipos.filter(e => e.tieneAntivirus !== false).length} equipos</span>
+                              </button>
+                              <button type="button" onClick={() => handleExportXlsx('without_antivirus')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-1.5 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Sin Antivirus</span>
+                                <span className="text-[10px] text-slate-500">{filteredEquipos.filter(e => e.tieneAntivirus === false).length} equipos</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-2.5 space-y-2">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Exportar por Seguro (Póliza)</span>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button type="button" onClick={() => handleExportXlsx('with_seguro')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-1.5 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Con Seguro</span>
+                                <span className="text-[10px] text-slate-500">{filteredEquipos.filter(e => Boolean(e.numeroPoliza || e.aseguradora || e.tienePolizaSeguro)).length} equipos</span>
+                              </button>
+                              <button type="button" onClick={() => handleExportXlsx('without_seguro')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-1.5 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Sin Seguro</span>
+                                <span className="text-[10px] text-slate-500">{filteredEquipos.filter(e => !Boolean(e.numeroPoliza || e.aseguradora || e.tienePolizaSeguro)).length} equipos</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-2.5 space-y-2">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Exportar por Garantía</span>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button type="button" onClick={() => handleExportXlsx('with_garantia')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-1.5 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Garantía Vigente</span>
+                                <span className="text-[10px] text-slate-500">{filteredEquipos.filter(e => e.fechaVencimientoGarantia && getDaysRemaining(e.fechaVencimientoGarantia) >= 0).length} equipos</span>
+                              </button>
+                              <button type="button" onClick={() => handleExportXlsx('without_garantia')} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 px-3 py-1.5 text-left transition cursor-pointer">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Sin Garantía / Vencida</span>
+                                <span className="text-[10px] text-slate-500">{filteredEquipos.filter(e => !e.fechaVencimientoGarantia || getDaysRemaining(e.fechaVencimientoGarantia) < 0).length} equipos</span>
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </>
                     )}
@@ -3427,7 +3570,7 @@ export default function Equipos() {
                 { value: 'En uso', label: 'En uso', count: metricEnUso },
                 { value: 'Disponible', label: 'Disponibles', count: equipos.filter((e) => e.estado === 'Disponible').length },
                 { value: 'En reparación', label: 'En reparación', count: metricEnReparacion },
-                { value: 'Dado de baja', label: 'Dados de baja', count: equipos.filter((e) => e.estado === 'Dado de baja').length },
+                { value: 'Dado de baja', label: 'Bajas', count: equipos.filter((e) => e.estado === 'Dado de baja').length },
               ]}
             />
             <div className="ml-auto flex flex-wrap gap-2">
@@ -3447,6 +3590,8 @@ export default function Equipos() {
               </label>
             </div>
           </div>
+
+
 
           <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
             <Panel aria-label="Lista de equipos" className="overflow-hidden">
@@ -3511,7 +3656,7 @@ export default function Equipos() {
                                   <Monitor size={18} />
                                 </span>
                                 <span className="flex flex-col">
-                                  <span className="min-w-[180px] font-semibold text-slate-900 dark:text-white">{[equipo.marca, equipo.modelo].filter(Boolean).join(' ') || 'Equipo sin nombre'}</span>
+                                  <span className="min-w-[160px] font-semibold text-slate-900 dark:text-white">{[equipo.marca, equipo.modelo].filter(Boolean).join(' ') || 'Equipo sin nombre'}</span>
                                   {equipo.nombreEquipo && <span className="text-xs text-slate-500 dark:text-slate-400">{equipo.nombreEquipo}</span>}
                                 </span>
                               </button>
@@ -3780,7 +3925,7 @@ export default function Equipos() {
           </div>
 
           {/* Tab Bar */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm p-2">
+           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm p-2">
             <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
               {['Técnico', 'Garantía', 'Asignación', 'Adquisición', 'Póliza', 'Antivirus', 'Tickets', 'Auditoría'].map((tab) => (
                 <button
@@ -3789,7 +3934,7 @@ export default function Equipos() {
                   className={cn(
                     "px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer",
                     activeTab === tab 
-                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/20" 
+                      ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm" 
                       : "text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white"
                   )}
                 >
