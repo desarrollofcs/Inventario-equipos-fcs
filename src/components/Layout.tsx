@@ -20,7 +20,8 @@ import {
   ShieldCheck,
   Award,
   ShieldAlert,
-  Receipt
+  Receipt,
+  Settings
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { signOut } from 'firebase/auth';
@@ -48,26 +49,31 @@ function NavItem({ to, icon, label, onClick, isLight, badge }: NavItemProps) {
       to={to}
       onClick={onClick}
       className={({ isActive }) => cn(
-        "flex items-center justify-between rounded-lg px-4 py-2.5 text-sm font-semibold transition-all duration-200 w-full",
+        "group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-[13.5px] font-medium transition-colors duration-150 w-full",
         isActive 
-          ? "bg-accent text-accent-text font-extrabold shadow-sm"
+          ? (isLight
+              ? "bg-accent text-accent-text font-semibold shadow-sm"
+              : "bg-white text-fcs-navy font-semibold shadow-lg shadow-black/20")
           : cn(
               "text-sidebar-text hover:text-sidebar-text-active",
-              isLight ? "hover:bg-slate-900/5" : "hover:bg-white/10"
+              isLight ? "hover:bg-slate-900/5" : "hover:bg-white/[0.07]"
             )
       )}
     >
       {({ isActive }) => (
         <>
           <div className="flex items-center gap-3">
-            {icon}
+            <span className={cn(
+              "flex shrink-0 transition-colors",
+              isActive && !isLight ? "text-fcs-blue" : "opacity-90 group-hover:opacity-100"
+            )}>{icon}</span>
             <span>{label}</span>
           </div>
           {badge !== undefined && badge > 0 && (
             <span className={cn(
               "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold shadow-sm animate-pulse ring-2 animate-duration-1000",
               isActive 
-                ? "bg-accent-text text-accent ring-accent-text/20"
+                ? (isLight ? "bg-accent-text text-accent ring-accent-text/20" : "bg-fcs-navy text-white ring-fcs-navy/10")
                 : "bg-red-500 text-white ring-white/10"
             )}>
               {badge}
@@ -203,10 +209,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { to: '/garantias', icon: <Award size={20} />, label: 'Garantías' },
     { to: '/polizas', icon: <ShieldAlert size={20} />, label: 'Pólizas' },
     { to: '/trendmicro', icon: <ShieldCheck size={20} />, label: 'Trend Micro' },
-    { to: '/usuarios', icon: <Users size={20} />, label: 'Usuarios' },
+    { to: '/auditoria', icon: <ShieldCheck size={20} />, label: 'Auditoría Interna' },
     { to: '/alertas', icon: <Bell size={20} />, label: 'Alertas', badge: activeAlertsCount },
     { to: '/reportes', icon: <FileSpreadsheet size={20} />, label: 'Reportes' },
     { to: '/perfil', icon: <User size={20} />, label: 'Mi Perfil' },
+    ...(userData?.rol === 'Administrador' ? [{ to: '/administracion', icon: <Settings size={20} />, label: 'Administración' }] : []),
   ];
 
   return (
@@ -221,13 +228,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Sidebar */}
       <aside className={cn(
-        "fixed inset-y-0 left-0 z-50 w-64 flex-col bg-sidebar border-r shadow-xl transition-transform duration-300 transform lg:static lg:flex lg:translate-x-0 shrink-0",
-        isSidebarLight ? "border-slate-100" : "border-slate-800/40",
+        "fixed inset-y-0 left-0 z-50 w-64 flex-col bg-sidebar border-r shadow-xl transition-transform duration-300 transform lg:sticky lg:top-3 lg:m-3 lg:mr-0 lg:h-[calc(100vh-1.5rem)] lg:self-start lg:rounded-[22px] lg:border lg:shadow-2xl lg:flex lg:translate-x-0 shrink-0",
+        isSidebarLight ? "border-slate-100" : "border-white/5",
         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
         <div className={cn(
-          "flex flex-col items-center border-b px-6 py-8",
-          isSidebarLight ? "border-slate-100" : "border-slate-800"
+          "flex flex-col items-center border-b px-6 pt-7 pb-6",
+          isSidebarLight ? "border-slate-100" : "border-white/10"
         )}>
           <img 
             src={appConfig?.logoApp || DEFAULT_LOGO_URL} 
@@ -237,7 +244,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           />
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-4 py-6">
+        <nav aria-label="Navegación principal" className="flex-1 space-y-0.5 overflow-y-auto px-3 py-5">
           {navItems.map((item) => (
             <NavItem 
               key={item.to} 
@@ -253,13 +260,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
         <div className={cn(
           "mt-auto border-t p-4",
-          isSidebarLight ? "border-slate-100" : "border-slate-800"
+          isSidebarLight ? "border-slate-100" : "border-white/10"
         )}>
           <div className={cn(
-            "mb-4 flex items-center gap-3 rounded-xl p-2",
-            isSidebarLight ? "bg-slate-100" : "bg-slate-800/50"
+            "mb-3 flex items-center gap-3 rounded-2xl p-2.5",
+            isSidebarLight ? "bg-slate-100" : "bg-white/10"
           )}>
-            <div className="h-10 w-10 overflow-hidden rounded-lg bg-accent flex items-center justify-center font-bold text-accent-text shrink-0 shadow-sm">
+            <div className="h-10 w-10 overflow-hidden rounded-xl bg-accent flex items-center justify-center font-bold text-accent-text shrink-0 shadow-sm">
               {userData?.fotoPerfil ? (
                 <img src={userData.fotoPerfil} alt={userData.nombreCompleto} className="h-full w-full object-cover" />
               ) : (
@@ -275,7 +282,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               )}>{userData?.nombreCompleto}</span>
               <span className={cn(
                 "truncate text-xs",
-                isSidebarLight ? "text-slate-450 font-medium" : "text-slate-400"
+                isSidebarLight ? "text-slate-500 font-medium" : "text-sidebar-text"
               )}>{userData?.rol}</span>
             </div>
           </div>
@@ -283,7 +290,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             onClick={handleLogout}
             className={cn(
               "flex w-full items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-red-500/10 hover:text-red-400",
-              isSidebarLight ? "text-slate-600" : "text-slate-400"
+              isSidebarLight ? "text-slate-600" : "text-sidebar-text"
             )}
           >
             <LogOut size={18} />
@@ -292,7 +299,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <div className="mt-4 px-4 text-center">
             <span className={cn(
               "text-[11px] font-semibold uppercase tracking-wider",
-              isSidebarLight ? "text-slate-600" : "text-slate-300"
+              isSidebarLight ? "text-slate-500" : "text-sidebar-text/70"
             )}>Versión 1.6</span>
           </div>
         </div>
@@ -301,7 +308,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <main className="flex flex-1 flex-col min-w-0">
         {/* Header */}
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-8 transition-colors duration-200">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/70 dark:border-white/5 bg-slate-50/75 dark:bg-slate-950/70 backdrop-blur-xl backdrop-saturate-150 px-4 sm:px-6 lg:px-8 transition-colors duration-200">
           <button 
             className="rounded-lg p-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 lg:hidden"
             onClick={() => setIsSidebarOpen(true)}
@@ -317,7 +324,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <input 
                 type="text" 
                 placeholder="Buscar por Serie, Tag o Usuario..." 
-                className="w-full bg-[#edf1f7] dark:bg-slate-800 dark:text-white border-none rounded-xl pl-11 pr-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all duration-200"
+                aria-label="Buscar equipos"
+                className="w-full bg-white dark:bg-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 shadow-xs rounded-xl pl-11 pr-4 py-2.5 text-sm placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-500/15 outline-none transition-all duration-200"
               />
             </div>
           </div>
@@ -449,7 +457,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <section className="flex-1 overflow-auto p-8 space-y-8">
+        <section className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8 space-y-8">
           {children}
         </section>
       </main>

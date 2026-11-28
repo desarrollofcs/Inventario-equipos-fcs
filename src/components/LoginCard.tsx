@@ -1,97 +1,35 @@
 import React, { useState } from 'react';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle, CheckCircle2, Key, Search, ShieldCheck, Info } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle, CheckCircle2, Key, Search } from 'lucide-react';
 
 interface LoginCardProps {
+  isAuthenticated: boolean;
+  userName?: string;
+  userEmail?: string;
+  authError?: string | null;
+  onLogin: (e: React.FormEvent) => Promise<void> | void;
   onEnterViewer?: () => void;
+  loginEmail: string;
+  setLoginEmail: (val: string) => void;
+  loginPassword: string;
+  setLoginPassword: (val: string) => void;
+  isLoggingIn?: boolean;
 }
 
-export const LoginCard: React.FC<LoginCardProps> = ({ onEnterViewer }) => {
-  const {
-    user,
-    userData,
-    stage,
-    pendingEmail,
-    authError,
-    login,
-    sendTwoFactorCode,
-    verifyTwoFactorCode,
-    requestPasswordReset,
-    logout
-  } = useAuth();
-
-  const isAuthenticated = Boolean(user);
-  const userName = userData?.nombreCompleto || 'Usuario';
-  const userEmail = userData?.correo || user?.email || '';
-
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+export const LoginCard: React.FC<LoginCardProps> = ({
+  isAuthenticated,
+  userName = 'Usuario',
+  userEmail = '',
+  authError = null,
+  onLogin,
+  onEnterViewer,
+  loginEmail,
+  setLoginEmail,
+  loginPassword,
+  setLoginPassword,
+  isLoggingIn = false
+}) => {
   const [showPassword, setShowPassword] = useState(false);
   const [activeTab, setActiveTab] = useState<'login' | 'preview'>(isAuthenticated ? 'preview' : 'login');
-
-  const errorToShow = localError || authError;
-  const isLoggingIn = busy || stage === 'loading';
-
-  const run = async (action: () => Promise<void | string>) => {
-    setBusy(true);
-    setLocalError(null);
-    setNotice(null);
-    try {
-      const result = await action();
-      if (typeof result === 'string') setNotice(result);
-    } catch (err: any) {
-      setLocalError(err?.message || 'Ocurrió un error. Intenta de nuevo.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    run(() => login(loginEmail, loginPassword));
-  };
-
-  const onVerify = (e: React.FormEvent) => {
-    e.preventDefault();
-    run(async () => {
-      await verifyTwoFactorCode(code);
-      setCode('');
-      setLoginPassword('');
-    });
-  };
-
-  const onResend = () => run(async () => {
-    await sendTwoFactorCode(true);
-    return 'Te enviamos un código nuevo.';
-  });
-
-  const onReset = () => run(() => requestPasswordReset(loginEmail));
-
-  const onUseOtherAccount = () => run(async () => {
-    setCode('');
-    await logout();
-  });
-
-  const messages = (
-    <>
-      {errorToShow && (
-        <div role="alert" className="bg-red-50 text-red-700 text-xs p-3 rounded-xl border border-red-200 flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-          <span className="font-semibold leading-tight">{errorToShow}</span>
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="bg-blue-50 text-blue-800 text-xs p-3 rounded-xl border border-blue-200 flex items-start gap-2.5">
-          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-          <span className="font-semibold leading-tight">{notice}</span>
-        </div>
-      )}
-    </>
-  );
 
   return (
     <div className="relative mx-auto max-w-lg lg:max-w-none">
@@ -166,118 +104,50 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onEnterViewer }) => {
                 {onEnterViewer && (
                   <button
                     onClick={onEnterViewer}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 bg-[#0B2B5C] hover:bg-blue-900 text-white font-bold rounded-xl text-sm shadow-md transition-all active:scale-[0.98]"
+                    className="w-full flex items-center justify-center gap-2 py-3.5 bg-fcs-navy hover:bg-blue-800 text-white font-bold rounded-xl text-sm shadow-md transition-all active:scale-[0.98]"
                   >
                     <span>Ingresar al visor</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 )}
               </div>
-            ) : stage === 'needs-2fa' ? (
-              <div>
-                <div className="mb-4">
-                  <div className="w-11 h-11 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center border border-blue-100 mb-3">
-                    <ShieldCheck className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                    Verificación en dos pasos
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Enviamos un código de 6 dígitos a <strong className="text-slate-700">{pendingEmail}</strong>. Vence en 10 minutos.
-                  </p>
-                </div>
-
-                <form onSubmit={onVerify} className="space-y-4">
-                  <div>
-                    <label htmlFor="login-2fa-code" className="block text-xs font-bold text-slate-700 tracking-wider mb-1.5">
-                      Código de verificación
-                    </label>
-                    <input
-                      id="login-2fa-code"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      required
-                      maxLength={6}
-                      pattern="[0-9]{6}"
-                      value={code}
-                      onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="000000"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-center text-xl tracking-[0.5em] font-mono text-black placeholder:text-slate-300 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-                    />
-                  </div>
-
-                  {messages}
-
-                  <button
-                    type="submit"
-                    disabled={isLoggingIn || code.length !== 6}
-                    className="w-full bg-[#0B2B5C] hover:bg-blue-900 text-white font-bold py-3 px-4 rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.98]"
-                  >
-                    {isLoggingIn ? (
-                      <>
-                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Verificando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Verificar y entrar</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
-                    <button type="button" onClick={onResend} disabled={isLoggingIn} className="text-blue-600 hover:text-blue-800 font-semibold disabled:opacity-50">
-                      Reenviar código
-                    </button>
-                    <button type="button" onClick={onUseOtherAccount} disabled={isLoggingIn} className="text-slate-500 hover:text-slate-800 font-semibold disabled:opacity-50">
-                      Usar otra cuenta
-                    </button>
-                  </div>
-                </form>
-              </div>
             ) : (
               <div>
                 <div className="mb-4">
                   <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                    Iniciar sesión
+                    Salud Inteligente
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Ingresa con tu correo institucional y tu contraseña del sistema.
+                    Ingresa con tus credenciales institucionales para acceder a los servicios.
                   </p>
                 </div>
 
                 <form onSubmit={onLogin} className="space-y-4">
                   <div>
-                    <label htmlFor="login-email" className="block text-xs font-bold text-slate-700 tracking-wider mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700 tracking-wider mb-1.5">
                       Correo Electrónico
                     </label>
                     <div className="relative">
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
-                        id="login-email"
                         type="email"
-                        autoComplete="username"
                         required
                         value={loginEmail}
                         onChange={e => setLoginEmail(e.target.value)}
-                        placeholder="tu_correo@fundacioncarlosslim.org"
+                        placeholder="tu_correo@saludinteligente.mx"
                         className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-4 py-2.5 text-sm text-black placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all font-medium"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label htmlFor="login-password" className="block text-xs font-bold text-slate-700 tracking-wider mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700 tracking-wider mb-1.5">
                       Contraseña
                     </label>
                     <div className="relative">
                       <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
-                        id="login-password"
                         type={showPassword ? "text" : "password"}
-                        autoComplete="current-password"
                         required
                         value={loginPassword}
                         onChange={e => setLoginPassword(e.target.value)}
@@ -295,12 +165,17 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onEnterViewer }) => {
                     </div>
                   </div>
 
-                  {messages}
+                  {authError && (
+                    <div className="bg-red-50 text-red-700 text-xs p-3 rounded-xl border border-red-200 flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                      <span className="font-semibold leading-tight">{authError}</span>
+                    </div>
+                  )}
 
                   <button
                     type="submit"
                     disabled={isLoggingIn}
-                    className="w-full bg-[#0B2B5C] hover:bg-blue-900 text-white font-bold py-3 px-4 rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.98]"
+                    className="w-full bg-fcs-navy hover:bg-blue-800 text-white font-bold py-3 px-4 rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.98]"
                   >
                     {isLoggingIn ? (
                       <>
@@ -317,17 +192,16 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onEnterViewer }) => {
 
                   <div className="text-center pt-3 border-t border-slate-100">
                     <p className="text-xs text-slate-500 mb-2">
-                      ¿Primer acceso u olvidaste tu contraseña?{" "}
-                      <button
-                        type="button"
-                        onClick={onReset}
-                        disabled={isLoggingIn}
-                        className="text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2 disabled:opacity-50"
+                      ¿Olvidaste tu contraseña?{" "}
+                      <a
+                        href="https://saludinteligente.mx/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2"
                       >
-                        Crear o restablecer contraseña
-                      </button>
+                        Recupérala en Salud Inteligente
+                      </a>
                     </p>
-                    <p className="text-[11px] text-slate-400">Escribe tu correo arriba y te enviaremos un enlace.</p>
                   </div>
                 </form>
               </div>
@@ -342,7 +216,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({ onEnterViewer }) => {
             </p>
             <button
               onClick={() => setActiveTab("login")}
-              className="px-4 py-2 bg-[#0B2B5C] text-white rounded-xl text-xs font-bold"
+              className="px-4 py-2 bg-fcs-navy text-white rounded-xl text-xs font-bold"
             >
               Volver al inicio de sesión
             </button>

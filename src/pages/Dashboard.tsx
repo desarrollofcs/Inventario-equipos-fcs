@@ -10,10 +10,7 @@ import { db } from '../lib/firebase';
 import { apiFetch } from '../services/apiClient';
 import { 
   Monitor, 
-  CheckCircle, 
   AlertTriangle, 
-  Wrench, 
-  XOctagon, 
   Users, 
   Clock,
   ShieldCheck,
@@ -29,9 +26,7 @@ import {
   Bot,
   ChevronRight,
   ArrowRight,
-  MoreVertical,
   LayoutDashboard,
-  PackageCheck
 } from 'lucide-react';
 import { ActivityDashboard } from '../components/ActivityDashboard';
 import { Equipo, Usuario, Alerta } from '../types';
@@ -45,175 +40,51 @@ import {
   filterTicketsByScope, 
   canUserExport 
 } from '../lib/permissions';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import * as XLSX from 'xlsx';
 import Markdown from 'react-markdown';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 import { PieChart, Pie, Cell, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 
-interface StatCardProps {
-  title: string;
-  value: number;
-  icon: React.ReactNode;
-  color: string;
-  subtext: string;
-  barColor: string;
-  percentage: number;
-  isActive?: boolean;
-  onClick?: () => void;
+interface DistributionListProps {
+  data: { name: string; value: number; color?: string }[];
 }
 
-function StatCard({ title, value, icon, color, subtext, barColor, percentage, isActive, onClick }: StatCardProps) {
-  return (
-    <motion.div 
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -4, scale: 1.01 }}
-      transition={{ type: "spring", stiffness: 350, damping: 25 }}
-      onClick={onClick}
-      className={cn(
-        "rounded-2xl bg-white dark:bg-slate-900 p-5 shadow-[0_1px_3px_0_rgba(0,0,0,0.05)] border transition-all duration-300 cursor-pointer overflow-hidden flex flex-col justify-between min-h-[140px]",
-        isActive 
-          ? "ring-2 ring-blue-500 border-blue-500 bg-blue-50/10 dark:bg-blue-950/20 shadow-md shadow-blue-100/10" 
-          : "border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-xs"
-      )}
-    >
-      <div>
-        <div className="flex items-start justify-between">
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{title}</p>
-            <h3 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none mt-1">{value}</h3>
-          </div>
-          <div className={cn("flex h-11 w-11 items-center justify-center rounded-2xl shadow-xs shrink-0", color)}>
-            {React.cloneElement(icon as React.ReactElement<any>, { size: 20 })}
-          </div>
-        </div>
-      </div>
-      <div className="mt-4">
-        <p className="text-[11px] font-medium text-slate-400 dark:text-slate-450">{subtext}</p>
-        <div className="w-full h-1 bg-slate-100 dark:bg-slate-800 rounded-full mt-2 overflow-hidden">
-          <div 
-            className={cn("h-full transition-all duration-500", barColor)} 
-            style={{ width: `${Math.max(3, Math.min(100, percentage))}%` }}
-          ></div>
-        </div>
-      </div>
-    </motion.div>
-  );
-}
+/** Barras horizontales ordenadas de mayor a menor; "Otros" siempre en gris. */
+function DistributionList({ data }: DistributionListProps) {
+  const items = [...data].filter(d => d.value > 0).sort((a, b) => b.value - a.value);
+  const total = items.reduce((sum, d) => sum + d.value, 0);
+  const max = Math.max(1, ...items.map(d => d.value));
 
-interface DoughnutChartProps {
-  data: { name: string; value: number; color: string }[];
-  totalLabel: string;
-}
-
-function DoughnutChart({ data, totalLabel }: DoughnutChartProps) {
-  const total = data.reduce((sum, item) => sum + item.value, 0);
-  const cx = 50;
-  const cy = 50;
-  const radius = 35;
-  const strokeWidth = 9;
-
-  // Track current angle in radians. Start at the top (12 o'clock), which is -Math.PI / 2
-  let currentAngle = -Math.PI / 2;
-
-  const activeItems = data.filter(item => item.value > 0);
-  const activeCount = activeItems.length;
-
-  // Dynamic gap in radians: 2 degrees between multiple active segments
-  const gapAngle = activeCount > 1 ? (2 * Math.PI / 180) : 0;
+  if (total === 0) {
+    return <p className="py-6 text-sm text-slate-500 dark:text-slate-400">Aún no hay equipos registrados.</p>;
+  }
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-6 justify-between flex-1 w-full">
-      {/* Chart SVG */}
-      <div className="relative w-32 h-32 flex items-center justify-center shrink-0">
-        <svg viewBox="0 0 100 100" className="w-full h-full">
-          {/* Background circle */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={radius}
-            fill="transparent"
-            stroke="#f1f5f9"
-            className="dark:stroke-slate-800"
-            strokeWidth={strokeWidth}
-          />
-          {/* Segments */}
-          {total > 0 && activeItems.map((item, index) => {
-            const percent = item.value / total;
-            const itemAngle = percent * 2 * Math.PI;
-
-            // Start angle for this slice
-            const startAngle = currentAngle;
-            
-            // End angle, subtracted by gap, keeping a minimum angle of 0.04 radians to keep tiny segments visible
-            const endAngle = activeCount > 1
-              ? Math.max(startAngle + 0.04, startAngle + itemAngle - gapAngle)
-              : startAngle + itemAngle;
-
-            // Advance current angle for the next segment
-            currentAngle += itemAngle;
-
-            // Construct the perfect SVG arc path
-            let pathData = "";
-            const diff = endAngle - startAngle;
-
-            if (diff >= 2 * Math.PI - 0.001) {
-              // Full circle (100% on one category)
-              const x1 = cx + radius * Math.cos(startAngle);
-              const y1 = cy + radius * Math.sin(startAngle);
-              const midAngle = startAngle + Math.PI;
-              const xMid = cx + radius * Math.cos(midAngle);
-              const yMid = cy + radius * Math.sin(midAngle);
-              pathData = `M ${x1} ${y1} A ${radius} ${radius} 0 1 1 ${xMid} ${yMid} A ${radius} ${radius} 0 1 1 ${x1} ${y1}`;
-            } else {
-              const x1 = cx + radius * Math.cos(startAngle);
-              const y1 = cy + radius * Math.sin(startAngle);
-              const x2 = cx + radius * Math.cos(endAngle);
-              const y2 = cy + radius * Math.sin(endAngle);
-              const largeArcFlag = diff > Math.PI ? 1 : 0;
-              pathData = `M ${x1} ${y1} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${x2} ${y2}`;
-            }
-
-            return (
-              <path
-                key={index}
-                d={pathData}
-                fill="none"
-                stroke={item.color}
-                strokeWidth={strokeWidth}
-                strokeLinecap="butt"
-                className="transition-all duration-500 ease-out"
-              />
-            );
-          })}
-        </svg>
-        {/* Center Text */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-2xl font-black text-slate-900 dark:text-white leading-none">{total}</span>
-          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mt-1">{totalLabel}</span>
-        </div>
-      </div>
-
-      {/* Custom Styled Legends */}
-      <div className="flex-1 space-y-2.5 w-full">
-        {data.map((item, index) => {
-          const percentage = total > 0 ? Math.round((item.value / total) * 1000) / 10 : 0;
-          return (
-            <div key={index} className="flex items-center justify-between text-xs font-medium">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                <span className="text-slate-500 dark:text-slate-400 font-semibold truncate max-w-[120px]">{item.name}</span>
-              </div>
-              <span className="text-slate-900 dark:text-white font-extrabold whitespace-nowrap">
-                {item.value} <span className="text-slate-400 dark:text-slate-500 font-normal">({percentage}%)</span>
+    <ul className="space-y-4">
+      {items.map(item => {
+        const pct = Math.round((item.value / total) * 100);
+        const isOther = item.name.toLowerCase() === 'otros';
+        return (
+          <li key={item.name}>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="font-medium text-slate-700 dark:text-slate-300 truncate">{item.name}</span>
+              <span className="shrink-0 tabular-nums font-semibold text-slate-900 dark:text-white">
+                {item.value}
+                <span className="ml-1.5 text-xs font-normal text-slate-450 dark:text-slate-500">{pct}%</span>
               </span>
             </div>
-          );
-        })}
-      </div>
-    </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className={cn("h-full rounded-full", isOther ? "bg-slate-300 dark:bg-slate-600" : "bg-blue-600 dark:bg-blue-500")}
+                style={{ width: `${(item.value / max) * 100}%` }}
+              />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -311,6 +182,7 @@ function RechartsCustomTooltip({ active, payload }: RechartsCustomTooltipProps) 
 export default function Dashboard() {
   const { isSupport, isAdmin, userData, user, canExport } = useAuth();
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   const [rawEquipos, setRawEquipos] = useState<Equipo[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [rawAlertas, setRawAlertas] = useState<Alerta[]>([]);
@@ -367,69 +239,6 @@ export default function Dashboard() {
   const unassignedCount = equipos.filter(e => 
     e.estado === 'Disponible' && (!e.usuarioAsignadoNombre || e.usuarioAsignadoNombre.trim() === '' || e.usuarioAsignadoNombre.toLowerCase() === 'no asignado')
   ).length;
-
-  const stats = [
-    { 
-      title: 'Total Equipos', 
-      value: equipos.length, 
-      subtext: '100% del inventario',
-      icon: <Monitor />, 
-      color: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400', 
-      barColor: 'bg-blue-600',
-      percentage: 100,
-      filterKey: 'Todos' 
-    },
-    { 
-      title: 'Disponibles', 
-      value: equipos.filter(e => e.estado === 'Disponible').length, 
-      subtext: `${equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'Disponible').length / equipos.length) * 100) : 0}% listos para entrega`,
-      icon: <PackageCheck />, 
-      color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400', 
-      barColor: 'bg-emerald-500',
-      percentage: equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'Disponible').length / equipos.length) * 100) : 0,
-      filterKey: 'Disponible' 
-    },
-    { 
-      title: 'En uso', 
-      value: equipos.filter(e => e.estado === 'En uso').length, 
-      subtext: `${equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En uso').length / equipos.length) * 100) : 0}% del inventario`,
-      icon: <CheckCircle />, 
-      color: 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-400', 
-      barColor: 'bg-sky-500',
-      percentage: equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En uso').length / equipos.length) * 100) : 0,
-      filterKey: 'En uso' 
-    },
-    { 
-      title: 'En reparación', 
-      value: equipos.filter(e => e.estado === 'En reparación').length, 
-      subtext: `${equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En reparación').length / equipos.length) * 100) : 0}% del inventario`, 
-      icon: <Wrench />, 
-      color: 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400', 
-      barColor: 'bg-amber-600',
-      percentage: equipos.length > 0 ? Math.round((equipos.filter(e => e.estado === 'En reparación').length / equipos.length) * 100) : 0,
-      filterKey: 'En reparación' 
-    },
-    { 
-      title: 'Garantías por Vencer', 
-      value: expiringGarantiasCount, 
-      subtext: 'Próximos 30 días', 
-      icon: <ShieldCheck />, 
-      color: 'bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400', 
-      barColor: 'bg-purple-600',
-      percentage: equipos.length > 0 ? Math.round((expiringGarantiasCount / equipos.length) * 100) : 0,
-      filterKey: 'GarantiasVencer' 
-    },
-    { 
-      title: 'Tickets Pendientes', 
-      value: pendingTicketsCount, 
-      subtext: 'Abiertos o en proceso', 
-      icon: <AlertTriangle />, 
-      color: 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400', 
-      barColor: 'bg-red-600',
-      percentage: tickets.length > 0 ? Math.round((pendingTicketsCount / tickets.length) * 100) : 0,
-      filterKey: 'TicketsPendientes' 
-    }
-  ];
 
   // AI Interpretation States
   const [isInterpretModalOpen, setIsInterpretModalOpen] = useState(false);
@@ -663,6 +472,58 @@ export default function Dashboard() {
     { name: 'Otros', value: otrosCount, color: '#94a3b8' }
   ];
 
+  const estadoSegments = [
+    { key: 'En uso', label: 'En uso', value: enUsoCount, color: 'bg-blue-600 dark:bg-blue-500' },
+    { key: 'Disponible', label: 'Disponibles', value: disponibleCount, color: 'bg-emerald-500' },
+    { key: 'En reparación', label: 'En reparación', value: enReparacionCount, color: 'bg-amber-500' },
+    { key: 'Dado de baja', label: 'Dados de baja', value: dadoDeBajaCount, color: 'bg-slate-350 dark:bg-slate-600' }
+  ];
+
+  const filtroLabels: Record<string, string> = {
+    'Asignados': 'Asignados',
+    'ConAlertas': 'Con alertas',
+    'GarantiaOK': 'Garantía vigente',
+    'GarantiasVencer': 'Garantías por vencer',
+    'TicketsPendientes': 'Tickets pendientes',
+    'AlertasCriticas': 'Alertas críticas'
+  };
+  const filtroLabel = filtroLabels[filterEstado] || filterEstado;
+
+  const atencionItems = [
+    {
+      label: 'Garantías por vencer',
+      hint: 'Próximos 30 días',
+      value: expiringGarantiasCount,
+      icon: <ShieldCheck size={18} />,
+      tone: 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400',
+      onClick: () => setFilterEstado('GarantiasVencer')
+    },
+    {
+      label: 'Tickets pendientes',
+      hint: 'Abiertos o en proceso',
+      value: pendingTicketsCount,
+      icon: <AlertTriangle size={18} />,
+      tone: 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400',
+      onClick: () => setFilterEstado('TicketsPendientes')
+    },
+    {
+      label: 'Mantenimientos pendientes',
+      hint: 'Revisión pendiente',
+      value: pendingMantenimientosCount,
+      icon: <Clock size={18} />,
+      tone: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400',
+      onClick: () => navigate('/alertas')
+    },
+    {
+      label: 'Equipos sin usuario',
+      hint: 'Asignación requerida',
+      value: unassignedCount,
+      icon: <Users size={18} />,
+      tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+      onClick: () => navigate('/alertas')
+    }
+  ];
+
   // Recharts Data Calculations
   const typeCounts: Record<string, number> = {};
   equipos.forEach(e => {
@@ -717,23 +578,23 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-8 pb-12">
-      {/* Welcome Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Encabezado */}
+      <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
         <div>
-          <h2 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Dashboard</h2>
-          <p className="mt-1 text-slate-500 dark:text-slate-400 text-sm italic">Resumen general de tu inventario de TI.</p>
+          <h2 className="text-[34px] leading-none font-bold text-slate-900 dark:text-white">Dashboard</h2>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Resumen general de tu inventario de TI.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button 
             onClick={handleAiInterpretation}
-            className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 hover:shadow-md text-white px-4 py-2 text-sm font-bold transition-all cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-2 rounded-xl bg-fcs-navy hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white px-4 py-2.5 text-sm font-semibold shadow-md transition-colors cursor-pointer"
           >
             <Sparkles size={16} />
             Interpretación con IA
           </button>
           <button 
             onClick={exportToExcel}
-            className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-350 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300 shadow-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <FileSpreadsheet size={16} />
             Exportar Excel
@@ -741,37 +602,35 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* View Switcher Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+      {/* Selector de vista */}
+      <div role="tablist" aria-label="Vista del dashboard" className="inline-flex rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-200/50 dark:bg-slate-900 p-1">
         <button
+          role="tab"
+          aria-selected={dashboardView === 'general'}
           onClick={() => setDashboardView('general')}
           className={cn(
-            "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer",
+            "inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
             dashboardView === 'general'
-              ? "bg-blue-600 text-white shadow-sm"
-              : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-350 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800"
+              ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+              : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
           )}
         >
           <LayoutDashboard size={15} />
-          <span>Vista General</span>
+          Vista general
         </button>
         <button
+          role="tab"
+          aria-selected={dashboardView === 'actividad'}
           onClick={() => setDashboardView('actividad')}
           className={cn(
-            "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer relative",
+            "inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
             dashboardView === 'actividad'
-              ? "bg-blue-600 text-white shadow-sm"
-              : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-350 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800"
+              ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+              : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
           )}
         >
-          <TrendingUp size={15} className={dashboardView === 'actividad' ? 'text-white' : 'text-emerald-500'} />
-          <span>Dashboard de Actividad (Recharts)</span>
-          <span className={cn(
-            "px-1.5 py-0.5 text-[9px] rounded-full font-extrabold uppercase",
-            dashboardView === 'actividad' ? "bg-white/20 text-white" : "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
-          )}>
-            Nuevo
-          </span>
+          <TrendingUp size={15} />
+          Actividad
         </button>
       </div>
 
@@ -779,297 +638,276 @@ export default function Dashboard() {
         <ActivityDashboard equipos={equipos} />
       ) : (
         <>
-          {/* Quick link banner to Activity Dashboard */}
-          <div 
-            onClick={() => setDashboardView('actividad')}
-            className="flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-blue-50 via-indigo-50 to-slate-50 dark:from-blue-950/30 dark:via-indigo-950/20 dark:to-slate-900/40 border border-blue-100 dark:border-blue-900/40 hover:border-blue-300 dark:hover:border-blue-700 transition-all cursor-pointer group shadow-2xs"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="h-10 w-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
-                <TrendingUp size={20} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-xs font-extrabold text-slate-900 dark:text-white">Nuevo Dashboard de Actividad Interactivo</h4>
-                  <span className="text-[10px] bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-extrabold px-2 py-0.5 rounded-full uppercase">Recharts</span>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Visualiza la distribución de equipos asignados vs. disponibles y el crecimiento del inventario en los últimos 6 meses.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 group-hover:translate-x-1 transition-transform shrink-0">
-              <span>Ver Gráficos</span>
-              <ArrowRight size={14} />
-            </div>
-          </div>
-
-          {/* Stats Grid */}
-          <div className="grid gap-4 sm:gap-6 grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
-        {stats.map((stat, i) => (
-          <StatCard 
-            key={i} 
-            title={stat.title} 
-            value={stat.value} 
-            icon={stat.icon} 
-            color={stat.color} 
-            subtext={stat.subtext}
-            barColor={stat.barColor}
-            percentage={stat.percentage}
-            isActive={filterEstado === stat.filterKey}
-            onClick={() => setFilterEstado(stat.filterKey)}
-          />
-        ))}
-      </div>
-
-      {/* Middle Grid: Charts and Alerts */}
-      <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
-        {/* Card 1: Equipos por Estado */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-6 shadow-[0_1px_3px_0_rgba(0,0,0,0.05)] flex flex-col min-h-[220px]">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm">Equipos por Estado</h3>
-            <select className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2.5 py-1.5 rounded-lg border-none focus:outline-none cursor-pointer font-semibold">
-              <option>Este mes</option>
-            </select>
-          </div>
-          <div className="flex items-center justify-center flex-1">
-            <DoughnutChart data={estadoData} totalLabel="Total" />
-          </div>
-        </div>
-
-        {/* Card 2: Equipos por Marca */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-6 shadow-[0_1px_3px_0_rgba(0,0,0,0.05)] flex flex-col min-h-[220px]">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm">Equipos por Marca</h3>
-            <select className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2.5 py-1.5 rounded-lg border-none focus:outline-none cursor-pointer font-semibold">
-              <option>Este mes</option>
-            </select>
-          </div>
-          <div className="flex items-center justify-center flex-1">
-            <DoughnutChart data={marcaData} totalLabel="Total" />
-          </div>
-        </div>
-
-        {/* Card 3: Alertas Recientes */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-6 shadow-[0_1px_3px_0_rgba(0,0,0,0.05)] flex flex-col">
-          <div className="flex justify-between items-center mb-5">
-            <h3 className="font-bold text-slate-800 dark:text-slate-100 text-sm">Alertas Recientes</h3>
-            <button onClick={() => navigate('/alertas')} className="text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors cursor-pointer">
-              Ver todas
-            </button>
-          </div>
-          <div className="space-y-4 flex-1 flex flex-col justify-center">
-            {/* Item 1 */}
-            <div onClick={() => navigate('/alertas')} className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50/50 dark:hover:bg-slate-800/40 cursor-pointer transition-all duration-200">
-              <div className="flex items-center gap-3">
-                <div className="h-11 w-11 rounded-2xl bg-amber-50 text-amber-500 dark:bg-amber-950/40 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <ShieldCheck size={20} />
-                </div>
+          <div className="grid gap-6 lg:grid-cols-3">
+            {/* Inventario total: cifra principal y composición por estado */}
+            <section aria-labelledby="inventario-total" className="lg:col-span-2 flex flex-col rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm">
+              <div className="mb-9 flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">{expiringGarantiasCount} garantías por vencer</p>
-                  <p className="text-[11px] font-medium text-slate-400 mt-0.5">Próximos 30 días</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-slate-300 dark:text-slate-600" />
-            </div>
-
-            {/* Item 2 */}
-            <div onClick={() => navigate('/alertas')} className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50/50 dark:hover:bg-slate-800/40 cursor-pointer transition-all duration-200">
-              <div className="flex items-center gap-3">
-                <div className="h-11 w-11 rounded-2xl bg-purple-50 text-purple-500 dark:bg-purple-950/40 dark:text-purple-400 flex items-center justify-center shrink-0">
-                  <Clock size={20} />
-                </div>
-                <div>
-                  <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">{pendingMantenimientosCount} mantenimientos pendientes</p>
-                  <p className="text-[11px] font-medium text-slate-400 mt-0.5">Revisión pendiente</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-slate-300 dark:text-slate-600" />
-            </div>
-
-            {/* Item 3 */}
-            <div onClick={() => navigate('/alertas')} className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50/50 dark:hover:bg-slate-800/40 cursor-pointer transition-all duration-200">
-              <div className="flex items-center gap-3">
-                <div className="h-11 w-11 rounded-2xl bg-red-50 text-red-500 dark:bg-red-950/40 dark:text-red-400 flex items-center justify-center shrink-0">
-                  <AlertTriangle size={20} />
-                </div>
-                <div>
-                  <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">{unassignedCount} equipos sin usuario asignado</p>
-                  <p className="text-[11px] font-medium text-slate-400 mt-0.5">Asignación requerida</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-slate-300 dark:text-slate-600" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-
-
-      {/* Main Content Area: Recent Equipments */}
-      <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_1px_3px_0_rgba(0,0,0,0.05)] overflow-hidden flex flex-col">
-        <div className="border-b border-slate-50 dark:border-slate-800/60 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h3 className="font-bold text-slate-800 dark:text-slate-100">Equipos Recientes</h3>
-            {filterEstado !== 'Todos' && (
-              <span className="flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50 dark:bg-blue-900/30 dark:text-blue-350 px-3 py-1 rounded-full border border-blue-100/60">
-                Filtro: {
-                  filterEstado === 'Asignados' ? 'Asignados' : 
-                  filterEstado === 'ConAlertas' ? 'Con Alertas' : 
-                  filterEstado === 'GarantiaOK' ? 'Garantía OK' : 
-                  filterEstado === 'GarantiasVencer' ? 'Garantías por Vencer' :
-                  filterEstado === 'TicketsPendientes' ? 'Tickets Pendientes' :
-                  filterEstado === 'AlertasCriticas' ? 'Alertas Críticas' : 
-                  filterEstado
-                }
-                <button 
-                  onClick={() => setFilterEstado('Todos')}
-                  className="hover:bg-blue-100 dark:hover:bg-blue-800 p-0.5 rounded-full transition-colors cursor-pointer text-blue-500 hover:text-blue-700"
-                  title="Quitar filtro"
-                >
-                  <X size={12} />
-                </button>
-              </span>
-            )}
-          </div>
-          
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-              <input 
-                type="text" 
-                placeholder="Filtrar por marca o modelo..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="rounded-full border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 dark:text-white pl-10 pr-4 py-2 text-xs focus:ring-1 focus:ring-blue-500 outline-none w-full md:w-60 font-medium"
-              />
-            </div>
-            
-            <select 
-              value={filterEstado}
-              onChange={(e) => setFilterEstado(e.target.value)}
-              className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-600 dark:text-slate-350 font-semibold focus:outline-none transition-all cursor-pointer"
-            >
-              <option value="Todos">Todos los equipos</option>
-              <option value="Disponible">Disponible</option>
-              <option value="En uso">En uso</option>
-              <option value="En reparación">En reparación</option>
-              <option value="Dado de baja">Dado de baja</option>
-              <option value="Asignados">Equipos Asignados</option>
-              <option value="ConAlertas">Equipos con Alertas Activas</option>
-              <option value="GarantiaOK">Equipos con Garantía OK</option>
-              <option value="GarantiasVencer">Garantías por vencer (30 días)</option>
-              <option value="TicketsPendientes">Tickets Pendientes / En Reparación</option>
-              <option value="AlertasCriticas">Equipos con Alertas Críticas</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50/50 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 text-[11px] font-bold uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
-                <th className="px-6 py-4">Equipo</th>
-                <th className="px-6 py-4">Usuario / Área</th>
-                <th className="px-6 py-4">TAG / S.N.</th>
-                <th className="px-6 py-4">Garantía</th>
-                <th className="px-6 py-4">Estado</th>
-                <th className="px-6 py-4">Última actualización</th>
-                <th className="px-6 py-4 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
-              {filteredEquipos.slice(0, 6).map((equipo) => (
-                <tr key={equipo.id} className="hover:bg-slate-50/40 dark:hover:bg-slate-800/10 transition-colors group">
-                  {/* EQUIPO */}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/25 flex items-center justify-center text-slate-500 dark:text-slate-400 shrink-0 shadow-2xs">
-                        <Monitor size={18} />
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="text-sm font-extrabold text-slate-800 dark:text-slate-200 leading-tight">{equipo.marca} {equipo.modelo}</span>
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 font-medium">{equipo.procesador || 'Intel Core i7'}</span>
-                      </div>
-                    </div>
-                  </td>
-
-                  {/* USUARIO / AREA */}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex flex-col">
-                      <span className="text-sm font-bold text-slate-900 dark:text-white leading-tight">{equipo.usuarioAsignadoNombre || 'Disponible en Stock'}</span>
-                      <span className="text-xs text-slate-450 dark:text-slate-500 mt-0.5 font-medium">{equipo.area || 'Logística / Bodega'}</span>
-                    </div>
-                  </td>
-
-                  {/* TAG / S.N. */}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex flex-col">
-                      <span className="font-mono text-[11px] font-bold text-slate-700 bg-slate-100 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md border border-slate-200/40 dark:border-slate-700 block w-fit leading-none">
-                        {equipo.serviceTag || 'PW089WH4'}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-mono mt-1 leading-none">
-                        S/N: {equipo.numeroSerie || equipo.serviceTag || 'N/A'}
-                      </span>
-                    </div>
-                  </td>
-
-                  {/* GARANTIA */}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={cn(
-                      "text-[10px] px-2.5 py-1 rounded-full font-bold shadow-3xs",
-                      equipo.fechaVencimientoGarantia && new Date(equipo.fechaVencimientoGarantia) > new Date()
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-100/60 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-900/40"
-                        : "bg-red-50 text-red-700 border border-red-100/60 dark:bg-red-950/30 dark:text-red-400 dark:border-red-900/40"
-                    )}>
-                      {equipo.fechaVencimientoGarantia && new Date(equipo.fechaVencimientoGarantia) > new Date() ? 'Vigente' : 'Vencida'}
+                  <h3 id="inventario-total" className="text-sm font-semibold text-slate-500 dark:text-slate-400">Inventario total</h3>
+                  <button
+                    onClick={() => setFilterEstado('Todos')}
+                    className="mt-3 flex items-baseline gap-3 text-left cursor-pointer"
+                    title="Ver todos los equipos"
+                  >
+                    <span
+                      className="text-[72px] sm:text-[92px] leading-[0.8] font-bold text-fcs-navy dark:text-white tabular-nums"
+                      style={{ fontStretch: '75%', letterSpacing: '-0.035em' }}
+                    >
+                      {equipos.length.toLocaleString('es-MX')}
                     </span>
-                  </td>
+                    <span className="text-lg font-medium text-slate-500 dark:text-slate-400">equipos</span>
+                  </button>
+                </div>
+                {filterEstado !== 'Todos' && (
+                  <button
+                    onClick={() => setFilterEstado('Todos')}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors cursor-pointer"
+                  >
+                    Filtrando: {filtroLabel}
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
 
-                  {/* ESTADO */}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <span className={cn(
-                        "w-2 h-2 rounded-full",
-                        equipo.estado === 'En uso' ? 'bg-[#10b981]' :
-                        equipo.estado === 'Disponible' ? 'bg-[#3b82f6]' :
-                        equipo.estado === 'En reparación' ? 'bg-[#f59e0b]' : 'bg-[#ef4444]'
-                      )} />
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{equipo.estado}</span>
-                    </div>
-                  </td>
+              {/* Barra de composición */}
+              <motion.div
+                initial={reduceMotion ? false : { scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+                style={{ transformOrigin: 'left' }}
+                className="mt-auto flex h-4 w-full gap-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+              >
+                {estadoSegments.filter(s => s.value > 0).map(s => (
+                  <button
+                    key={s.key}
+                    onClick={() => setFilterEstado(filterEstado === s.key ? 'Todos' : s.key)}
+                    aria-label={`${s.label}: ${s.value}`}
+                    title={`${s.label}: ${s.value}`}
+                    className={cn(
+                      "h-full min-w-2 rounded-full transition-opacity cursor-pointer",
+                      s.color,
+                      filterEstado !== 'Todos' && filterEstado !== s.key && "opacity-25"
+                    )}
+                    style={{ flexGrow: s.value, flexBasis: 0 }}
+                  />
+                ))}
+              </motion.div>
 
-                  {/* ULTIMA ACTUALIZACION */}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="text-xs text-slate-400 dark:text-slate-500 font-mono font-medium">
-                      {(equipo as any).ultimaActualizacion ? formatDate((equipo as any).ultimaActualizacion) : '15/05/2024 10:30 AM'}
-                    </span>
-                  </td>
-
-                  {/* ACCIONES */}
-                  <td className="px-6 py-4 whitespace-nowrap text-right">
-                    <button className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
-                      <MoreVertical size={16} />
+              <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {estadoSegments.map(s => {
+                  const pct = equipos.length > 0 ? Math.round((s.value / equipos.length) * 100) : 0;
+                  const active = filterEstado === s.key;
+                  return (
+                    <button
+                      key={s.key}
+                      onClick={() => setFilterEstado(active ? 'Todos' : s.key)}
+                      aria-pressed={active}
+                      className={cn(
+                        "rounded-2xl border p-3.5 text-left transition-colors cursor-pointer",
+                        active
+                          ? "border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40"
+                          : "border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      )}
+                    >
+                      <span className="flex items-center gap-2 text-[13px] font-medium text-slate-600 dark:text-slate-400">
+                        <span className={cn("h-2.5 w-2.5 rounded-full", s.color)} />
+                        {s.label}
+                      </span>
+                      <span className="mt-1.5 flex items-baseline gap-1.5">
+                        <span className="text-[28px] leading-none font-bold text-slate-900 dark:text-white tabular-nums" style={{ fontStretch: '80%' }}>{s.value}</span>
+                        <span className="text-xs font-medium text-slate-450 dark:text-slate-500">{pct}%</span>
+                      </span>
                     </button>
-                  </td>
-                </tr>
-              ))}
-              {filteredEquipos.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="p-12 text-center text-slate-400 italic">No se encontraron equipos registrados.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                  );
+                })}
+              </div>
+            </section>
 
-        <button 
-          onClick={() => navigate('/equipos')} 
-          className="w-full text-center py-4 text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors flex items-center justify-center gap-1.5 border-t border-slate-100 dark:border-slate-800/60 cursor-pointer"
-        >
-          Ver todos los equipos <ArrowRight size={14} />
-        </button>
-      </div>
+            {/* Requiere atención */}
+            <section aria-labelledby="requiere-atencion" className="rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm flex flex-col">
+              <div className="flex items-center justify-between">
+                <h3 id="requiere-atencion" className="text-base font-bold text-slate-900 dark:text-white">Requiere atención</h3>
+                <button onClick={() => navigate('/alertas')} className="text-[13px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 cursor-pointer">
+                  Ver alertas
+                </button>
+              </div>
+              <ul className="mt-3 flex-1 divide-y divide-slate-100 dark:divide-slate-800">
+                {atencionItems.map(item => (
+                  <li key={item.label}>
+                    <button onClick={item.onClick} className="group flex w-full items-center gap-3.5 py-3.5 text-left cursor-pointer">
+                      <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", item.tone)}>
+                        {item.icon}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-slate-800 dark:text-slate-200">{item.label}</span>
+                        <span className="block text-xs text-slate-450 dark:text-slate-500">{item.hint}</span>
+                      </span>
+                      <span
+                        className={cn("text-2xl font-bold tabular-nums", item.value > 0 ? "text-slate-900 dark:text-white" : "text-slate-300 dark:text-slate-600")}
+                        style={{ fontStretch: '80%' }}
+                      >
+                        {item.value}
+                      </span>
+                      <ChevronRight size={16} className="text-slate-300 dark:text-slate-600 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-500" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          {/* Distribución */}
+          <div className="grid gap-6 md:grid-cols-2">
+            <section aria-labelledby="por-marca" className="rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+              <h3 id="por-marca" className="text-base font-bold text-slate-900 dark:text-white">Equipos por marca</h3>
+              <div className="mt-5">
+                <DistributionList data={marcaData} />
+              </div>
+            </section>
+            <section aria-labelledby="por-tipo" className="rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+              <h3 id="por-tipo" className="text-base font-bold text-slate-900 dark:text-white">Equipos por tipo</h3>
+              <div className="mt-5">
+                <DistributionList data={rechartsTypeData} />
+              </div>
+            </section>
+          </div>
+
+          {/* Equipos recientes */}
+          <section aria-labelledby="equipos-recientes" className="rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden flex flex-col">
+            <div className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <h3 id="equipos-recientes" className="text-base font-bold text-slate-900 dark:text-white">Equipos recientes</h3>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input 
+                    type="text" 
+                    aria-label="Filtrar por marca o modelo"
+                    placeholder="Filtrar por marca o modelo"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 dark:text-white pl-9 pr-4 py-2 text-[13px] placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-500/15 outline-none w-full md:w-60"
+                  />
+                </div>
+                <select 
+                  aria-label="Filtrar por estado"
+                  value={filterEstado}
+                  onChange={(e) => setFilterEstado(e.target.value)}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-700 dark:text-slate-300 font-medium focus:outline-none cursor-pointer"
+                >
+                  <option value="Todos">Todos los equipos</option>
+                  <option value="Disponible">Disponible</option>
+                  <option value="En uso">En uso</option>
+                  <option value="En reparación">En reparación</option>
+                  <option value="Dado de baja">Dado de baja</option>
+                  <option value="Asignados">Equipos asignados</option>
+                  <option value="ConAlertas">Con alertas activas</option>
+                  <option value="GarantiaOK">Garantía vigente</option>
+                  <option value="GarantiasVencer">Garantías por vencer (30 días)</option>
+                  <option value="TicketsPendientes">Tickets pendientes o en reparación</option>
+                  <option value="AlertasCriticas">Con alertas críticas</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-y border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/60 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <th scope="col" className="px-6 py-3">Equipo</th>
+                    <th scope="col" className="px-6 py-3">Usuario / área</th>
+                    <th scope="col" className="px-6 py-3">Tag / S.N.</th>
+                    <th scope="col" className="px-6 py-3">Garantía</th>
+                    <th scope="col" className="px-6 py-3">Estado</th>
+                    <th scope="col" className="px-6 py-3">Última actualización</th>
+                    <th scope="col" className="relative px-6 py-3"><span className="sr-only">Acciones</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {filteredEquipos.slice(0, 6).map((equipo) => {
+                    const garantiaVigente = !!equipo.fechaVencimientoGarantia && new Date(equipo.fechaVencimientoGarantia) > new Date();
+                    const ultimaActualizacion = (equipo as any).ultimaActualizacion;
+                    return (
+                      <tr key={equipo.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                              <Monitor size={18} />
+                            </div>
+                            <div className="flex flex-col">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">{equipo.marca} {equipo.modelo}</span>
+                              {equipo.procesador && (
+                                <span className="text-xs text-slate-450 dark:text-slate-500 mt-0.5">{equipo.procesador}</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex flex-col">
+                            <span className={cn("text-sm leading-tight", equipo.usuarioAsignadoNombre ? "font-semibold text-slate-900 dark:text-white" : "text-slate-450 dark:text-slate-500")}>
+                              {equipo.usuarioAsignadoNombre || 'Sin asignar'}
+                            </span>
+                            {equipo.area && <span className="text-xs text-slate-450 dark:text-slate-500 mt-0.5">{equipo.area}</span>}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex flex-col">
+                            <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{equipo.serviceTag || '—'}</span>
+                            {equipo.numeroSerie && equipo.numeroSerie !== equipo.serviceTag && (
+                              <span className="text-xs text-slate-450 dark:text-slate-500 mt-0.5 tabular-nums">S/N {equipo.numeroSerie}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <span className={cn(
+                            "text-xs px-2.5 py-1 rounded-full font-semibold",
+                            garantiaVigente
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400"
+                              : "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
+                          )}>
+                            {garantiaVigente ? 'Vigente' : 'Vencida'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span className={cn("h-2 w-2 rounded-full", estadoSegments.find(s => s.key === equipo.estado)?.color || 'bg-slate-300')} />
+                            <span className="text-[13px] font-medium text-slate-700 dark:text-slate-300">{equipo.estado}</span>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <span className="text-[13px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            {ultimaActualizacion ? formatDate(ultimaActualizacion) : '—'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-right">
+                          <button
+                            onClick={() => navigate('/equipos')}
+                            aria-label={`Ver ${equipo.marca} ${equipo.modelo} en Equipos`}
+                            className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                          >
+                            <ChevronRight size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredEquipos.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                        No hay equipos que coincidan con este filtro.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <button 
+              onClick={() => navigate('/equipos')} 
+              className="w-full py-4 text-[13px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors flex items-center justify-center gap-1.5 border-t border-slate-100 dark:border-slate-800 cursor-pointer"
+            >
+              Ver todos los equipos <ArrowRight size={14} />
+            </button>
+          </section>
     </>
   )}
 

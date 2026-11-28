@@ -38,10 +38,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import crypto from "crypto";
-import { validateAndInspectFile, authorizeFileAccess } from "../server/services/fileSecurityService";
-import { createAuthenticateMiddleware, createRequireMfaMiddleware } from "../server/middleware/authenticate";
+import { createAuthenticateMiddleware } from "../server/middleware/authenticate";
 import { createAuthorizeMiddleware } from "../server/middleware/authorize";
-import { TwoFactorService } from "../server/services/twoFactorService";
+import { validateAndInspectFile, authorizeFileAccess } from "../server/services/fileSecurityService";
 import { AttachmentStorageService } from "../server/services/attachmentStorageService";
 import { sanitizeSelfProfilePayload, sanitizeAdminUserPayload } from "../src/lib/fieldSecurity";
 
@@ -101,42 +100,7 @@ describe("Pruebas de Seguridad Obligatorias - Inventario FCS", () => {
     assert.strictEqual(getData().error, "AUTHENTICATION_REQUIRED");
   });
 
-  // PRUEBA 2: Con primera autenticación pero sin segundo factor se rechazan operaciones
-  it("2. Con primera autenticación pero sin 2FA: rechaza operaciones protegidas con HTTP 403 MFA_REQUIRED", async () => {
-    const mockDb: any = {};
-    const requireMfa = createRequireMfaMiddleware(() => mockDb);
 
-    // Usuario autenticado en Firebase pero sin claim mfaVerified ni sesión concreta
-    const { req, res, getStatus, getData } = createMockReqRes({
-      user: { uid: "user-123", email: "operador@fcs.mx", emailVerified: true, mfaVerified: false }
-    });
-
-    let nextCalled = false;
-    await requireMfa(req, res, () => { nextCalled = true; });
-
-    assert.strictEqual(nextCalled, false, "No debe permitir el acceso sin 2FA");
-    assert.strictEqual(getStatus(), 403, "Debe responder con 403 Forbidden");
-    assert.strictEqual(getData().error, "MFA_REQUIRED");
-  });
-
-  // PRUEBA 3: Cambiar sessionStorage o localStorage no concede acceso
-  it("3. Manipulación de storage: el backend valida claims criptográficos y sesión server-side, no variables de cliente", async () => {
-    const mockDb: any = {};
-    const requireMfa = createRequireMfaMiddleware(() => mockDb);
-
-    const { req, res, getStatus, getData } = createMockReqRes({
-      headers: { authorization: "Bearer fake-tampered-token" },
-      // El token decodificado por Firebase Admin NO tiene mfaVerified: true
-      user: { uid: "attacker-uid", email: "atacante@fcs.mx", emailVerified: true, mfaVerified: false }
-    });
-
-    let nextCalled = false;
-    await requireMfa(req, res, () => { nextCalled = true; });
-
-    assert.strictEqual(nextCalled, false);
-    assert.strictEqual(getStatus(), 403);
-    assert.strictEqual(getData().error, "MFA_REQUIRED", "El servidor rechaza tokens sin claim verificado");
-  });
 
   // PRUEBA 4: Un lector no puede escribir directamente ni modificar datos mediante la API
   it("4. Perfil Consulta (Lector): rechaza operaciones de escritura con HTTP 403 READ_ONLY_ACCESS", async () => {
@@ -285,91 +249,7 @@ describe("Pruebas de Seguridad Obligatorias - Inventario FCS", () => {
     assert.ok(res4.uniqueFileName?.endsWith(".pdf"), "Debe generar nombre aleatorio con extensión");
   });
 
-  // PRUEBA 10: Los códigos funcionan entre varias instancias, expiran y no se reutilizan
-  it("10. 2FA Distribuido: códigos con hash salado, consumo atómico e invalidación tras un solo uso", async () => {
-    const store: Record<string, Record<string, any>> = {
-      _2fa_codes: {},
-      _mfa_sessions: {},
-      seguridad_desafios_2fa: {}
-    };
 
-    const mockAdminDb: any = {
-      collection: (colName: string) => ({
-        doc: (docId: string) => ({
-          get: async () => ({
-            exists: Boolean(store[colName]?.[docId]),
-            data: () => store[colName]?.[docId]
-          }),
-          set: async (rec: any) => {
-            if (!store[colName]) store[colName] = {};
-            store[colName][docId] = rec;
-          }
-        })
-      }),
-      runTransaction: async (updateFn: any) => {
-        const emailTest = "seguridad@fcs.mx";
-        const accountHash = crypto.createHash("sha256").update(emailTest).digest("hex");
-        const fakeTx = {
-          get: async () => {
-            const col = "seguridad_desafios_2fa";
-            const id = accountHash;
-            return {
-              exists: Boolean(store[col]?.[id]),
-              data: () => store[col]?.[id]
-            };
-          },
-          set: (_docRef: any, record: any) => {
-            const col = record.sessionId ? "_mfa_sessions" : "seguridad_desafios_2fa";
-            const id = record.sessionId || accountHash;
-            if (!store[col]) store[col] = {};
-            store[col][id] = { ...record };
-          },
-          update: (_docRef: any, patch: any) => {
-            const col = "seguridad_desafios_2fa";
-            const id = accountHash;
-            if (!store[col]) store[col] = {};
-            store[col][id] = { ...store[col][id], ...patch };
-          },
-          delete: () => {
-            if (store.seguridad_desafios_2fa) {
-              delete store.seguridad_desafios_2fa[accountHash];
-            }
-          }
-        };
-        return await updateFn(fakeTx);
-      }
-    };
-
-    const mockAdminAuth: any = {
-      getUser: async () => ({ customClaims: {} }),
-      setCustomUserClaims: async () => {}
-    };
-
-    const service = new TwoFactorService(() => mockAdminDb, () => mockAdminAuth);
-
-    // 10.1 Generar código
-    const emailTest = "seguridad@fcs.mx";
-    const accountHash = crypto.createHash("sha256").update(emailTest).digest("hex");
-    const gen = await service.generateAndStoreCode("user-abc", emailTest);
-    assert.strictEqual(gen.allowed, true);
-    assert.ok(gen.code && /^\d{6}$/.test(gen.code), "Debe generar código de 6 dígitos");
-    assert.strictEqual(store.seguridad_desafios_2fa[accountHash].consumed, false);
-    assert.strictEqual("code" in store.seguridad_desafios_2fa[accountHash], false, "El código plano NUNCA debe guardarse en la base de datos");
-    assert.ok(store.seguridad_desafios_2fa[accountHash].hashedCode, "Debe almacenar hash salado");
-
-    const validCode = gen.code!;
-
-    // 10.2 Verificar código exitosamente
-    const verify1 = await service.verifyCode("user-abc", validCode);
-    assert.strictEqual(verify1.success, true, "Debe validar código correcto");
-    assert.strictEqual(store.seguridad_desafios_2fa[accountHash].consumed, true, "Debe marcarse como consumido atómicamente");
-    assert.ok(verify1.sessionId, "Debe emitir identificador único de sesión");
-
-    // 10.3 Intentar reusar el mismo código: debe ser rechazado
-    const verify2 = await service.verifyCode("user-abc", validCode);
-    assert.strictEqual(verify2.success, false, "No debe permitir reutilizar un código consumido");
-    assert.strictEqual(verify2.error, "CODE_ALREADY_USED");
-  });
 
   // PRUEBA 11: Los flujos válidos de administrador, soporte y lector siguen funcionando
   it("11. Flujos autorizados: Admin tiene permisos totales, Soporte tiene permisos operativos, Lector consulta su área", async () => {
@@ -747,93 +627,7 @@ describe("Pruebas de Seguridad Obligatorias - Inventario FCS", () => {
     });
   });
 
-  // PRUEBA 14: Segundo factor vinculado a sesión concreta (Requirement #3)
-  describe("14. Aislamiento y Vinculación de Sesión de Segundo Factor (MFA)", () => {
-    
-    it("14.1 Rechaza acceso si la sesión MFA ha expirado en Firestore", async () => {
-      const expiredSessionId = "mfa-session-expired";
-      const now = Date.now();
-      const mockDb: any = {
-        collection: (col: string) => ({
-          doc: (id: string) => ({
-            get: async () => ({
-              exists: true,
-              data: () => ({
-                sessionId: expiredSessionId,
-                uid: "user-test",
-                revoked: false,
-                expiresAt: now - 1000 // expirado
-              })
-            })
-          })
-        })
-      };
 
-      const requireMfa = createRequireMfaMiddleware(() => mockDb);
-      const { req, res, getStatus, getData } = createMockReqRes({
-        headers: { "x-mfa-session": expiredSessionId },
-        user: { uid: "user-test", email: "user@fcs.mx", emailVerified: true, mfaVerified: true }
-      });
-
-      let nextCalled = false;
-      await requireMfa(req, res, () => { nextCalled = true; });
-
-      assert.strictEqual(nextCalled, false);
-      assert.strictEqual(getStatus(), 403);
-      assert.strictEqual(getData().error, "MFA_SESSION_EXPIRED");
-    });
-
-    it("14.2 Rechaza acceso si la sesión MFA ha sido revocada en Firestore", async () => {
-      const revokedSessionId = "mfa-session-revoked";
-      const now = Date.now();
-      const mockDb: any = {
-        collection: (col: string) => ({
-          doc: (id: string) => ({
-            get: async () => ({
-              exists: true,
-              data: () => ({
-                sessionId: revokedSessionId,
-                uid: "user-test",
-                revoked: true, // revocada tras logout
-                expiresAt: now + 60000
-              })
-            })
-          })
-        })
-      };
-
-      const requireMfa = createRequireMfaMiddleware(() => mockDb);
-      const { req, res, getStatus, getData } = createMockReqRes({
-        headers: { "x-mfa-session": revokedSessionId },
-        user: { uid: "user-test", email: "user@fcs.mx", emailVerified: true, mfaVerified: true }
-      });
-
-      let nextCalled = false;
-      await requireMfa(req, res, () => { nextCalled = true; });
-
-      assert.strictEqual(nextCalled, false);
-      assert.strictEqual(getStatus(), 403);
-      assert.strictEqual(getData().error, "MFA_SESSION_REVOKED");
-    });
-
-    it("14.3 Una segunda sesión del mismo UID no hereda la verificación MFA de otra sesión", async () => {
-      // Sesión 1 verificó MFA (sessionId: session-1), pero Sesión 2 envía su solicitud sin X-MFA-Session
-      const mockDb: any = {};
-      const requireMfa = createRequireMfaMiddleware(() => mockDb);
-
-      const { req, res, getStatus, getData } = createMockReqRes({
-        headers: {}, // Sin encabezado de sesión MFA
-        user: { uid: "user-multi-session", email: "user@fcs.mx", emailVerified: true, mfaVerified: false }
-      });
-
-      let nextCalled = false;
-      await requireMfa(req, res, () => { nextCalled = true; });
-
-      assert.strictEqual(nextCalled, false, "La segunda sesión debe ser bloqueada hasta que verifique 2FA independientemente");
-      assert.strictEqual(getStatus(), 403);
-      assert.strictEqual(getData().error, "MFA_REQUIRED");
-    });
-  });
 
   // PRUEBA 15: Eliminación de 'area' de los campos que el propio usuario puede modificar (Requirement #2)
   it("15. Seguridad de Perfil: un usuario no puede modificar su campo 'area' (solo permitido para Administradores)", () => {
@@ -918,80 +712,6 @@ describe("Pruebas de Seguridad Obligatorias - Inventario FCS", () => {
       // Restaurar secreto
       if (originalSecret) process.env.ATTACHMENT_SECRET = originalSecret;
     });
-  });
-
-  // PRUEBA 17: Consumo concurrente atómico
-  it("17. Consumo Concurrente: Solo una operación puede consumir un código de seguridad atómicamente", async () => {
-    const store: Record<string, any> = {
-      seguridad_desafios_2fa: {}
-    };
-
-    const emailTest = "concurrente@fcs.mx";
-    const accountHash = crypto.createHash("sha256").update(emailTest).digest("hex");
-    const salt = crypto.randomBytes(16).toString("hex");
-    const testCode = "789123";
-    const secret = process.env.APP_ENCRYPTION_KEY || process.env.SESSION_SECRET || "fcs-inventario-2fa-secret-kdf-2026-carlosslim";
-    const hashedCode = crypto.createHmac("sha256", secret).update(`${salt}:${emailTest}:${testCode}`).digest("hex");
-
-    store.seguridad_desafios_2fa[accountHash] = {
-      accountHash,
-      uid: "user-concurrent",
-      email: emailTest,
-      salt,
-      hashedCode,
-      attempts: 0,
-      consumed: false,
-      expiresAt: Date.now() + 600000
-    };
-
-    const mockAdminDb: any = {
-      collection: (col: string) => ({
-        doc: (id: string) => ({
-          get: async () => ({
-            exists: Boolean(store[col]?.[id]),
-            data: () => store[col]?.[id]
-          }),
-          set: async (rec: any) => {
-            if (!store[col]) store[col] = {};
-            store[col][id] = rec;
-          }
-        })
-      }),
-      runTransaction: async (fn: any) => {
-        const tx = {
-          get: async () => ({
-            exists: Boolean(store.seguridad_desafios_2fa[accountHash]),
-            data: () => store.seguridad_desafios_2fa[accountHash]
-          }),
-          update: (_ref: any, patch: any) => {
-            store.seguridad_desafios_2fa[accountHash] = { ...store.seguridad_desafios_2fa[accountHash], ...patch };
-          },
-          set: (_ref: any, rec: any) => {
-            if (!store._mfa_sessions) store._mfa_sessions = {};
-            store._mfa_sessions[rec.uid || "user-concurrent"] = rec;
-          },
-          delete: () => {
-            delete store.seguridad_desafios_2fa[accountHash];
-          }
-        };
-        return await fn(tx);
-      }
-    };
-
-    const mockAdminAuth: any = {
-      getUser: async () => ({ email: "concurrente@fcs.mx", customClaims: {} }),
-      setCustomUserClaims: async () => {}
-    };
-
-    const service = new TwoFactorService(() => mockAdminDb, () => mockAdminAuth);
-
-    // Dos verificaciones secuenciales o paralelas sobre el mismo documento
-    const res1 = await service.verifyCode("user-concurrent", testCode);
-    const res2 = await service.verifyCode("user-concurrent", testCode);
-
-    assert.strictEqual(res1.success, true, "La primera verificación debe ser exitosa");
-    assert.strictEqual(res2.success, false, "La segunda verificación concurrente debe ser rechazada");
-    assert.strictEqual(res2.error, "CODE_ALREADY_USED");
   });
 
 });

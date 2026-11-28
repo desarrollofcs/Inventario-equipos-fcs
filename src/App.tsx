@@ -5,10 +5,12 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import { AssetLifecycleProvider } from './context/AssetLifecycleContext';
 import Layout from './components/Layout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import Home from './pages/Home';
 import Dashboard from './pages/Dashboard';
 import Equipos from './pages/Equipos';
 import Usuarios from './pages/Usuarios';
+import { Administracion } from './pages/Administracion';
 import Alertas from './pages/Alertas';
 import Reportes from './pages/Reportes';
 import Perfil from './pages/Perfil';
@@ -17,6 +19,9 @@ import Garantias from './pages/Garantias';
 import Polizas from './pages/Polizas';
 import Facturacion from './pages/Facturacion';
 import { ShieldAlert, LogOut, Clock, RefreshCw, Laptop, Shield, LifeBuoy, Bell, FileSpreadsheet, Users, CheckCircle, Sparkles, CheckCircle2, AlertCircle, WifiOff, X, Check, History, Globe, Activity } from 'lucide-react';
+import { signOut } from 'firebase/auth';
+import { auth, db } from './lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
 
@@ -37,7 +42,7 @@ interface VerificationAttempt {
 }
 
 function PendingApprovalScreen() {
-  const { user, userData, refreshSession, logout } = useAuth();
+  const { user, userData, logout } = useAuth();
   const [checking, setChecking] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{ text: string; time: string } | null>(null);
   const [toasts, setToasts] = React.useState<ToastItem[]>([]);
@@ -108,8 +113,12 @@ function PendingApprovalScreen() {
   };
 
   const handleLogout = async () => {
+    // La sesión de la app vive en AuthContext/localStorage: se limpia primero
+    // para que el usuario siempre pueda salir, aunque Firebase Auth falle.
+    logout();
     try {
-      await logout();
+      sessionStorage.removeItem('localUserSession');
+      await signOut(auth);
     } catch (err) {
       console.error("Error signing out:", err);
     }
@@ -129,9 +138,14 @@ function PendingApprovalScreen() {
           throw new Error('Error de conexión: No se pudo establecer comunicación con el servidor. Verifica tu red e inténtalo de nuevo.');
         }
 
-        // El servidor confirma el estado real de la cuenta
-        const estado = user ? await refreshSession() : null;
-        const isActivated = estado === 'activo';
+        let isActivated = false;
+        if (user?.uid) {
+          const userRef = doc(db, 'usuarios', user.uid);
+          const snap = await getDoc(userRef);
+          if (snap.exists() && snap.data().estado === 'activo') {
+            isActivated = true;
+          }
+        }
 
         if (isActivated) {
           addToast(
@@ -596,6 +610,22 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
   return <Layout>{children}</Layout>;
 }
 
+function AdminRoute({ children }: { children: React.ReactNode }) {
+  const { user, userData, loading } = useAuth();
+  
+  if (loading) return (
+    <div className="flex h-screen w-full items-center justify-center bg-gray-50 dark:bg-slate-950 transition-colors duration-200">
+      <div className="h-12 w-12 animate-spin rounded-full border-4 border-blue-600 border-t-transparent"></div>
+    </div>
+  );
+  
+  if (!user) return <Navigate to="/" replace />;
+  if (userData && userData.estado !== 'activo') return <PendingApprovalScreen />;
+  if (userData?.rol !== 'Administrador') return <Navigate to="/dashboard" replace />;
+  
+  return <Layout>{children}</Layout>;
+}
+
 function PublicRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return null;
@@ -611,16 +641,17 @@ export default function App() {
             <Router>
               <Routes>
                 <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
-                <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-                <Route path="/equipos" element={<PrivateRoute><Equipos /></PrivateRoute>} />
-                <Route path="/facturacion" element={<PrivateRoute><Facturacion /></PrivateRoute>} />
-                <Route path="/garantias" element={<PrivateRoute><Garantias /></PrivateRoute>} />
-                <Route path="/polizas" element={<PrivateRoute><Polizas /></PrivateRoute>} />
-                <Route path="/usuarios" element={<PrivateRoute><Usuarios /></PrivateRoute>} />
-                <Route path="/alertas" element={<PrivateRoute><Alertas /></PrivateRoute>} />
-                <Route path="/reportes" element={<PrivateRoute><Reportes /></PrivateRoute>} />
-                <Route path="/trendmicro" element={<PrivateRoute><TrendMicroHealth /></PrivateRoute>} />
-                <Route path="/perfil" element={<PrivateRoute><Perfil /></PrivateRoute>} />
+                <Route path="/dashboard" element={<PrivateRoute><ErrorBoundary sectionName="Dashboard"><Dashboard /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/equipos" element={<PrivateRoute><ErrorBoundary sectionName="Equipos"><Equipos /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/facturacion" element={<PrivateRoute><ErrorBoundary sectionName="Facturación"><Facturacion /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/garantias" element={<PrivateRoute><ErrorBoundary sectionName="Garantías"><Garantias /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/polizas" element={<PrivateRoute><ErrorBoundary sectionName="Pólizas"><Polizas /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/usuarios" element={<AdminRoute><ErrorBoundary sectionName="Usuarios"><Usuarios /></ErrorBoundary></AdminRoute>} />
+                <Route path="/administracion" element={<AdminRoute><ErrorBoundary sectionName="Administración"><Administracion /></ErrorBoundary></AdminRoute>} />
+                <Route path="/alertas" element={<PrivateRoute><ErrorBoundary sectionName="Alertas"><Alertas /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/reportes" element={<PrivateRoute><ErrorBoundary sectionName="Reportes"><Reportes /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/trendmicro" element={<PrivateRoute><ErrorBoundary sectionName="Trend Micro"><TrendMicroHealth /></ErrorBoundary></PrivateRoute>} />
+                <Route path="/perfil" element={<PrivateRoute><ErrorBoundary sectionName="Mi Perfil"><Perfil /></ErrorBoundary></PrivateRoute>} />
                 <Route path="*" element={<Navigate to="/" />} />
               </Routes>
             </Router>
