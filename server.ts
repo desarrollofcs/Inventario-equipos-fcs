@@ -93,7 +93,8 @@ function getSmtpConfig(customPrefix: string = "Seguridad TI") {
   const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
   const smtpUser = process.env.SMTP_USER || "desarrollo@desarrollofcs.mx";
-  const rawPass = process.env.SMTP_PASS || "gtaj skos zapq owsa";
+  // La contraseña SMTP solo se lee de variables de entorno; nunca se escribe en el código.
+  const rawPass = process.env.SMTP_PASS || "";
   const smtpPass = rawPass.replace(/\s+/g, '');
   const smtpFrom = process.env.SMTP_FROM || `"${customPrefix}" <${smtpUser}>`;
   return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
@@ -224,6 +225,13 @@ function validateSmtpEnvironment(quiet: boolean = false): SmtpDiagnosticResult {
   };
 }
 
+// Último recurso: algunas librerías (p. ej. el cliente gRPC de Firestore cuando no hay
+// credenciales o se pierde la conexión) rechazan promesas internas que el código no puede
+// atrapar. Se registran en lugar de dejar que tumben el servidor para todos los usuarios.
+process.on("unhandledRejection", (reason: any) => {
+  console.error("[SERVIDOR] Promesa rechazada sin manejar:", reason?.message || reason);
+});
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
@@ -306,6 +314,7 @@ async function startServer() {
     return res.json({
       authenticated: true,
       uid: user.uid,
+      profileId: user.id,
       email: user.correo,
       rol: user.rol,
       estado: user.estado
@@ -379,27 +388,6 @@ async function startServer() {
   // =========================================================================
   // MEJORA DE SEGURIDAD #11: LIMITACIÓN DE INTENTOS Y PROTECCIÓN CONTRA FUERZA BRUTA
   // =========================================================================
-
-  /**
-   * Endpoint de Autenticación de Salud Inteligente
-   */
-  app.post('/api/auth/login', async (req, res) => {
-    try {
-      const { email, password } = req.body;
-      if (!email || !password) {
-        return res.status(400).json({ success: false, message: 'Faltan credenciales requeridas.' });
-      }
-      res.json({
-        success: true,
-        token: 'token_salud_inteligente_' + Date.now(),
-        user_id: 101,
-        userName: email.split('@')[0],
-        email: email
-      });
-    } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message || 'Error interno en el servidor' });
-    }
-  });
 
   /**
    * Consulta de Bloqueo Distribuido por Cuenta
@@ -1397,6 +1385,27 @@ async function startServer() {
     let resetLink: string | null = null;
     try {
       const adminAuth = getFirebaseAdminAuth();
+
+      // Primer acceso: si la persona está registrada y activa en /usuarios pero aún no tiene
+      // cuenta en Firebase Auth, se crea sin contraseña. Solo quien reciba el enlace en su
+      // correo podrá definirla.
+      try {
+        await adminAuth.getUserByEmail(cleanEmail);
+      } catch (lookupErr: any) {
+        if (lookupErr?.code === 'auth/user-not-found') {
+          try {
+            const profileSnap = await getFirebaseAdminDb().collection('usuarios').where('correo', '==', cleanEmail).limit(5).get();
+            const hasActiveProfile = profileSnap.docs.some(d => String(d.data()?.estado || '').toLowerCase() === 'activo');
+            if (hasActiveProfile) {
+              await adminAuth.createUser({ email: cleanEmail, emailVerified: true, displayName: cleanEmail.split('@')[0] });
+              console.log(`[RESET] Cuenta de acceso creada para perfil registrado ${maskEmail(cleanEmail)}.`);
+            }
+          } catch (createErr: any) {
+            console.warn("[RESET] No se pudo preparar la cuenta de primer acceso:", createErr.message);
+          }
+        }
+      }
+
       const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
       try {
         const actionCodeSettings = {
@@ -1532,11 +1541,14 @@ async function startServer() {
       }
     }
 
+    // Nunca se devuelve el enlace al navegador: quien lo tuviera podría tomar la cuenta.
+    // La respuesta es la misma exista o no la cuenta, para no revelar qué correos están registrados.
+    if (!resetLink || !smtpDiag.isValid) {
+      console.warn(`[RESET] No se envió correo de restablecimiento a ${maskEmail(cleanEmail)} (enlace: ${resetLink ? "generado" : "no generado"}, SMTP: ${smtpDiag.isValid ? "ok" : "no configurado"}).`);
+    }
     return res.json({
       success: true,
-      mode: 'firebase_client_spanish',
-      resetLink: resetLink || null,
-      message: 'Se procede a enviar el correo en español vía Firebase Auth.'
+      message: 'Si el correo está registrado, recibirás un enlace para crear o restablecer tu contraseña.'
     });
   });
 
@@ -2168,13 +2180,16 @@ async function startServer() {
     }
   }
 
-  // Schedule background check on startup and every 24 hours
-  setTimeout(() => {
-    checkAndSendExpirationNotifications();
-  }, 10000);
-  setInterval(() => {
-    checkAndSendExpirationNotifications();
-  }, 24 * 60 * 60 * 1000);
+  // Schedule background check on startup and every 24 hours.
+  // Un error aquí (Firestore sin conexión, cuota, permisos) solo se registra:
+  // sin el .catch, la promesa rechazada tumbaba todo el servidor.
+  const runExpirationCheckSafely = () => {
+    checkAndSendExpirationNotifications().catch((err: any) => {
+      console.error("[VENCIMIENTOS] La revisión automática falló; se reintentará en el siguiente ciclo:", err?.message || err);
+    });
+  };
+  setTimeout(runExpirationCheckSafely, 10000);
+  setInterval(runExpirationCheckSafely, 24 * 60 * 60 * 1000);
 
   // Vite middleware for development
 

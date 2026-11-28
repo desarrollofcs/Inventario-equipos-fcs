@@ -19,9 +19,6 @@ import Garantias from './pages/Garantias';
 import Polizas from './pages/Polizas';
 import Facturacion from './pages/Facturacion';
 import { ShieldAlert, LogOut, Clock, RefreshCw, Laptop, Shield, LifeBuoy, Bell, FileSpreadsheet, Users, CheckCircle, Sparkles, CheckCircle2, AlertCircle, WifiOff, X, Check, History, Globe, Activity } from 'lucide-react';
-import { signOut } from 'firebase/auth';
-import { auth, db } from './lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
 
@@ -42,7 +39,7 @@ interface VerificationAttempt {
 }
 
 function PendingApprovalScreen() {
-  const { user, userData, logout } = useAuth();
+  const { user, userData, logout, refreshSession } = useAuth();
   const [checking, setChecking] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{ text: string; time: string } | null>(null);
   const [toasts, setToasts] = React.useState<ToastItem[]>([]);
@@ -113,12 +110,8 @@ function PendingApprovalScreen() {
   };
 
   const handleLogout = async () => {
-    // La sesión de la app vive en AuthContext/localStorage: se limpia primero
-    // para que el usuario siempre pueda salir, aunque Firebase Auth falle.
-    logout();
     try {
-      sessionStorage.removeItem('localUserSession');
-      await signOut(auth);
+      await logout();
     } catch (err) {
       console.error("Error signing out:", err);
     }
@@ -138,14 +131,9 @@ function PendingApprovalScreen() {
           throw new Error('Error de conexión: No se pudo establecer comunicación con el servidor. Verifica tu red e inténtalo de nuevo.');
         }
 
-        let isActivated = false;
-        if (user?.uid) {
-          const userRef = doc(db, 'usuarios', user.uid);
-          const snap = await getDoc(userRef);
-          if (snap.exists() && snap.data().estado === 'activo') {
-            isActivated = true;
-          }
-        }
+        // El servidor confirma el estado real de la cuenta
+        const estado = user ? await refreshSession() : null;
+        const isActivated = estado === 'activo';
 
         if (isActivated) {
           addToast(

@@ -63,20 +63,35 @@ async function main() {
     });
     console.log(`[BOOTSTRAP-ADMIN] Custom claims asignados: role='admin', mfaVerified=true`);
 
-    // 2. Crear o actualizar perfil en Firestore /usuarios/{uid}
-    const userDocRef = db.collection("usuarios").doc(userRecord.uid);
-    await userDocRef.set({
-      nombreCompleto: userRecord.displayName || targetEmail.split("@")[0],
-      correo: targetEmail,
-      rol: "Administrador",
-      estado: "activo",
-      area: "Tecnología de la Información",
-      puesto: "Administrador de Sistemas",
-      telefono: "",
-      fotoPerfil: "",
-      fechaCreacion: new Date().toISOString(),
-      ultimoAcceso: new Date().toISOString()
-    }, { merge: true });
+    // 2. Activar el perfil en Firestore como Administrador.
+    //    Si ya existe un perfil con este correo (creado antes del login con Firebase),
+    //    se reutiliza y se liga en /cuentas/{uid} para no duplicarlo ni romper asignaciones.
+    const existing = await db.collection("usuarios").where("correo", "==", targetEmail).limit(1).get();
+    const profileId = existing.empty ? userRecord.uid : existing.docs[0].id;
+    const userDocRef = db.collection("usuarios").doc(profileId);
+    if (existing.empty) {
+      await userDocRef.set({
+        nombreCompleto: userRecord.displayName || targetEmail.split("@")[0],
+        correo: targetEmail,
+        rol: "Administrador",
+        estado: "activo",
+        area: "Tecnología de la Información",
+        puesto: "Administrador de Sistemas",
+        telefono: "",
+        fotoPerfil: "",
+        fechaCreacion: new Date().toISOString(),
+        ultimoAcceso: new Date().toISOString()
+      }, { merge: true });
+    } else {
+      await userDocRef.set({ rol: "Administrador", estado: "activo" }, { merge: true });
+    }
+    if (profileId !== userRecord.uid) {
+      await db.collection("cuentas").doc(userRecord.uid).set({
+        usuarioId: profileId,
+        correo: targetEmail,
+        vinculadoEn: new Date().toISOString()
+      });
+    }
 
     // 3. Crear sesión de MFA en _mfa_sessions
     await db.collection("_mfa_sessions").doc(userRecord.uid).set({
@@ -88,7 +103,7 @@ async function main() {
       userAgent: "Cloud Shell Admin CLI"
     });
 
-    console.log(`[BOOTSTRAP-ADMIN] Perfil en Firestore /usuarios/${userRecord.uid} activado como Administrador.`);
+    console.log(`[BOOTSTRAP-ADMIN] Perfil en Firestore /usuarios/${profileId} activado como Administrador.`);
     console.log(`[BOOTSTRAP-ADMIN] ✅ Operación completada con éxito. El usuario ya puede acceder al sistema.`);
   } catch (error: any) {
     console.error(`[BOOTSTRAP-ADMIN] ❌ Error aprovisionando administrador:`, error.message);

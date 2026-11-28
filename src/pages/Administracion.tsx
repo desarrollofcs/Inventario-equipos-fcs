@@ -24,6 +24,7 @@ import { cn } from '../lib/utils';
 import { motion } from 'motion/react';
 import { PageHeader, Panel, PanelTitle } from '../components/ui';
 import Usuarios from './Usuarios';
+import { DEFAULT_LOGO_URL } from '../lib/branding';
 
 export function Administracion() {
   const { userData, appConfig } = useAuth();
@@ -471,10 +472,10 @@ export function Administracion() {
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">Vista Previa en Barra Lateral</span>
               <div className="w-full bg-[#0B1528] rounded-2xl p-6 flex items-center justify-center min-h-[120px] border border-slate-800/60 shadow-lg">
                 <img 
-                  src={logoUrlInput || "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11"} 
+                  src={logoUrlInput || DEFAULT_LOGO_URL} 
                   alt="Logotipo de la aplicación" 
                   className="h-auto w-40 object-contain max-h-12"
-                  onError={(e) => { (e.target as HTMLImageElement).src = "https://lh3.googleusercontent.com/d/1UyHWGEVBQOuAgmt9cKMi4h02RVngjD11"; }}
+                  onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_LOGO_URL; }}
                   referrerPolicy="no-referrer"
                 />
               </div>

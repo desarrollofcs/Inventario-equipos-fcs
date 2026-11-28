@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/security.test.ts tests/equipoHelpers.test.ts"
+    "test": "tsx --test tests/security.test.ts tests/equipoHelpers.test.ts tests/authSession.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.0",

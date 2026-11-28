@@ -7,9 +7,17 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // ID del perfil en /usuarios: el UID de la cuenta, o el perfil ligado en /cuentas/{uid}
+    // (perfiles creados antes del login con Firebase; el servidor crea el enlace).
+    function myProfileId() {
+      return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        ? request.auth.uid
+        : get(/databases/$(database)/documents/cuentas/$(request.auth.uid)).data.usuarioId;
+    }
+
     function getUserData() {
-      return isAuthenticated() 
-        ? get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data 
+      return isAuthenticated()
+        ? get(/databases/$(database)/documents/usuarios/$(myProfileId())).data
         : null;
     }
 
@@ -41,12 +49,14 @@ service cloud.firestore {
 
     // Colección de Usuarios / Perfiles
     match /usuarios/{userId} {
-      allow read: if isAuthenticated() && (request.auth.uid == userId || isSupport());
-      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow read: if isAuthenticated() && (userId == myProfileId() || isSupport());
+      // Solo un administrador crea perfiles. Si cualquiera pudiera crear el suyo, bastaría
+      // con registrarse en Firebase y crearse un perfil "Administrador" activo.
+      allow create: if isAdmin();
       allow update: if isAuthenticated() && (
-        isAdmin() || 
-        (request.auth.uid == userId && 
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'estado', 'area']))
+        isAdmin() ||
+        (userId == myProfileId() &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'estado', 'area', 'correo', 'isAdmin', 'permissions']))
       );
       allow delete: if isAdmin();
     }
@@ -81,9 +91,23 @@ service cloud.firestore {
       allow create, update, delete: if isSupport();
     }
 
-    // Historial de Conexiones
+    // Historial de Conexiones (incluye IP y ubicación): solo administración lo consulta
     match /historialConexiones/{id} {
-      allow read, write: if isAuthenticated();
+      allow read: if isAdmin();
+      allow create: if isActiveUser();
+      allow update, delete: if false;
+    }
+
+    // Reportes programados
+    match /reportes_programados/{reporteId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isSupport();
+    }
+
+    // Enlace cuenta → perfil. Solo lo escribe el servidor.
+    match /cuentas/{uid} {
+      allow read: if isAuthenticated() && request.auth.uid == uid;
+      allow write: if false;
     }
 
     // Colecciones internas y de seguridad (Acceso exclusivo servidor Admin SDK)

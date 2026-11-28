@@ -132,7 +132,7 @@ export default function Perfil() {
         if (
           (userName && assignedName && assignedName === userName) ||
           (userEmail && assignedEmail && assignedEmail === userEmail) ||
-          (user && data.usuarioAsignadoId === user.uid)
+          (userData.id && data.usuarioAsignadoId === userData.id)
         ) {
           list.push({ id: docSnap.id, ...data });
         }
@@ -149,13 +149,13 @@ export default function Perfil() {
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !user) return;
+    if (!file || !userData?.id) return;
     setUploading(true);
     setSuccess('');
     setError('');
     try {
       const base64 = await compressAndEncodeToBase64(file);
-      await updateDoc(doc(db, 'usuarios', user.uid), {
+      await updateDoc(doc(db, 'usuarios', userData.id), {
         fotoPerfil: base64,
         actualizadoEn: serverTimestamp()
       });
@@ -171,7 +171,7 @@ export default function Perfil() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetUid = user?.uid || userData?.id || 'admin-ejmora-uid';
+    const targetUid = userData?.id || '';
     setLoading(true);
     setSuccess('');
     setError('');
