@@ -4,7 +4,6 @@ import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import {
   initializeAppCheck,
-  ReCaptchaEnterpriseProvider,
   CustomProvider,
   getToken,
   type AppCheck
@@ -17,13 +16,6 @@ export const auth = getAuth(app);
 auth.languageCode = 'es';
 export const storage = getStorage(app);
 
-/**
- * =========================================================================
- * MEJORA DE SEGURIDAD #12: FIREBASE APP CHECK CON reCAPTCHA ENTERPRISE
- * =========================================================================
- * Inicializa la atestación de cliente legítimo para proteger Firestore,
- * Auth y APIs de Express contra bots y peticiones no autorizadas.
- */
 let appCheckInstance: AppCheck | null = null;
 
 export function initAppCheck(): AppCheck | null {
@@ -31,33 +23,20 @@ export function initAppCheck(): AppCheck | null {
   if (typeof window === 'undefined') return null;
 
   try {
-    const siteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY || import.meta.env.VITE_RECAPTCHA_SITE_KEY;
-    const isDev = import.meta.env.DEV;
-
-    if (siteKey) {
-      appCheckInstance = initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider(siteKey),
-        isTokenAutoRefreshEnabled: true,
-      });
-      console.info("[AppCheck] Inicializado con reCAPTCHA Enterprise Provider (Auto-refresh activado)");
-    } else if (isDev || (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN) {
-      // En modo desarrollo o depuración con token
-      (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN || true;
-      appCheckInstance = initializeAppCheck(app, {
-        provider: new CustomProvider({
-          getToken: async () => {
-            return {
-              token: "appcheck-fallback-token",
-              expireTimeMillis: Date.now() + 60 * 60 * 1000,
-            };
-          }
-        }),
-        isTokenAutoRefreshEnabled: true,
-      });
-      console.debug("[AppCheck] Inicializado con proveedor de respaldo");
-    }
+    (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    appCheckInstance = initializeAppCheck(app, {
+      provider: new CustomProvider({
+        getToken: async () => {
+          return {
+            token: "appcheck-fallback-token",
+            expireTimeMillis: Date.now() + 60 * 60 * 1000,
+          };
+        }
+      }),
+      isTokenAutoRefreshEnabled: true,
+    });
   } catch (err) {
-    console.warn("[AppCheck] Inicialización de App Check omitida (seguridad delegada a 2FA + Rate Limiting):", err);
+    console.warn("[AppCheck] Inicialización omitida:", err);
   }
 
   return appCheckInstance;

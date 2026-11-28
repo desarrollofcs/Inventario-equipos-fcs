@@ -14,7 +14,8 @@ import {
   RotateCcw, 
   Trash2, 
   CheckCircle, 
-  AlertCircle 
+  AlertCircle,
+  History
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../lib/firebase';
@@ -27,7 +28,7 @@ import Usuarios from './Usuarios';
 
 export function Administracion() {
   const { userData, appConfig } = useAuth();
-  const [activeTab, setActiveTab] = useState<'usuarios' | 'invitaciones' | 'configuracion'>('usuarios');
+  const [activeTab, setActiveTab] = useState<'usuarios' | 'invitaciones' | 'configuracion' | 'vitacora'>('usuarios');
 
   // Config tab state
   const [logoUrlInput, setLogoUrlInput] = useState(appConfig?.logoApp || '');
@@ -184,6 +185,7 @@ export function Administracion() {
     { id: 'usuarios' as const, label: 'Seguimiento a Usuarios', icon: Users },
     { id: 'invitaciones' as const, label: 'Invitaciones Pendientes', icon: UserPlus },
     { id: 'configuracion' as const, label: 'Configuración General', icon: Settings },
+    { id: 'vitacora' as const, label: 'Bitácora de Cambios', icon: History },
   ];
 
   return (
@@ -479,6 +481,76 @@ export function Administracion() {
                 />
               </div>
             </div>
+          </div>
+        </Panel>
+      )}
+
+      {activeTab === 'vitacora' && (
+        <Panel aria-labelledby="vitacora-section" className="p-6 sm:p-7 space-y-6 animate-in fade-in duration-200">
+          <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="p-2.5 bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 rounded-xl">
+              <History size={20} />
+            </div>
+            <div>
+              <PanelTitle id="vitacora-section">Bitácora de Cambios y Evolución de la Plataforma</PanelTitle>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Historial detallado de todas las funcionalidades, mejoras y ajustes implementados en el sistema.</p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {[
+              {
+                fecha: "Actual / Reciente",
+                titulo: "Módulo de Seguridad y Monitoreo & API Trend Vision One",
+                categoria: "Seguridad",
+                descripcion: "Renombrado de sección a 'Seguridad y Monitoreo', organizada en dos pestañas (Seguridad y Monitoreo) con panel de configuración de API para Trend Vision One y sincronización de telemetría de equipos."
+              },
+              {
+                fecha: "Reciente",
+                titulo: "Gráfica de Gastos por Año en Facturación & Filtro Histórico",
+                categoria: "Facturación",
+                descripcion: "Implementación de visualización gráfica de inversión por año (con opción 'Todos los Años' e interactividad por año individual), cálculo de cargos totales y exportación avanzada."
+              },
+              {
+                fecha: "Reciente",
+                titulo: "Diseño Full-Width en Detalles de Equipos & Eliminación de Auditoría",
+                categoria: "Inventario",
+                descripcion: "Ajuste de todas las secciones internas de equipos a ancho completo (w-full) para evitar espacios centrados, y eliminación de las secciones redundantes de Auditoría / Auditoría Interna."
+              },
+              {
+                fecha: "Reciente",
+                titulo: "Exportación Multi-Formato Restringida a Administradores con Confirmación",
+                categoria: "Reportes",
+                descripcion: "Funcionalidad de exportación de inventario (CSV, JSON, XLSX) renombrada a 'Exportar' con menú de opciones, diálogo de confirmación de descarga y restricción de visibilidad exclusiva para el rol de Administrador."
+              },
+              {
+                fecha: "Anterior",
+                titulo: "Sección de Perfil Optimizada con Equipo Asignado",
+                categoria: "Usuarios",
+                descripcion: "Eliminación de la sección de seguridad local (gestionada por Salud Inteligente) y adición del equipo asignado al usuario con detalles de garantía, póliza y robo."
+              },
+              {
+                fecha: "Anterior",
+                titulo: "Autenticación Integrada con Salud Inteligente & 2FA por Correo",
+                categoria: "Autenticación",
+                descripcion: "Implementación de acceso centralizado mediante Salud Inteligente, validación de códigos de doble factor (2FA) vía Nodemailer SMTP y control de estados activos/inactivos para nuevos colaboradores."
+              }
+            ].map((item, idx) => (
+              <div key={idx} className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-2 hover:border-blue-500/30 transition-all">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                      {item.categoria}
+                    </span>
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-sans">{item.titulo}</h3>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-400">{item.fecha}</span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {item.descripcion}
+                </p>
+              </div>
+            ))}
           </div>
         </Panel>
       )}

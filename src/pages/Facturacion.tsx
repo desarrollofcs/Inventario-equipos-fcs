@@ -375,34 +375,68 @@ export default function Facturacion() {
   const fechaDeCompra = (eq: Equipo) => eq.fechaFactura || eq.fechaCompra || '';
 
   const aniosResumen = useMemo(() => {
-    const set = new Set<string>([String(new Date().getFullYear())]);
+    const set = new Set<string>();
     equipos.forEach((eq) => {
       const f = fechaDeCompra(eq);
       if (f && /^\d{4}/.test(f)) set.add(f.slice(0, 4));
     });
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [equipos]);
-  const [resumenAnio, setResumenAnio] = useState<string>(String(new Date().getFullYear()));
+  const [resumenAnio, setResumenAnio] = useState<string>('todos');
+
+  const handleAnioChange = (val: string) => {
+    setResumenAnio(val);
+    setFilterAnio(val);
+  };
 
   const resumen = useMemo(() => {
+    const currentYearStr = String(new Date().getFullYear());
+
+    // Compute yearly breakdown across all equipment
+    const porAnioMap: Record<string, number> = {};
+    aniosResumen.forEach(yr => {
+      porAnioMap[yr] = 0;
+    });
+
+    equipos.forEach((eq) => {
+      const f = fechaDeCompra(eq);
+      if (f && /^\d{4}/.test(f)) {
+        const yr = f.slice(0, 4);
+        if (getEstatusPago(eq) !== 'Cancelado' && (eq.moneda || 'MXN').toUpperCase() !== 'USD') {
+          const costo = Number(eq.costo || 0);
+          porAnioMap[yr] = (porAnioMap[yr] || 0) + costo;
+        }
+      }
+    });
+
+    const aniosChart = aniosResumen.map(yr => ({
+      label: yr,
+      total: porAnioMap[yr] || 0,
+      actual: yr === currentYearStr
+    })).sort((a, b) => a.label.localeCompare(b.label));
+
+    const maxAnioVal = Math.max(1, ...aniosChart.map(a => a.total));
+
     const nombresMes = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     const hoy = new Date();
     const meses = nombresMes.map((label, i) => ({
       label,
       total: 0,
-      actual: String(hoy.getFullYear()) === resumenAnio && hoy.getMonth() === i
+      actual: resumenAnio !== 'todos' && String(hoy.getFullYear()) === resumenAnio && hoy.getMonth() === i
     }));
     let total = 0;
     let equiposCount = 0;
     const porProveedor: Record<string, number> = {};
     equipos.forEach((eq) => {
       const f = fechaDeCompra(eq);
-      if (!f || f.slice(0, 4) !== resumenAnio) return;
+      if (resumenAnio !== 'todos' && (!f || f.slice(0, 4) !== resumenAnio)) return;
       if (getEstatusPago(eq) === 'Cancelado') return;
       if ((eq.moneda || 'MXN').toUpperCase() === 'USD') return;
       const costo = Number(eq.costo || 0);
-      const mes = Number(f.slice(5, 7)) - 1;
-      if (mes >= 0 && mes < 12) meses[mes].total += costo;
+      const mes = f && f.length >= 7 ? Number(f.slice(5, 7)) - 1 : -1;
+      if (resumenAnio !== 'todos' && mes >= 0 && mes < 12) {
+        meses[mes].total += costo;
+      }
       total += costo;
       equiposCount++;
       const prov = eq.proveedor?.trim() || 'Sin especificar';
@@ -422,12 +456,14 @@ export default function Facturacion() {
       equipos: equiposCount,
       meses,
       maxMes: Math.max(1, ...meses.map((m) => m.total)),
+      aniosChart,
+      maxAnioVal,
       proveedores,
       pendienteMonto: pendientes.reduce((sum, g) => sum + g.totalMonto, 0),
       pendienteFacturas: pendientes.length,
       pendienteDesde
     };
-  }, [equipos, facturasAgrupadas, resumenAnio]);
+  }, [equipos, facturasAgrupadas, resumenAnio, aniosResumen]);
 
   const facturasLibro = useMemo(() => {
     return facturasAgrupadas
@@ -783,9 +819,10 @@ export default function Facturacion() {
               Periodo
               <select
                 value={resumenAnio}
-                onChange={(e) => setResumenAnio(e.target.value)}
+                onChange={(e) => handleAnioChange(e.target.value)}
                 className="bg-transparent text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
               >
+                <option value="todos">Todos los Años</option>
                 {aniosResumen.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
             </label>
@@ -837,7 +874,9 @@ export default function Facturacion() {
       <Panel aria-label="Resumen del periodo" className="flex flex-col lg:flex-row">
         <div className="min-w-0 flex-[2] p-6 sm:p-7">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="text-[15px] font-semibold text-slate-500 dark:text-slate-400">Invertido en {resumenAnio}</h2>
+            <h2 className="text-[15px] font-semibold text-slate-500 dark:text-slate-400">
+              {resumenAnio === 'todos' ? 'Invertido por Año (Histórico)' : `Invertido en ${resumenAnio}`}
+            </h2>
             <span className="text-[13px] text-slate-500 dark:text-slate-400">
               {resumen.equipos === 1 ? '1 equipo comprado' : `${resumen.equipos} equipos comprados`}
             </span>
@@ -848,27 +887,53 @@ export default function Facturacion() {
             </span>
             <span className="text-base font-semibold text-slate-500 dark:text-slate-400">MXN</span>
           </div>
-          <div
-            role="img"
-            aria-label={`Gasto mensual en ${resumenAnio}: ${resumen.meses.map((m) => `${m.label} ${formatMoney(m.total)}`).join(', ')}`}
-            className="mt-7 grid h-[170px] grid-cols-12 items-end gap-1.5 sm:gap-2"
-          >
-            {resumen.meses.map((m) => {
-              const h = m.total === 0 ? 3 : Math.max(6, Math.round((m.total / resumen.maxMes) * 130));
-              return (
-                <div key={m.label} className="flex h-full flex-col items-center justify-end gap-2" title={`${m.label}: ${formatMoney(m.total)}`}>
-                  <div
-                    className={cn(
-                      'w-full max-w-10 rounded-t-lg rounded-b-[3px]',
-                      m.total === 0 ? 'bg-slate-100 dark:bg-slate-800' : m.actual ? 'bg-blue-400' : 'bg-blue-600 dark:bg-blue-500'
-                    )}
-                    style={{ height: h }}
-                  />
-                  <span className={cn('text-xs', m.actual ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400')}>{m.label}</span>
-                </div>
-              );
-            })}
-          </div>
+          {resumenAnio === 'todos' ? (
+            <div
+              role="img"
+              aria-label={`Gasto por año: ${resumen.aniosChart.map((a) => `${a.label} ${formatMoney(a.total)}`).join(', ')}`}
+              className="mt-7 grid h-[170px] grid-flow-col auto-cols-fr items-end gap-3 sm:gap-4 px-2"
+            >
+              {resumen.aniosChart.map((a) => {
+                const h = a.total === 0 ? 3 : Math.max(6, Math.round((a.total / resumen.maxAnioVal) * 130));
+                return (
+                  <div key={a.label} className="flex h-full flex-col items-center justify-end gap-2" title={`${a.label}: ${formatMoney(a.total)}`}>
+                    <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">{formatMoney(a.total)}</span>
+                    <div
+                      className={cn(
+                        'w-full max-w-16 rounded-t-lg rounded-b-[3px] transition-all hover:opacity-90 cursor-pointer',
+                        a.total === 0 ? 'bg-slate-100 dark:bg-slate-800' : a.actual ? 'bg-blue-400' : 'bg-blue-600 dark:bg-blue-500'
+                      )}
+                      style={{ height: h }}
+                      onClick={() => handleAnioChange(a.label)}
+                    />
+                    <span className={cn('text-xs font-semibold', a.actual ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400')}>{a.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              role="img"
+              aria-label={`Gasto mensual en ${resumenAnio}: ${resumen.meses.map((m) => `${m.label} ${formatMoney(m.total)}`).join(', ')}`}
+              className="mt-7 grid h-[170px] grid-cols-12 items-end gap-1.5 sm:gap-2"
+            >
+              {resumen.meses.map((m) => {
+                const h = m.total === 0 ? 3 : Math.max(6, Math.round((m.total / resumen.maxMes) * 130));
+                return (
+                  <div key={m.label} className="flex h-full flex-col items-center justify-end gap-2" title={`${m.label}: ${formatMoney(m.total)}`}>
+                    <div
+                      className={cn(
+                        'w-full max-w-10 rounded-t-lg rounded-b-[3px]',
+                        m.total === 0 ? 'bg-slate-100 dark:bg-slate-800' : m.actual ? 'bg-blue-400' : 'bg-blue-600 dark:bg-blue-500'
+                      )}
+                      style={{ height: h }}
+                    />
+                    <span className={cn('text-xs', m.actual ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400')}>{m.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-6 border-t border-slate-100 dark:border-slate-800 p-6 sm:p-7 lg:border-l lg:border-t-0">
           <div>
