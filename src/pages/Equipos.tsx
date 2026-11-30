@@ -3930,21 +3930,26 @@ export default function Equipos() {
               <span className="text-xs font-black text-slate-400 uppercase tracking-widest pl-2 hidden sm:inline">Expediente TI:</span>
               <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
                 {[
-                  { id: 'seccion-tecnico', label: 'Técnico' },
+                  { id: 'seccion-tecnico', label: 'Especificaciones' },
                   { id: 'seccion-garantia', label: 'Garantía' },
                   { id: 'seccion-asignacion', label: 'Asignación' },
                   { id: 'seccion-adquisicion', label: 'Adquisición' },
                   { id: 'seccion-poliza', label: 'Póliza' },
                   { id: 'seccion-antivirus', label: 'Antivirus' },
                   { id: 'seccion-tickets', label: 'Tickets' },
-                ].map((item) => (
+                ].map((item, index) => (
                   <button
                     key={item.id}
                     onClick={() => {
                       const el = document.getElementById(item.id);
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
-                    className="px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-900 hover:text-white dark:hover:bg-white dark:hover:text-slate-900 shadow-2xs"
+                    className={cn(
+                      "px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shadow-2xs",
+                      index === 0
+                        ? "bg-blue-600 text-white dark:bg-blue-500"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-900 hover:text-white dark:hover:bg-white dark:hover:text-slate-900"
+                    )}
                   >
                     {item.label}
                   </button>
@@ -3962,173 +3967,154 @@ export default function Equipos() {
                 </div>
                 <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Especificaciones Técnicas e Información General</h3>
               </div>
-              <div className="space-y-6">
-                {/* Conexión directa con otros módulos */}
-                <DeviceQuickConnections 
-                  equipo={viewingEquipo} 
-                  variant="banner" 
-                  excludeModule="equipos" 
-                />
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Indicador de Antigüedad y Calidad de Vida del Equipo */}
-                {(() => {
-                  const ageInfo = getAgeInfo(viewingEquipo);
-                  let bgGradient = "from-slate-50 via-gray-50 to-slate-100 dark:from-slate-900 dark:to-slate-800/50 border-slate-200 dark:border-slate-800";
-                  let iconBox = "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700";
-                  let titleColor = "text-slate-600 dark:text-slate-400";
-                  let mainTextColor = "text-slate-800 dark:text-slate-200";
-                  let subTextColor = "text-slate-500 dark:text-slate-400";
-                  let pillBg = "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700";
-                  let iconColor = "text-slate-500 dark:text-slate-400";
-                  let lifeBadge = "Sin clasificación";
-                  let lifeBadgeBg = "bg-slate-200 text-slate-700 border-slate-300";
+              {/* 3-column grid: Identidad | Ecosistema TI | Resumen Operativo */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-                  if (ageInfo.colorCategory === 'green') {
-                    bgGradient = "from-emerald-50 via-teal-50 to-emerald-50/60 dark:from-emerald-950/40 dark:to-teal-950/30 border-emerald-200/90 dark:border-emerald-900/60";
-                    iconBox = "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800";
-                    titleColor = "text-emerald-800 dark:text-emerald-300";
-                    mainTextColor = "text-emerald-950 dark:text-emerald-100";
-                    subTextColor = "text-emerald-800/80 dark:text-emerald-300/80";
-                    pillBg = "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100 border-emerald-300/80 dark:border-emerald-800";
-                    iconColor = "text-emerald-600 dark:text-emerald-400";
-                    lifeBadge = "Vida útil excelente (< 3 años)";
-                    lifeBadgeBg = "bg-emerald-600 text-white border-emerald-700 shadow-xs";
-                  } else if (ageInfo.colorCategory === 'yellow') {
-                    bgGradient = "from-amber-50 via-yellow-50 to-amber-50/60 dark:from-amber-950/40 dark:to-yellow-950/30 border-amber-200/90 dark:border-amber-900/60";
-                    iconBox = "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800";
-                    titleColor = "text-amber-800 dark:text-amber-300";
-                    mainTextColor = "text-amber-950 dark:text-amber-100";
-                    subTextColor = "text-amber-800/80 dark:text-amber-300/80";
-                    pillBg = "bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 border-amber-300/80 dark:border-amber-800";
-                    iconColor = "text-amber-600 dark:text-amber-400";
-                    lifeBadge = "Vida útil media (3 - 4 años)";
-                    lifeBadgeBg = "bg-amber-500 text-slate-950 border-amber-600 shadow-xs font-black";
-                  } else if (ageInfo.colorCategory === 'red') {
-                    bgGradient = "from-rose-50 via-red-50 to-rose-50/60 dark:from-rose-950/40 dark:to-red-950/30 border-rose-200/90 dark:border-rose-900/60";
-                    iconBox = "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200/80 dark:border-rose-800";
-                    titleColor = "text-rose-800 dark:text-rose-300";
-                    mainTextColor = "text-rose-950 dark:text-rose-100";
-                    subTextColor = "text-rose-800/80 dark:text-rose-300/80";
-                    pillBg = "bg-rose-100 dark:bg-rose-900/60 text-rose-900 dark:text-rose-100 border-rose-300/80 dark:border-rose-800";
-                    iconColor = "text-rose-600 dark:text-rose-400";
-                    lifeBadge = "Vida útil avanzada / Reemplazo sugerido (> 4 años)";
-                    lifeBadgeBg = "bg-rose-600 text-white border-rose-700 shadow-xs";
-                  }
-
-                  return (
-                    <div className={cn("md:col-span-2 bg-gradient-to-r rounded-[24px] p-5 sm:p-6 flex items-center justify-between gap-4 shadow-xs border transition-all", bgGradient)}>
-                      <div className="flex items-center gap-4">
-                        <div className={cn("h-12 w-12 rounded-2xl flex items-center justify-center shrink-0 border shadow-2xs", iconBox)}>
-                          <Clock size={24} />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap mb-1">
-                            <span className={cn("text-[10px] font-extrabold uppercase tracking-widest block", titleColor)}>
-                              Indicador de Antigüedad del Equipo
-                            </span>
-                            {ageInfo.colorCategory !== 'neutral' && (
-                              <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-bold border tracking-wide uppercase shadow-2xs", lifeBadgeBg)}>
-                                {lifeBadge}
-                              </span>
-                            )}
-                          </div>
-                          <p className={cn("text-xl font-black leading-tight mt-0.5", mainTextColor)}>
-                            {ageInfo.text}
-                          </p>
-                          <p className={cn("text-xs font-medium mt-0.5", subTextColor)}>
-                            {ageInfo.sourceLabel 
-                              ? `Calculado a partir de la ${ageInfo.sourceLabel}`
-                              : 'Registra la fecha de compra o factura en la sección Adquisición'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className={cn("inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border shadow-xs", pillBg)}>
-                          <Calendar size={14} className={iconColor} />
-                          {ageInfo.yearsNum !== '0' ? `${ageInfo.yearsNum} años` : 'N/D'}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Tarjeta Información General (Columna 1) */}
-                <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
-                  <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
+                {/* Col 1: Identidad y Especificaciones */}
+                <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col gap-4">
+                  <div className="flex items-center gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                     <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
                       <Monitor size={17} />
                     </div>
-                    <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Información General</h4>
+                    <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Identidad y Especificaciones</h4>
                   </div>
-                  <div className="space-y-3.5 flex-1">
+                  <div className="space-y-2 flex-1">
                     {viewingEquipo.nombreEquipo && (
-                      <div className="flex justify-between items-center text-sm pb-2 border-b border-dashed border-slate-100 dark:border-slate-800">
-                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Nombre del Equipo (Hostname)</span>
+                      <div className="flex justify-between items-center py-1.5 border-b border-dashed border-slate-100 dark:border-slate-800">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Hostname</span>
                         <span className="text-blue-700 dark:text-blue-300 font-extrabold bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 px-2.5 py-0.5 rounded-lg text-xs font-mono">{viewingEquipo.nombreEquipo}</span>
                       </div>
                     )}
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
                       <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Marca</span>
                       <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.marca}</span>
                     </div>
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
                       <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Modelo</span>
                       <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.modelo || 'Sin especificar'}</span>
                     </div>
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Número de Serie (S/N)</span>
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Número de Serie</span>
                       <span className="text-slate-900 dark:text-slate-100 font-bold font-mono text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 rounded-md">{viewingEquipo.numeroSerie || viewingEquipo.serviceTag}</span>
                     </div>
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Tamaño de Pantalla</span>
-                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.tamanoPantalla || 'N/A'}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm pt-1">
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
                       <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Sistema Operativo</span>
                       <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.sistemaOperativo || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Pantalla</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.tamanoPantalla || 'N/A'}</span>
+                    </div>
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Procesador</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs text-right max-w-[160px] truncate">{viewingEquipo.procesador || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Memoria RAM</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.ram || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Almacenamiento</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.capacidadAlmacenamiento || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between items-center py-1.5">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Tipo de Almacenamiento</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.tipoAlmacenamiento || 'SSD'}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Tarjeta Especificaciones Técnicas (Columna 2) */}
-                <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
-                  <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
-                    <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
-                      <Cpu size={17} />
+                {/* Col 2: Ecosistema TI Vinculado */}
+                <DeviceQuickConnections
+                  equipo={viewingEquipo}
+                  variant="banner"
+                  excludeModule="equipos"
+                />
+
+                {/* Col 3: Resumen Operativo y Asignación */}
+                <div className="flex flex-col gap-4">
+                  {/* Indicador de Antigüedad (compacto) */}
+                  {(() => {
+                    const ageInfo = getAgeInfo(viewingEquipo);
+                    let bgGradient = "from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-800/50 border-slate-200 dark:border-slate-800";
+                    let iconBox = "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700";
+                    let titleColor = "text-slate-600 dark:text-slate-400";
+                    let mainTextColor = "text-slate-800 dark:text-slate-200";
+                    let lifeBadge = "Sin clasificación";
+                    let lifeBadgeBg = "bg-slate-200 text-slate-700 border-slate-300";
+                    if (ageInfo.colorCategory === 'green') {
+                      bgGradient = "from-emerald-50 to-emerald-50/60 dark:from-emerald-950/40 dark:to-teal-950/30 border-emerald-200/90 dark:border-emerald-900/60";
+                      iconBox = "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800";
+                      titleColor = "text-emerald-700 dark:text-emerald-300";
+                      mainTextColor = "text-emerald-950 dark:text-emerald-100";
+                      lifeBadge = "Vida útil excelente";
+                      lifeBadgeBg = "bg-emerald-600 text-white border-emerald-700";
+                    } else if (ageInfo.colorCategory === 'yellow') {
+                      bgGradient = "from-amber-50 to-amber-50/60 dark:from-amber-950/40 dark:to-yellow-950/30 border-amber-200/90 dark:border-amber-900/60";
+                      iconBox = "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800";
+                      titleColor = "text-amber-700 dark:text-amber-300";
+                      mainTextColor = "text-amber-950 dark:text-amber-100";
+                      lifeBadge = "Vida útil media";
+                      lifeBadgeBg = "bg-amber-500 text-slate-950 border-amber-600 font-black";
+                    } else if (ageInfo.colorCategory === 'red') {
+                      bgGradient = "from-rose-50 to-rose-50/60 dark:from-rose-950/40 dark:to-red-950/30 border-rose-200/90 dark:border-rose-900/60";
+                      iconBox = "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200/80 dark:border-rose-800";
+                      titleColor = "text-rose-700 dark:text-rose-300";
+                      mainTextColor = "text-rose-950 dark:text-rose-100";
+                      lifeBadge = "Reemplazo sugerido";
+                      lifeBadgeBg = "bg-rose-600 text-white border-rose-700";
+                    }
+                    return (
+                      <div className={cn("bg-gradient-to-br rounded-[24px] p-5 border shadow-sm", bgGradient)}>
+                        <div className="flex items-center gap-3 mb-3">
+                          <div className={cn("h-9 w-9 rounded-xl flex items-center justify-center shrink-0 border", iconBox)}>
+                            <Clock size={18} />
+                          </div>
+                          <div>
+                            <span className={cn("text-[10px] font-extrabold uppercase tracking-widest block", titleColor)}>Antigüedad del Equipo</span>
+                            <p className={cn("text-base font-black leading-tight", mainTextColor)}>{ageInfo.text}</p>
+                          </div>
+                        </div>
+                        {ageInfo.colorCategory !== 'neutral' && (
+                          <span className={cn("inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border tracking-wide uppercase", lifeBadgeBg)}>
+                            {lifeBadge}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
+                  {/* Resumen Operativo */}
+                  <div className="bg-white dark:bg-slate-900 rounded-[24px] p-5 border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col gap-3 flex-1">
+                    <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                      <div className="w-7 h-7 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
+                        <User size={14} />
+                      </div>
+                      <h4 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white">Resumen Operativo</h4>
                     </div>
-                    <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Especificaciones Técnicas</h4>
-                  </div>
-                  <div className="space-y-3.5 flex-1">
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Procesador</span>
-                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs text-right max-w-[200px] truncate">{viewingEquipo.procesador || 'No registrado'}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Memoria RAM</span>
-                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.ram || 'No registrado'}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Almacenamiento</span>
-                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.capacidadAlmacenamiento || 'No registrado'}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Tipo de Almacenamiento</span>
-                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.tipoAlmacenamiento || 'SSD'}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Situación Operativa</span>
-                      <span className={cn("text-xs font-bold px-2 py-0.5 rounded-md", viewingEquipo.operatividad === 'No Operativo' ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300')}>
-                        {viewingEquipo.operatividad || 'Operativo'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm pt-1">
-                      <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Estado en Inventario</span>
-                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">{viewingEquipo.estado || 'Disponible'}</span>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Custodio</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs text-right max-w-[160px] truncate">{viewingEquipo.usuarioAsignadoNombre || 'Sin asignar'}</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Área</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.area || 'Sin área'}</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Situación Operativa</span>
+                        <span className={cn("text-xs font-bold px-2 py-0.5 rounded-md", viewingEquipo.operatividad === 'No Operativo' ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300')}>
+                          {viewingEquipo.operatividad || 'Operativo'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center py-1">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Estado en Inventario</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">{viewingEquipo.estado || 'Disponible'}</span>
+                      </div>
                     </div>
                   </div>
                 </div>
+
               </div>
-            </div>
 
             <div id="seccion-garantia" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
               <div className="flex items-center gap-3 px-2">
