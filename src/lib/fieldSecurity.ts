@@ -54,6 +54,7 @@ export function sanitizeEquipoUpdatePayload<T extends Record<string, any>>(data:
     'estaAsignado',
     'usuarioAsignadoId',
     'usuarioAsignadoNombre',
+    'usuarioAsignadoCorreo',
     'area',
     'ubicacion',
     'usuarioAsignadoDireccion',
