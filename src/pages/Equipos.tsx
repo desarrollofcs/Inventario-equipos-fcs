@@ -3069,7 +3069,7 @@ export default function Equipos() {
         });
 
         if (viewingEquipo && viewingEquipo.id === editingEquipo.id) {
-          setViewingEquipo(prev => prev ? ({ ...prev, ...sanitizedFields } as any) : prev);
+          setViewingEquipo(prev => prev ? ({ ...prev, ...finalFormData } as any) : prev);
           try {
             const qHistory = query(
               collection(db, 'historial'), 
@@ -3106,6 +3106,8 @@ export default function Equipos() {
           creadoEn: serverTimestamp(),
           actualizadoEn: serverTimestamp()
         });
+
+        setViewingEquipo({ id: docRef.id, ...finalFormData } as Equipo);
 
         if (pendingFacturaFile) {
           const result = await processAndUploadFile(
