@@ -541,7 +541,7 @@ export default function TrendMicroHealth() {
         {/* Protegidos con Trend Micro */}
         <div className="rounded-2xl bg-white dark:bg-slate-900 p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block mb-1">Con Trend Micro</span>
+            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block mb-1">Con Seguridad y Monitoreo</span>
             <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-sans">{protectedEquipos}</div>
             <span className="text-[11px] text-emerald-600/80 font-medium mt-1 block">Protección activa</span>
           </div>
@@ -765,7 +765,7 @@ export default function TrendMicroHealth() {
               )}
             >
               <ShieldCheck size={13} />
-              <span>Trend Micro ({protectedEquipos})</span>
+              <span>Seguridad y Monitoreo ({protectedEquipos})</span>
             </button>
             <button
               onClick={() => setFilterHealth('warning')}
@@ -817,7 +817,7 @@ export default function TrendMicroHealth() {
             <div className="p-12 text-center text-slate-400 space-y-2">
               <ShieldAlert size={36} className="mx-auto text-slate-300 dark:text-slate-700" />
               <p className="text-sm font-bold text-slate-700 dark:text-slate-300 font-sans">No se encontraron equipos en esta categoría</p>
-              <p className="text-xs">Prueba ajustando los filtros de búsqueda o sincronizando con Trend Micro.</p>
+              <p className="text-xs">Prueba ajustando los filtros de búsqueda o sincronizando con Seguridad y Monitoreo.</p>
             </div>
           ) : (
             <table className="w-full text-left border-collapse">
@@ -938,7 +938,7 @@ export default function TrendMicroHealth() {
                         <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                           <button
                             onClick={() => handleUpdateAntivirusStatus(equipo.id, !equipo.tieneAntivirus)}
-                            title={equipo.tieneAntivirus ? "Marcar como sin antivirus" : "Asignar Trend Micro"}
+                            title={equipo.tieneAntivirus ? "Marcar como sin antivirus" : "Asignar Seguridad y Monitoreo"}
                             className="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950 transition-colors cursor-pointer"
                           >
                             {equipo.tieneAntivirus ? 'Quitar Marca' : '+ Marcar Protegido'}

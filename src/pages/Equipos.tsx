@@ -3780,26 +3780,37 @@ export default function Equipos() {
       ) : (
         /* Sección Completa de Detalle del Equipo */
         <div className="space-y-6 animate-in fade-in duration-200">
-          {/* Barra de navegación superior con botón Volver y Migas de Pan */}
+          {(() => {
+            const assignedUser = usuarios.find(u => 
+              (viewingEquipo?.usuarioAsignadoId && u.id === viewingEquipo.usuarioAsignadoId) || 
+              (u.nombreCompleto && viewingEquipo?.usuarioAsignadoNombre && u.nombreCompleto.toLowerCase().trim() === viewingEquipo?.usuarioAsignadoNombre.toLowerCase().trim()) ||
+              (u.nombreCompleto && viewingEquipo?.usuarioAsignadoNombre && u.nombreCompleto.toLowerCase().includes(viewingEquipo.usuarioAsignadoNombre.toLowerCase().trim())) ||
+              ((viewingEquipo as any)?.usuarioAsignadoCorreo && u.correo && u.correo.toLowerCase().trim() === (viewingEquipo as any).usuarioAsignadoCorreo.toLowerCase().trim())
+            );
+            (viewingEquipo as any)._resolvedPuesto = assignedUser?.puesto || (viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto';
+            (viewingEquipo as any)._resolvedNoEmpleado = assignedUser?.noEmpleado || assignedUser?.numeroEmpleado || (viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A';
+            (viewingEquipo as any)._resolvedCorreo = assignedUser?.correo || assignedUser?.email || (viewingEquipo as any).usuarioAsignadoCorreo || 'Sin correo';
+            (viewingEquipo as any)._resolvedArea = assignedUser?.area || viewingEquipo.area || assignedUser?.departamento || 'Sin área';
+            (viewingEquipo as any)._resolvedUbicacion = viewingEquipo.ubicacion || assignedUser?.sede || assignedUser?.ubicacion || 'Sin ubicación física';
+            (viewingEquipo as any)._resolvedDireccion = assignedUser?.direccion || (viewingEquipo as any).usuarioAsignadoDireccion || viewingEquipo.area || 'Sin dirección registrada';
+            return null;
+          })()}
+          {/* Barra de navegación superior con título Equipos, botón Volver y Migas de Pan */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200/80 dark:border-slate-800">
-            <div className="flex items-center gap-3 flex-wrap">
-              <button 
-                onClick={handleBackToAllEquipos}
-                className="inline-flex items-center gap-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200 px-4 py-2.5 text-xs sm:text-sm font-bold shadow-xs hover:shadow-sm transition-all cursor-pointer group"
-              >
-                <ChevronLeft size={18} className="text-slate-500 dark:text-slate-400 group-hover:-translate-x-1 transition-transform" />
-                <span>Volver a todos los equipos</span>
-              </button>
-              <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-400 dark:text-slate-500">
-                <span>/</span>
+            <div className="space-y-1">
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">Equipos</h1>
+              <div className="flex items-center gap-2 flex-wrap pt-1 text-xs">
                 <button 
-                  onClick={handleBackToAllEquipos} 
-                  className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer font-medium"
+                  onClick={handleBackToAllEquipos}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3 py-1.5 font-bold shadow-xs transition-all cursor-pointer group"
                 >
-                  Gestión de Equipos
+                  <ChevronLeft size={16} className="text-slate-500 group-hover:-translate-x-1 transition-transform" />
+                  <span>Volver a todos los equipos</span>
                 </button>
-                <span>/</span>
-                <span className="text-slate-800 dark:text-slate-200 font-bold truncate max-w-xs">{viewingEquipo.marca} {viewingEquipo.modelo}</span>
+                <span className="text-slate-300 dark:text-slate-700">/</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Gestión de Equipos</span>
+                <span className="text-slate-300 dark:text-slate-700">/</span>
+                <span className="text-slate-900 dark:text-white font-bold truncate max-w-xs">{viewingEquipo.marca} {viewingEquipo.modelo}</span>
               </div>
             </div>
 
@@ -3924,13 +3935,14 @@ export default function Equipos() {
             </div>
           </div>
 
-          {/* Barra de Navegación Rápida por Sección (Vista Informativa Unificada) */}
+          {/* Barra de Navegación Rápida por Sección (Vista Informativa Unificada con 8 pestañas) */}
           <div className="sticky top-4 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-md p-2.5">
             <div className="flex gap-2 overflow-x-auto scrollbar-none items-center justify-between">
               <span className="text-xs font-black text-slate-400 uppercase tracking-widest pl-2 hidden sm:inline">Expediente TI:</span>
               <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
                 {[
-                  { id: 'seccion-tecnico', label: 'Especificaciones' },
+                  { id: 'seccion-tecnico', label: 'Especificaciones técnicas' },
+                  { id: 'seccion-tecnico', label: 'Técnico' },
                   { id: 'seccion-garantia', label: 'Garantía' },
                   { id: 'seccion-asignacion', label: 'Asignación' },
                   { id: 'seccion-adquisicion', label: 'Adquisición' },
@@ -3939,7 +3951,7 @@ export default function Equipos() {
                   { id: 'seccion-tickets', label: 'Tickets' },
                 ].map((item, index) => (
                   <button
-                    key={item.id}
+                    key={`${item.id}-${index}`}
                     onClick={() => {
                       const el = document.getElementById(item.id);
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -4003,7 +4015,11 @@ export default function Equipos() {
                     </div>
                     <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
                       <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Pantalla</span>
-                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.tamanoPantalla || 'N/A'}</span>
+                      <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">
+                        {viewingEquipo.tamanoPantalla 
+                          ? (viewingEquipo.tamanoPantalla.includes('"') ? viewingEquipo.tamanoPantalla : `${viewingEquipo.tamanoPantalla.replace(/pulgadas/gi, '').trim()}"`)
+                          : 'N/A'}
+                      </span>
                     </div>
                     <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60">
                       <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Procesador</span>
@@ -4093,22 +4109,30 @@ export default function Equipos() {
                     </div>
                     <div className="space-y-2">
                       <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
-                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Custodio</span>
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Asignado a:</span>
                         <span className="text-slate-900 dark:text-slate-100 font-bold text-xs text-right max-w-[160px] truncate">{viewingEquipo.usuarioAsignadoNombre || 'Sin asignar'}</span>
                       </div>
                       <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
                         <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Área</span>
-                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.area || 'Sin área'}</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{(viewingEquipo as any)._resolvedArea || viewingEquipo.area || 'Sin área'}</span>
                       </div>
                       <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Puesto</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs text-right max-w-[160px] truncate" title={(viewingEquipo as any)._resolvedPuesto || 'Sin puesto'}>{(viewingEquipo as any)._resolvedPuesto || 'Sin puesto'}</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">No. de Empleado</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold font-mono text-xs">{(viewingEquipo as any)._resolvedNoEmpleado || 'N/A'}</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Correo Electrónico</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs text-right max-w-[170px] truncate" title={(viewingEquipo as any)._resolvedCorreo || 'Sin correo'}>{(viewingEquipo as any)._resolvedCorreo || 'Sin correo'}</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1">
                         <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Situación Operativa</span>
                         <span className={cn("text-xs font-bold px-2 py-0.5 rounded-md", viewingEquipo.operatividad === 'No Operativo' ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300')}>
                           {viewingEquipo.operatividad || 'Operativo'}
                         </span>
-                      </div>
-                      <div className="flex justify-between items-center py-1">
-                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Estado en Inventario</span>
-                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">{viewingEquipo.estado || 'Disponible'}</span>
                       </div>
                     </div>
                   </div>
@@ -4123,7 +4147,7 @@ export default function Equipos() {
                 </div>
                 <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Garantía Técnica y Operatividad</h3>
               </div>
-              <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
                     {/* Tarjeta Cobertura de Soporte */}
                     <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
                       <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -4178,34 +4202,121 @@ export default function Equipos() {
                       </div>
                     </div>
 
-                    {/* Tarjeta Resumen de Operatividad */}
+                    {/* Tarjeta Control de Asignaciones y Custodia */}
                     <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
-                       <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
-                         <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
-                           <Monitor size={17} />
-                         </div>
-                         <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Resumen de Operatividad</h4>
-                       </div>
+                      <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200">
+                          <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
+                            <Users size={17} />
+                          </div>
+                          <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Control de Asignaciones y Custodia</h4>
+                        </div>
+                        {(isAdmin || isSupport) && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleOpenReassignModal}
+                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
+                              title="Reasignar Equipo"
+                            >
+                              <ArrowRightLeft size={13} />
+                              Reasignar
+                            </button>
+                          </div>
+                        )}
+                      </div>
 
-                       <div className="space-y-4 flex-1">
-                          <div className="flex justify-between items-center text-sm py-2 border-b border-slate-50 dark:border-slate-800/60">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Situación del Equipo</span>
-                            <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-lg text-xs font-bold uppercase tracking-wider border border-emerald-200 dark:border-emerald-900">
-                              {viewingEquipo.operatividad || 'Operativo'}
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-3">
+                          <div className={cn(
+                            "h-12 w-12 rounded-xl flex items-center justify-center text-lg font-bold font-sans flex-shrink-0",
+                            viewingEquipo.usuarioAsignadoNombre 
+                              ? (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-800'
+                                : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-800'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                          )}>
+                            {viewingEquipo.usuarioAsignadoNombre ? (
+                              viewingEquipo.usuarioAsignadoNombre.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()
+                            ) : (
+                              <User size={20} />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-widest block">
+                              Responsable Actual
+                            </span>
+                            <h5 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {viewingEquipo.usuarioAsignadoNombre || 'Disponible / Sin asignar'}
+                            </h5>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto'} {viewingEquipo.area ? `• ${viewingEquipo.area}` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        {viewingEquipo.usuarioAsignadoNombre && (viewingEquipo as any).fechaInicioAsignacion && (
+                          <div className="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
+                            <span className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">
+                              Período de Posesión Actual
+                            </span>
+                            <p className="font-bold text-slate-800 dark:text-slate-200">
+                              📅 {formatDate((viewingEquipo as any).fechaInicioAsignacion)} { (viewingEquipo as any).fechaFinAsignacion ? ` al ${formatDate((viewingEquipo as any).fechaFinAsignacion)}` : ' - Presente' }
+                            </p>
+                            {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion) && (
+                              <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 block mt-0.5">
+                                Tiempo en custodia: {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+                          <div className="p-2.5 bg-slate-50/60 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
+                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">No. de Empleado</span>
+                            <span className="font-bold font-mono text-slate-800 dark:text-slate-100">{(viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A'}</span>
+                          </div>
+                          <div className="p-2.5 bg-slate-50/60 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
+                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Correo</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-100 truncate block" title={usuarios.find(u => u.id === viewingEquipo.usuarioAsignadoId)?.correo || (viewingEquipo as any).usuarioAsignadoCorreo || 'No disponible'}>
+                              {usuarios.find(u => u.id === viewingEquipo.usuarioAsignadoId)?.correo || (viewingEquipo as any).usuarioAsignadoCorreo || 'No disponible'}
                             </span>
                           </div>
-                          <div className="flex justify-between items-center text-sm py-2 border-b border-slate-50 dark:border-slate-800/60">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Estado Administrativo</span>
-                            <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.usuarioAsignadoId || viewingEquipo.usuarioAsignadoNombre ? 'Asignado' : 'Disponible en Stock'}</span>
+                          <div className="p-2.5 bg-slate-50/60 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
+                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Ubicación</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-100 truncate block" title={viewingEquipo.ubicacion || 'Sin ubicación'}>
+                              {viewingEquipo.ubicacion || 'Sin ubicación'}
+                            </span>
                           </div>
-                          <div className="flex justify-between items-center text-sm py-2">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Ubicación del Activo</span>
-                            <span className="text-slate-900 dark:text-slate-100 font-bold text-xs max-w-[200px] text-right">{viewingEquipo.ubicacion || 'No definida'}</span>
-                          </div>
-                       </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                          <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                            <FileText size={14} className="text-indigo-600 dark:text-indigo-400" />
+                            Carta Responsiva
+                          </span>
+                          {viewingEquipo.cartaResponsivaUrl ? (
+                            <div className="flex items-center gap-2 text-right">
+                              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 truncate max-w-[140px]" title={viewingEquipo.cartaResponsivaNombre || 'Carta Responsiva'}>
+                                {viewingEquipo.cartaResponsivaNombre || 'Carta Responsiva'}
+                              </span>
+                              <a 
+                                href={viewingEquipo.cartaResponsivaUrl} 
+                                target="_blank" 
+                                rel="noreferrer"
+                                className="font-bold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 flex-shrink-0"
+                              >
+                                Ver PDF
+                              </a>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 italic text-[11px]">Sin carta cargada</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+              </div>
+            </div>
 
             <div id="seccion-asignacion" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
               <div className="flex items-center gap-3 px-2">
