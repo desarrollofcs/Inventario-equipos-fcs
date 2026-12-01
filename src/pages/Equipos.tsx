@@ -5674,9 +5674,17 @@ export default function Equipos() {
                     </label>
                     <span className={cn(
                       "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
-                      formData.tieneGarantia ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                      !formData.tieneGarantia 
+                        ? "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                        : (formData.fechaVencimientoGarantia && getDaysRemaining(formData.fechaVencimientoGarantia) <= 0)
+                          ? "bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+                          : "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300"
                     )}>
-                      {formData.tieneGarantia ? "Con Vigencia" : "Sin Vigencia"}
+                      {!formData.tieneGarantia 
+                        ? "Sin Vigencia" 
+                        : (formData.fechaVencimientoGarantia && getDaysRemaining(formData.fechaVencimientoGarantia) <= 0)
+                          ? "Vigencia Vencida"
+                          : "Con Vigencia"}
                     </span>
                   </div>
 
@@ -5771,9 +5779,17 @@ export default function Equipos() {
                     </label>
                     <span className={cn(
                       "text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full font-mono",
-                      formData.tienePolizaSeguro ? "bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                      !formData.tienePolizaSeguro 
+                        ? "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                        : (formData.vigenciaPolizaFin && getDaysRemaining(formData.vigenciaPolizaFin) <= 0)
+                          ? "bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+                          : "bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300"
                     )}>
-                      {formData.tienePolizaSeguro ? "Con Vigencia" : "Sin Póliza"}
+                      {!formData.tienePolizaSeguro 
+                        ? "Sin Póliza" 
+                        : (formData.vigenciaPolizaFin && getDaysRemaining(formData.vigenciaPolizaFin) <= 0)
+                          ? "Vigencia Vencida"
+                          : "Con Vigencia"}
                     </span>
                   </div>
 
