@@ -1078,120 +1078,122 @@ export default function Alertas() {
         )}
       </div>
 
-      {/* Actividad, resumen con IA y avisos por correo */}
-      <div id="avisos-correo" className="grid items-start gap-6 scroll-mt-24 lg:grid-cols-3">
-          {/* Recent Activity Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-2xs">
-            <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-              <Clock size={16} className="text-slate-500 dark:text-slate-400 stroke-[2.25]" />
-              <span>Actividad Reciente</span>
-            </h3>
-            
-            <div className="mt-5 relative border-l-2 border-slate-100 dark:border-slate-800 pl-4 ml-2.5 space-y-6">
-              {recentActivity.length === 0 && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">Lo que hagas en esta sesión (sincronizar, atender o eliminar alertas) aparecerá aquí.</p>
-              )}
-              {recentActivity.map((act, idx) => (
-                <div key={`${act.id || 'act'}-${idx}`} className="relative">
-                  {/* Glowing dot indicator */}
-                  <span className={cn(
-                    "absolute -left-[23px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white dark:ring-slate-900 shadow-2xs",
-                    act.type === 'success' 
-                      ? "bg-emerald-500" 
-                      : act.type === 'warning' 
-                        ? "bg-red-500 animate-pulse" 
-                        : "bg-blue-500"
-                  )} />
-                  <div className="leading-tight">
-                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-snug">{act.text}</p>
-                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block mt-1">{act.time}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+      <div id="avisos-correo" className="grid items-start gap-6 scroll-mt-24 lg:grid-cols-12">
+          {/* Left Column: Resumen con IA & Actividad Reciente */}
+          <div className={cn("space-y-6", isAdmin ? "lg:col-span-7" : "lg:col-span-12")}>
+            {/* Resumen con IA Card */}
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-2xs relative overflow-hidden">
+              <div className="absolute top-0 right-0 h-20 w-24 bg-gradient-to-bl from-blue-50 dark:from-blue-950/40 to-transparent opacity-60 rounded-bl-full pointer-events-none" />
+              
+              <div className="flex items-center justify-between gap-4">
+                <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+                  <Sparkles size={16} className="text-blue-500 fill-blue-500/10 stroke-[2.25]" />
+                  <span>Resumen con IA (Beta)</span>
+                </h3>
+                
+                <button
+                  onClick={generarResumenConIA}
+                  disabled={generatingAi}
+                  className="flex items-center gap-1 text-[10px] font-extrabold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100/80 dark:hover:bg-blue-900/60 px-2.5 py-1 rounded-full border border-blue-100/50 dark:border-blue-800/60 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {generatingAi ? (
+                    <Loader2 size={10} className="animate-spin" />
+                  ) : (
+                    <RefreshCw size={10} />
+                  )}
+                  <span>Analizar</span>
+                </button>
+              </div>
 
-          {/* Resumen con IA Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-2xs relative overflow-hidden">
-            <div className="absolute top-0 right-0 h-20 w-24 bg-gradient-to-bl from-blue-50 dark:from-blue-950/40 to-transparent opacity-60 rounded-bl-full pointer-events-none" />
-            
-            <div className="flex items-center justify-between gap-4">
+              {aiError && (
+                <div className="mt-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/60 rounded-xl text-[10px] text-red-600 dark:text-red-300 font-semibold leading-relaxed">
+                  {aiError}
+                </div>
+              )}
+
+              <div className="mt-4">
+                {generatingAi ? (
+                  <div className="space-y-3 py-3">
+                    <div className="h-3 w-3/4 bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
+                    <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
+                    <div className="h-3 w-5/6 bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
+                    <div className="h-3 w-2/3 bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
+                    <div className="flex justify-center pt-2">
+                      <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 tracking-widest uppercase">GENERANDO INFORME EJECUTIVO...</span>
+                    </div>
+                  </div>
+                ) : aiSummary ? (
+                  <div className="prose prose-slate dark:prose-invert max-w-none text-xs leading-relaxed text-slate-600 dark:text-slate-300 font-sans mt-2 max-h-[300px] overflow-y-auto pr-1">
+                    <div className="markdown-body">
+                      <Markdown>{aiSummary}</Markdown>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-8 bg-slate-50/50 dark:bg-slate-800/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 mt-2 px-4">
+                    <div className="h-10 w-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-400 flex items-center justify-center mx-auto mb-2">
+                      <Sparkles size={16} />
+                    </div>
+                    <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 block">Diagnóstico de Inventario</span>
+                    <p className="text-[10px] text-slate-450 dark:text-slate-400 mt-1 max-w-[200px] mx-auto leading-relaxed">
+                      Genera un análisis ejecutivo automatizado sobre la salud y coberturas de todos tus equipos de TI.
+                    </p>
+                    <button
+                      onClick={generarResumenConIA}
+                      className="mt-3 inline-flex items-center gap-1.5 text-[10px] font-black text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-xl transition-all cursor-pointer shadow-sm shadow-blue-500/10"
+                    >
+                      <Sparkles size={11} className="fill-white/10" />
+                      <span>Iniciar Análisis con IA</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {aiSummary && !generatingAi && (
+                <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                  <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500">AGENTE DE INTELIGENCIA DE INFRAESTRUCTURA</span>
+                  <Link to="/reportes" className="text-[10px] font-black text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 inline-flex items-center gap-0.5">
+                    <span>Ver reportes completos</span>
+                    <ArrowRight size={10} />
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            {/* Recent Activity Card */}
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-2xs">
               <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                <Sparkles size={16} className="text-blue-500 fill-blue-500/10 stroke-[2.25]" />
-                <span>Resumen con IA (Beta)</span>
+                <Clock size={16} className="text-slate-500 dark:text-slate-400 stroke-[2.25]" />
+                <span>Actividad Reciente</span>
               </h3>
               
-              <button
-                onClick={generarResumenConIA}
-                disabled={generatingAi}
-                className="flex items-center gap-1 text-[10px] font-extrabold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100/80 dark:hover:bg-blue-900/60 px-2.5 py-1 rounded-full border border-blue-100/50 dark:border-blue-800/60 transition-all cursor-pointer disabled:opacity-50"
-              >
-                {generatingAi ? (
-                  <Loader2 size={10} className="animate-spin" />
-                ) : (
-                  <RefreshCw size={10} />
+              <div className="mt-5 relative border-l-2 border-slate-100 dark:border-slate-800 pl-4 ml-2.5 space-y-6">
+                {recentActivity.length === 0 && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Lo que hagas en esta sesión (sincronizar, atender o eliminar alertas) aparecerá aquí.</p>
                 )}
-                <span>Analizar</span>
-              </button>
-            </div>
-
-            {aiError && (
-              <div className="mt-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/60 rounded-xl text-[10px] text-red-600 dark:text-red-300 font-semibold leading-relaxed">
-                {aiError}
+                {recentActivity.map((act, idx) => (
+                  <div key={`${act.id || 'act'}-${idx}`} className="relative">
+                    {/* Glowing dot indicator */}
+                    <span className={cn(
+                      "absolute -left-[23px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white dark:ring-slate-900 shadow-2xs",
+                      act.type === 'success' 
+                        ? "bg-emerald-500" 
+                        : act.type === 'warning' 
+                          ? "bg-red-500 animate-pulse" 
+                          : "bg-blue-500"
+                    )} />
+                    <div className="leading-tight">
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-snug">{act.text}</p>
+                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block mt-1">{act.time}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
-            )}
-
-            <div className="mt-4">
-              {generatingAi ? (
-                <div className="space-y-3 py-3">
-                  <div className="h-3 w-3/4 bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
-                  <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
-                  <div className="h-3 w-5/6 bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
-                  <div className="h-3 w-2/3 bg-slate-100 dark:bg-slate-800 rounded-md animate-pulse" />
-                  <div className="flex justify-center pt-2">
-                    <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 tracking-widest uppercase">GENERANDO INFORME EJECUTIVO...</span>
-                  </div>
-                </div>
-              ) : aiSummary ? (
-                <div className="prose prose-slate dark:prose-invert max-w-none text-xs leading-relaxed text-slate-600 dark:text-slate-300 font-sans mt-2 max-h-[300px] overflow-y-auto pr-1">
-                  <div className="markdown-body">
-                    <Markdown>{aiSummary}</Markdown>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center py-8 bg-slate-50/50 dark:bg-slate-800/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 mt-2 px-4">
-                  <div className="h-10 w-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-400 flex items-center justify-center mx-auto mb-2">
-                    <Sparkles size={16} />
-                  </div>
-                  <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 block">Diagnóstico de Inventario</span>
-                  <p className="text-[10px] text-slate-450 dark:text-slate-400 mt-1 max-w-[200px] mx-auto leading-relaxed">
-                    Genera un análisis ejecutivo automatizado sobre la salud y coberturas de todos tus equipos de TI.
-                  </p>
-                  <button
-                    onClick={generarResumenConIA}
-                    className="mt-3 inline-flex items-center gap-1.5 text-[10px] font-black text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-xl transition-all cursor-pointer shadow-sm shadow-blue-500/10"
-                  >
-                    <Sparkles size={11} className="fill-white/10" />
-                    <span>Iniciar Análisis con IA</span>
-                  </button>
-                </div>
-              )}
             </div>
-
-            {aiSummary && !generatingAi && (
-              <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
-                <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500">AGENTE DE INTELIGENCIA DE INFRAESTRUCTURA</span>
-                <Link to="/reportes" className="text-[10px] font-black text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 inline-flex items-center gap-0.5">
-                  <span>Ver reportes completos</span>
-                  <ArrowRight size={10} />
-                </Link>
-              </div>
-            )}
           </div>
 
-          {/* Configuración de Notificaciones por Correo */}
+          {/* Right Column: Configuración de Notificaciones por Correo */}
           {isAdmin && (
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-2xs relative overflow-hidden">
+            <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-2xs relative overflow-hidden">
               <div className="absolute top-0 right-0 h-16 w-16 bg-gradient-to-bl from-indigo-50 dark:from-indigo-950/40 to-transparent opacity-60 rounded-bl-full pointer-events-none" />
               
               <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
