@@ -4149,7 +4149,7 @@ export default function Equipos() {
                 </div>
                 <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Garantía Técnica y Operatividad</h3>
               </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
                     {/* Tarjeta Cobertura de Soporte */}
                     <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
                       <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -4320,238 +4320,11 @@ export default function Equipos() {
               </div>
             </div>
 
-            <div id="seccion-asignacion" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-                     {/* Historial Completo de Usuarios / Asignaciones */}
-                     <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800 font-sans">
-                        <div>
-                          <h4 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 font-sans">
-                            <History size={20} className="text-indigo-600 dark:text-indigo-400" />
-                            <span>Historial de Asignaciones y Custodia</span>
-                          </h4>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans">
-                            Línea de tiempo con todos los colaboradores que han tenido asignado este activo.
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-3 py-1 rounded-xl">
-                            {assignmentHistoryList.length} {assignmentHistoryList.length === 1 ? 'Registro de Custodia' : 'Registros de Custodia'}
-                          </span>
-                          {(isAdmin || isSupport) && (
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={handleOpenReassignModal}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
-                              >
-                                <ArrowRightLeft size={13} />
-                                {viewingEquipo.usuarioAsignadoNombre ? 'Reasignar Equipo' : 'Nueva Asignación'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={handleOpenAddPastAssignment}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
-                              >
-                                <UserPlus size={13} />
-                                Agregar Asignación Antigua
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-4">
-                        {assignmentHistoryList.length > 0 ? (
-                          assignmentHistoryList.map((h, i) => {
-                            const duration = calculateCustodyDuration(h.fechaInicioAsignacion, h.fechaFinAsignacion);
-
-                            return (
-                              <div key={h.id || i} className="relative pl-8 pb-6 border-l border-slate-200 dark:border-slate-800 last:border-0 last:pb-0">
-                                {/* Punto en la línea de tiempo */}
-                                <div className={cn(
-                                  "absolute -left-2 top-2 h-4 w-4 rounded-full border-2 border-white dark:border-slate-900 transition-all",
-                                  h.isCurrentActive 
-                                    ? "bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.2)] ring-2 ring-emerald-400" 
-                                    : "bg-indigo-600 shadow-[0_0_0_3px_rgba(79,70,229,0.15)]"
-                                )}></div>
-
-                                <div className={cn(
-                                  "border rounded-2xl p-5.5 transition-all",
-                                  h.isCurrentActive 
-                                    ? "bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 hover:border-emerald-300 shadow-xs" 
-                                    : "bg-slate-50/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/70 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/60"
-                                )}>
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2.5">
-                                    <div className="flex items-center gap-2 flex-wrap font-sans">
-                                      <span className="font-extrabold text-slate-900 dark:text-white text-sm font-sans flex items-center gap-1.5">
-                                        <User size={15} className={h.isCurrentActive ? "text-emerald-600 dark:text-emerald-400" : "text-indigo-600 dark:text-indigo-400"} />
-                                        {h.usuarioAsignado}
-                                      </span>
-
-                                      {h.isCurrentActive ? (
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
-                                            <CheckCircle2 size={10} /> En Uso Actual
-                                          </span>
-                                          {(isAdmin || isSupport) && (
-                                            <>
-                                              <button
-                                                type="button"
-                                                onClick={handleOpenReassignModal}
-                                                className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide font-sans bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1 cursor-pointer transition-colors"
-                                                title="Reasignar este equipo a otra persona"
-                                              >
-                                                <ArrowRightLeft size={10} /> Reasignar
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={handleOpenReleaseModal}
-                                                className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide font-sans bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 flex items-center gap-1 cursor-pointer transition-colors"
-                                                title="Registrar devolución de equipo (Concluir período)"
-                                              >
-                                                <UserMinus size={10} /> Concluir Custodia
-                                              </button>
-                                            </>
-                                          )}
-                                        </div>
-                                      ) : (
-                                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                                          <Clock size={10} /> Asignación Concluida
-                                        </span>
-                                      )}
-
-                                      {h.usuarioAsignadoTipo && (
-                                        <span className={cn(
-                                          "px-2 py-0.5 rounded text-[8px] font-bold tracking-wide uppercase font-sans",
-                                          h.usuarioAsignadoTipo === 'Externo' ? "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800" : "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
-                                        )}>
-                                          {h.usuarioAsignadoTipo}
-                                        </span>
-                                      )}
-
-                                      {h.usuarioAsignadoNoEmpleado && (
-                                        <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded">
-                                          #{h.usuarioAsignadoNoEmpleado}
-                                        </span>
-                                      )}
-                                    </div>
-
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider font-sans bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-100 dark:border-slate-700 shadow-2xs">
-                                        Registro: {formatDate(h.fecha?.toDate?.() || h.fecha)}
-                                      </span>
-                                      {(isAdmin || isSupport) && (
-                                        <div className="flex items-center gap-1 ml-1">
-                                          <button
-                                            type="button"
-                                            onClick={() => handleOpenHistoryEdit(h)}
-                                            className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                                            title="Editar este registro de asignación"
-                                          >
-                                            <Edit2 size={13} />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => setHistoryToDelete({ id: h.id, descripcion: h.descripcion || `Asignación de ${h.usuarioAsignado}` })}
-                                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                                            title="Eliminar este registro de asignación"
-                                          >
-                                            <Trash2 size={13} />
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  {/* Fechas de posesión en el historial con cálculo de duración */}
-                                  <div className="my-2.5 p-3 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-sans">
-                                    <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-                                      <Calendar size={14} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
-                                      <span className="text-slate-400 dark:text-slate-500 font-bold uppercase text-[9px]">Período de custodia:</span>
-                                      <strong>
-                                        {h.fechaInicioAsignacion ? formatDate(h.fechaInicioAsignacion) : 'Fecha de entrega no registrada'}
-                                      </strong>
-                                      <span className="text-slate-400 font-bold mx-1">→</span>
-                                      <strong>
-                                        {h.fechaFinAsignacion ? formatDate(h.fechaFinAsignacion) : (h.isCurrentActive ? 'Presente / Activo' : 'Finalizada')}
-                                      </strong>
-                                    </div>
-
-                                    {duration && (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] border border-indigo-100 dark:border-indigo-900">
-                                        <Clock size={11} /> Duración: {duration}
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  {/* Metadatos del colaborador */}
-                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-sans pt-2 border-t border-slate-200/50 dark:border-slate-700/50">
-                                    {h.usuarioAsignadoPuesto && (
-                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium truncate max-w-xs">
-                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Puesto:</span>
-                                        <span className="truncate">{h.usuarioAsignadoPuesto}</span>
-                                      </span>
-                                    )}
-
-                                    {h.usuarioAsignadoDireccion && (
-                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 truncate max-w-xs">
-                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Dirección / Área:</span>
-                                        <span className="truncate">{h.usuarioAsignadoDireccion}</span>
-                                      </span>
-                                    )}
-
-                                    {h.usuarioAsignadoCorreo && (
-                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 truncate max-w-xs">
-                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Correo:</span>
-                                        <span className="truncate font-mono text-[10px]">{h.usuarioAsignadoCorreo}</span>
-                                      </span>
-                                    )}
-
-                                    {h.usuarioResponsable && (
-                                      <span className="flex items-center gap-1 text-slate-400 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 text-[10px]">
-                                        <span>Capturado por:</span>
-                                        <strong className="text-slate-600 dark:text-slate-300 font-sans">{h.usuarioResponsable}</strong>
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  {h.descripcion && (
-                                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mt-2.5 pt-2 border-t border-dashed border-slate-200/70 dark:border-slate-700 font-sans italic bg-white/40 dark:bg-slate-900/40 p-2 rounded-lg">
-                                      "{h.descripcion}"
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })
-                        ) : (
-                          <div className="py-12 px-6 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl font-sans bg-slate-50/50 dark:bg-slate-800/40 space-y-3">
-                            <div className="mx-auto w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                              <History size={24} />
-                            </div>
-                            <h5 className="font-bold text-slate-800 dark:text-white text-sm">No hay asignaciones registradas en el historial</h5>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                              Puedes registrar asignaciones anteriores o históricas para dejar constancia de quiénes han tenido este equipo bajo su custodia.
-                            </p>
-                            {(isAdmin || isSupport) && (
-                              <button
-                                type="button"
-                                onClick={handleOpenAddPastAssignment}
-                                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-xs font-bold transition-all shadow-sm cursor-pointer"
-                              >
-                                <UserPlus size={14} />
-                                Registrar Primera Asignación Antigua
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+            
                 </div>
 
             {/* Thematic Row 1: Adquisición & Póliza de Seguro */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-slate-200/60 dark:border-slate-800 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-slate-200/60 dark:border-slate-800 items-stretch">
               {/* Left Column: Adquisición y Facturación Fiscal (Unified Box) */}
               <div id="seccion-adquisicion" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
                 <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -4810,7 +4583,7 @@ export default function Equipos() {
             </div>
 
             {/* Thematic Row 2: Seguridad y Monitoreo & Historial de Reportes e Incidentes */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-6 border-t border-slate-200/60 dark:border-slate-800 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-6 border-t border-slate-200/60 dark:border-slate-800 items-stretch">
               {/* Left Column: Seguridad y Monitoreo (Antivirus) (Unified Box) */}
               <div id="seccion-antivirus" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
                 <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -4977,68 +4750,235 @@ export default function Equipos() {
               </div>
             </div>
 
-            <div id="seccion-asignacion" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
-                    <History size={18} />
-                  </div>
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">Historial de Asignaciones y Custodia</h3>
-                </div>
-                {(isAdmin || isSupport) && (
-                  <button
-                    type="button"
-                    onClick={handleOpenReassignModal}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-xs"
-                  >
-                    <ArrowRightLeft size={13} />
-                    Reasignar
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-6">
-                {/* Resumen sub-block */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center p-4 bg-indigo-50/40 dark:bg-indigo-950/20 rounded-2xl border border-indigo-100/60 dark:border-indigo-900/40">
-                  <div>
-                    <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest block">Registros Totales</span>
-                    <span className="text-xl font-black text-slate-900 dark:text-white">{assignmentHistoryList.length}</span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Línea de tiempo con todos los colaboradores que han tenido asignado este activo a lo largo de su vida útil.
-                  </p>
-                </div>
-
-                {/* Colaboradores en Custodia list */}
-                <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-bold text-sm text-slate-900 dark:text-white">Colaboradores en Custodia</h4>
-                    <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">{assignmentHistoryList.length} registros</span>
-                  </div>
-                  <div className="space-y-3 max-h-72 overflow-y-auto scrollbar-none">
-                    {assignmentHistoryList.length > 0 ? (
-                      assignmentHistoryList.map((h, i) => (
-                        <div key={h.id || i} className="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1.5">
-                          <div className="flex justify-between items-center">
-                            <span className="font-bold text-xs text-slate-900 dark:text-white">{h.usuarioAsignado}</span>
-                            <span className={cn("text-[9px] font-bold px-2 py-0.5 rounded", h.isCurrentActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-700")}>
-                              {h.isCurrentActive ? 'Actual' : 'Histórico'}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500">
-                            📅 {formatDate(h.fechaInicioAsignacion || h.fecha)} {h.fechaFinAsignacion ? ` al ${formatDate(h.fechaFinAsignacion)}` : '- Presente'}
+            <div id="seccion-asignacion" className="space-y-6 pt-6 border-t border-slate-200/60 dark:border-slate-800">
+                     {/* Historial Completo de Usuarios / Asignaciones */}
+                     <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800 font-sans">
+                        <div>
+                          <h4 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 font-sans">
+                            <History size={20} className="text-indigo-600 dark:text-indigo-400" />
+                            <span>Historial de Asignaciones</span>
+                          </h4>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans">
+                            Línea de tiempo con todos los colaboradores que han tenido asignado este activo.
                           </p>
                         </div>
-                      ))
-                    ) : (
-                      <div className="text-center py-6 bg-slate-50/50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
-                        <p className="text-xs text-slate-400">Sin historial de asignaciones.</p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-3 py-1 rounded-xl">
+                            {assignmentHistoryList.length} {assignmentHistoryList.length === 1 ? 'Registro de Custodia' : 'Registros de Custodia'}
+                          </span>
+                          {(isAdmin || isSupport) && (
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={handleOpenReassignModal}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
+                              >
+                                <ArrowRightLeft size={13} />
+                                {viewingEquipo.usuarioAsignadoNombre ? 'Reasignar Equipo' : 'Nueva Asignación'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleOpenAddPastAssignment}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-98"
+                              >
+                                <UserPlus size={13} />
+                                Agregar Asignación Antigua
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    )}
+
+                      <div className="space-y-4">
+                        {assignmentHistoryList.length > 0 ? (
+                          assignmentHistoryList.map((h, i) => {
+                            const duration = calculateCustodyDuration(h.fechaInicioAsignacion, h.fechaFinAsignacion);
+
+                            return (
+                              <div key={h.id || i} className="relative pl-8 pb-6 border-l border-slate-200 dark:border-slate-800 last:border-0 last:pb-0">
+                                {/* Punto en la línea de tiempo */}
+                                <div className={cn(
+                                  "absolute -left-2 top-2 h-4 w-4 rounded-full border-2 border-white dark:border-slate-900 transition-all",
+                                  h.isCurrentActive 
+                                    ? "bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.2)] ring-2 ring-emerald-400" 
+                                    : "bg-indigo-600 shadow-[0_0_0_3px_rgba(79,70,229,0.15)]"
+                                )}></div>
+
+                                <div className={cn(
+                                  "border rounded-2xl p-5.5 transition-all",
+                                  h.isCurrentActive 
+                                    ? "bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 hover:border-emerald-300 shadow-xs" 
+                                    : "bg-slate-50/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/70 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                                )}>
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2.5">
+                                    <div className="flex items-center gap-2 flex-wrap font-sans">
+                                      <span className="font-extrabold text-slate-900 dark:text-white text-sm font-sans flex items-center gap-1.5">
+                                        <User size={15} className={h.isCurrentActive ? "text-emerald-600 dark:text-emerald-400" : "text-indigo-600 dark:text-indigo-400"} />
+                                        {h.usuarioAsignado}
+                                      </span>
+
+                                      {h.isCurrentActive ? (
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                                            <CheckCircle2 size={10} /> En Uso Actual
+                                          </span>
+                                          {(isAdmin || isSupport) && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={handleOpenReassignModal}
+                                                className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide font-sans bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1 cursor-pointer transition-colors"
+                                                title="Reasignar este equipo a otra persona"
+                                              >
+                                                <ArrowRightLeft size={10} /> Reasignar
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={handleOpenReleaseModal}
+                                                className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide font-sans bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 flex items-center gap-1 cursor-pointer transition-colors"
+                                                title="Registrar devolución de equipo (Concluir período)"
+                                              >
+                                                <UserMinus size={10} /> Concluir Custodia
+                                              </button>
+                                            </>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold tracking-wide uppercase font-sans bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                                          <Clock size={10} /> Asignación Concluida
+                                        </span>
+                                      )}
+
+                                      {h.usuarioAsignadoTipo && (
+                                        <span className={cn(
+                                          "px-2 py-0.5 rounded text-[8px] font-bold tracking-wide uppercase font-sans",
+                                          h.usuarioAsignadoTipo === 'Externo' ? "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800" : "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                                        )}>
+                                          {h.usuarioAsignadoTipo}
+                                        </span>
+                                      )}
+
+                                      {h.usuarioAsignadoNoEmpleado && (
+                                        <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded">
+                                          #{h.usuarioAsignadoNoEmpleado}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider font-sans bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-100 dark:border-slate-700 shadow-2xs">
+                                        Registro: {formatDate(h.fecha?.toDate?.() || h.fecha)}
+                                      </span>
+                                      {(isAdmin || isSupport) && (
+                                        <div className="flex items-center gap-1 ml-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenHistoryEdit(h)}
+                                            className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                                            title="Editar este registro de asignación"
+                                          >
+                                            <Edit2 size={13} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setHistoryToDelete({ id: h.id, descripcion: h.descripcion || `Asignación de ${h.usuarioAsignado}` })}
+                                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                                            title="Eliminar este registro de asignación"
+                                          >
+                                            <Trash2 size={13} />
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Fechas de posesión en el historial con cálculo de duración */}
+                                  <div className="my-2.5 p-3 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-sans">
+                                    <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                                      <Calendar size={14} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                      <span className="text-slate-400 dark:text-slate-500 font-bold uppercase text-[9px]">Período de custodia:</span>
+                                      <strong>
+                                        {h.fechaInicioAsignacion ? formatDate(h.fechaInicioAsignacion) : 'Fecha de entrega no registrada'}
+                                      </strong>
+                                      <span className="text-slate-400 font-bold mx-1">→</span>
+                                      <strong>
+                                        {h.fechaFinAsignacion ? formatDate(h.fechaFinAsignacion) : (h.isCurrentActive ? 'Presente / Activo' : 'Finalizada')}
+                                      </strong>
+                                    </div>
+
+                                    {duration && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] border border-indigo-100 dark:border-indigo-900">
+                                        <Clock size={11} /> Duración: {duration}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {/* Metadatos del colaborador */}
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-sans pt-2 border-t border-slate-200/50 dark:border-slate-700/50">
+                                    {h.usuarioAsignadoPuesto && (
+                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium truncate max-w-xs">
+                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Puesto:</span>
+                                        <span className="truncate">{h.usuarioAsignadoPuesto}</span>
+                                      </span>
+                                    )}
+
+                                    {h.usuarioAsignadoDireccion && (
+                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 truncate max-w-xs">
+                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Dirección / Área:</span>
+                                        <span className="truncate">{h.usuarioAsignadoDireccion}</span>
+                                      </span>
+                                    )}
+
+                                    {h.usuarioAsignadoCorreo && (
+                                      <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 truncate max-w-xs">
+                                        <span className="text-slate-400 uppercase text-[9px] font-bold">Correo:</span>
+                                        <span className="truncate font-mono text-[10px]">{h.usuarioAsignadoCorreo}</span>
+                                      </span>
+                                    )}
+
+                                    {h.usuarioResponsable && (
+                                      <span className="flex items-center gap-1 text-slate-400 font-medium border-l border-slate-200 dark:border-slate-700 pl-4 text-[10px]">
+                                        <span>Capturado por:</span>
+                                        <strong className="text-slate-600 dark:text-slate-300 font-sans">{h.usuarioResponsable}</strong>
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {h.descripcion && (
+                                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mt-2.5 pt-2 border-t border-dashed border-slate-200/70 dark:border-slate-700 font-sans italic bg-white/40 dark:bg-slate-900/40 p-2 rounded-lg">
+                                      "{h.descripcion}"
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="py-12 px-6 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl font-sans bg-slate-50/50 dark:bg-slate-800/40 space-y-3">
+                            <div className="mx-auto w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                              <History size={24} />
+                            </div>
+                            <h5 className="font-bold text-slate-800 dark:text-white text-sm">No hay asignaciones registradas en el historial</h5>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                              Puedes registrar asignaciones anteriores o históricas para dejar constancia de quiénes han tenido este equipo bajo su custodia.
+                            </p>
+                            {(isAdmin || isSupport) && (
+                              <button
+                                type="button"
+                                onClick={handleOpenAddPastAssignment}
+                                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-xs font-bold transition-all shadow-sm cursor-pointer"
+                              >
+                                <UserPlus size={14} />
+                                Registrar Primera Asignación Antigua
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            </div>
+
           </div>
         </div>
       )}
