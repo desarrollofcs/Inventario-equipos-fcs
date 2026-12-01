@@ -2436,15 +2436,15 @@ export default function Equipos() {
     };
   }, []);
 
-  // Keep viewingEquipo up to date when equipos list updates
+  // Keep viewingEquipo up to date when equipos or usuarios list updates
   useEffect(() => {
     if (viewingEquipo) {
       const updated = equipos.find(e => e.id === viewingEquipo.id);
       if (updated) {
-        setViewingEquipo(updated);
+        setViewingEquipo({ ...updated });
       }
     }
-  }, [equipos]);
+  }, [equipos, usuarios]);
 
   const handleOpenModal = (equipo: Equipo | null = null) => {
     if (equipo) {
@@ -3781,11 +3781,13 @@ export default function Equipos() {
         /* Sección Completa de Detalle del Equipo */
         <div className="space-y-6 animate-in fade-in duration-200">
           {(() => {
+            const normalizeStr = (str: string) => (str || '').normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+            const currentNameNorm = normalizeStr(viewingEquipo?.usuarioAsignadoNombre);
             const assignedUser = usuarios.find(u => 
               (viewingEquipo?.usuarioAsignadoId && u.id === viewingEquipo.usuarioAsignadoId) || 
-              (u.nombreCompleto && viewingEquipo?.usuarioAsignadoNombre && u.nombreCompleto.toLowerCase().trim() === viewingEquipo?.usuarioAsignadoNombre.toLowerCase().trim()) ||
-              (u.nombreCompleto && viewingEquipo?.usuarioAsignadoNombre && u.nombreCompleto.toLowerCase().includes(viewingEquipo.usuarioAsignadoNombre.toLowerCase().trim())) ||
-              ((viewingEquipo as any)?.usuarioAsignadoCorreo && u.correo && u.correo.toLowerCase().trim() === (viewingEquipo as any).usuarioAsignadoCorreo.toLowerCase().trim())
+              (currentNameNorm && u.nombreCompleto && normalizeStr(u.nombreCompleto) === currentNameNorm) ||
+              (currentNameNorm && u.nombreCompleto && normalizeStr(u.nombreCompleto).includes(currentNameNorm)) ||
+              ((viewingEquipo as any)?.usuarioAsignadoCorreo && u.correo && normalizeStr(u.correo) === normalizeStr((viewingEquipo as any).usuarioAsignadoCorreo))
             );
             (viewingEquipo as any)._resolvedPuesto = assignedUser?.puesto || (viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto';
             (viewingEquipo as any)._resolvedNoEmpleado = assignedUser?.noEmpleado || assignedUser?.numeroEmpleado || (viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A';
@@ -4319,314 +4321,8 @@ export default function Equipos() {
             </div>
 
             <div id="seccion-asignacion" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-              <div className="flex items-center gap-3 px-2">
-                <div className="h-8 w-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
-                  <Users size={18} />
-                </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Control de Asignaciones, Custodia y Carta Responsiva</h3>
-              </div>
-              <div className="w-full space-y-6 font-sans">
-                    {/* Barra Superior de Control de Custodia */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-indigo-50/80 via-white to-blue-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/40 border border-indigo-100 dark:border-slate-800 shadow-xs">
-                      <div>
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                          <Users size={18} className="text-indigo-600 dark:text-indigo-400" />
-                          Control de Asignaciones y Custodia
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          Consulta el responsable actual y gestiona el historial completo de todas las asignaciones pasadas del equipo.
-                        </p>
-                      </div>
-                      {(isAdmin || isSupport) && (
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={handleOpenReassignModal}
-                            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
-                          >
-                            <ArrowRightLeft size={16} />
-                            {viewingEquipo.usuarioAsignadoNombre ? 'Reasignar Equipo' : 'Asignar a Colaborador'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleOpenAddPastAssignment}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-98"
-                          >
-                            <UserPlus size={14} />
-                            Registrar Asignación Antigua
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Tarjeta del Responsable Actual */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm transition-all hover:shadow-md">
-                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-slate-100 dark:border-slate-800">
-                        <div className="flex items-center gap-5">
-                          <div className={cn(
-                            "h-16 w-16 rounded-2xl flex items-center justify-center text-2xl font-bold font-sans",
-                            viewingEquipo.usuarioAsignadoNombre 
-                              ? (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
-                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-800'
-                                : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-800'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-                          )}>
-                            {viewingEquipo.usuarioAsignadoNombre ? (
-                              viewingEquipo.usuarioAsignadoNombre.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()
-                            ) : (
-                              <User size={28} />
-                            )}
-                          </div>
-                          <div>
-                            <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block mb-1">
-                              Responsable en Uso Actual
-                            </span>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-xl font-bold text-slate-900 dark:text-white leading-none">
-                                {viewingEquipo.usuarioAsignadoNombre || 'Disponible / Sin asignar'}
-                              </h3>
-                              {viewingEquipo.usuarioAsignadoNombre && (
-                                <>
-                                  <span className={cn(
-                                    "px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider font-sans",
-                                    (viewingEquipo as any).usuarioAsignadoTipo === 'Externo'
-                                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-100 dark:border-amber-800'
-                                      : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800'
-                                  )}>
-                                    👤 {(viewingEquipo as any).usuarioAsignadoTipo || 'Interno'}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-100 dark:border-emerald-800 flex items-center gap-1 font-sans">
-                                    <CheckCircle2 size={10} /> En Uso
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                            <p className="text-slate-500 dark:text-slate-400 text-xs font-medium mt-1 font-sans">
-                              {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto registrado'}
-                              {viewingEquipo.area ? ` • ${viewingEquipo.area}` : ''}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-end gap-3 flex-wrap">
-                          {viewingEquipo.usuarioAsignadoNombre && (viewingEquipo as any).fechaInicioAsignacion && (
-                            <div className="bg-slate-50 dark:bg-slate-800/70 px-5 py-3.5 rounded-2xl border border-slate-100 dark:border-slate-700 text-left sm:text-right min-w-[200px]">
-                              <span className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">
-                                Período de Posesión Actual
-                              </span>
-                              <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center justify-start sm:justify-end gap-1.5 font-sans">
-                                📅 {(viewingEquipo as any).fechaInicioAsignacion ? formatDate((viewingEquipo as any).fechaInicioAsignacion) : 'No registrada'}
-                                { (viewingEquipo as any).fechaFinAsignacion ? ` al ${formatDate((viewingEquipo as any).fechaFinAsignacion)}` : ' - Presente' }
-                              </p>
-                              {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion) && (
-                                <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 font-sans block mt-0.5">
-                                  Tiempo en custodia: {calculateCustodyDuration((viewingEquipo as any).fechaInicioAsignacion, (viewingEquipo as any).fechaFinAsignacion)}
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {(isAdmin || isSupport) && (
-                            <div className="flex items-center gap-2 flex-wrap">
-                              {viewingEquipo.usuarioAsignadoNombre ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={handleOpenReassignModal}
-                                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-bold shadow-sm shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
-                                    title="Reasignar a otra persona y concluir la custodia de la persona actual"
-                                  >
-                                    <ArrowRightLeft size={14} />
-                                    Reasignar Equipo
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={handleOpenReleaseModal}
-                                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-98"
-                                    title="El colaborador entregó el equipo; regresa a disponible en almacén"
-                                  >
-                                    <UserMinus size={14} />
-                                    Registrar Devolución
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={handleOpenReassignModal}
-                                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-98"
-                                >
-                                  <UserPlus size={15} />
-                                  Asignar a Colaborador
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {viewingEquipo.usuarioAsignadoNombre ? (
-                        <div className="space-y-6 pt-6">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                                Puesto / Cargo
-                              </span>
-                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
-                                {(viewingEquipo as any).usuarioAsignadoPuesto || 'Sin puesto registrado'}
-                              </span>
-                            </div>
-
-                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                                Dirección a la que pertenece
-                              </span>
-                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
-                                {(viewingEquipo as any).usuarioAsignadoDireccion || 'Sin dirección registrada'}
-                              </span>
-                            </div>
-
-                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                                Área / Departamento
-                              </span>
-                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
-                                {viewingEquipo.area || 'Sin área asignada'}
-                              </span>
-                            </div>
-
-                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                                Ubicación Física / Sede
-                              </span>
-                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-relaxed font-sans block">
-                                {viewingEquipo.ubicacion || 'Sin ubicación física'}
-                              </span>
-                            </div>
-
-                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                                Número de Empleado
-                              </span>
-                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 font-mono tracking-wide block">
-                                {(viewingEquipo as any).usuarioAsignadoNoEmpleado || 'N/A (No tiene)'}
-                              </span>
-                            </div>
-
-                            <div className="p-4 bg-slate-50/50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                                Correo electrónico
-                              </span>
-                              <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100 truncate block font-sans">
-                                {usuarios.find(u => u.id === viewingEquipo.usuarioAsignadoId)?.correo || (viewingEquipo as any).usuarioAsignadoCorreo || 'No disponible'}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Sección de la Carta Responsiva (Fundación Carlos Slim) */}
-                          <div className="pt-6 border-t border-slate-100/80 dark:border-slate-800">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                              <div className="space-y-0.5">
-                                <h5 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 font-sans">
-                                  <FileText size={16} className="text-indigo-600 dark:text-indigo-400" />
-                                  Carta Responsiva (Fundación Carlos Slim)
-                                </h5>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-sans">
-                                  Sube o consulta el documento PDF donde se detalla el uso y las funciones de este equipo.
-                                </p>
-                              </div>
-
-                              <div className="flex items-center gap-3">
-                                {viewingEquipo.cartaResponsivaUrl ? (
-                                  <>
-                                    <a 
-                                      href={viewingEquipo.cartaResponsivaUrl} 
-                                      target="_blank" 
-                                      rel="noreferrer"
-                                      className="inline-flex items-center gap-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 px-4 py-2.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer font-sans"
-                                    >
-                                      <FileText size={14} />
-                                      Ver Carta PDF
-                                    </a>
-                                    {isSupport && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveCarta('view')}
-                                        className="inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 px-3 py-2.5 transition-colors cursor-pointer"
-                                        title="Eliminar Carta Responsiva"
-                                      >
-                                        <Trash2 size={14} />
-                                      </button>
-                                    )}
-                                  </>
-                                ) : (
-                                  <>
-                                    <span className="text-xs text-slate-400 italic font-sans pr-2">
-                                      Sin carta responsiva cargada
-                                    </span>
-                                    {isSupport && (
-                                      <button
-                                        type="button"
-                                        onClick={() => fileInputCartaRef.current?.click()}
-                                        disabled={uploadingCarta}
-                                        className="inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-4 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
-                                      >
-                                        {uploadingCarta ? (
-                                          <>
-                                            <Loader2 size={14} className="animate-spin text-slate-500" />
-                                            Subiendo PDF...
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Upload size={14} className="text-slate-500 dark:text-slate-400" />
-                                            Subir Carta (PDF)
-                                          </>
-                                        )}
-                                      </button>
-                                    )}
-                                  </>
-                                )}
-                                <input 
-                                  type="file"
-                                  ref={fileInputCartaRef}
-                                  onChange={(e) => handleCartaUpload(e, 'view')}
-                                  accept="application/pdf"
-                                  className="hidden"
-                                />
-                              </div>
-                            </div>
-
-                            {viewingEquipo.cartaResponsivaNombre && (
-                              <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 font-sans max-w-md truncate">
-                                <span className="text-[9px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
-                                <span className="truncate">{viewingEquipo.cartaResponsivaNombre}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-center py-8 space-y-3">
-                          <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                            <Package size={22} />
-                          </div>
-                          <p className="text-slate-500 dark:text-slate-400 text-sm font-sans font-medium">
-                            El equipo se encuentra actualmente <strong className="text-slate-800 dark:text-slate-200">Disponible en Stock</strong>.
-                          </p>
-                          {(isAdmin || isSupport) && (
-                            <button
-                              type="button"
-                              onClick={handleOpenReassignModal}
-                              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
-                            >
-                              <UserPlus size={15} />
-                              Asignar a un Colaborador
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Historial Completo de Usuarios / Asignaciones */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
+                     {/* Historial Completo de Usuarios / Asignaciones */}
+                     <div className="bg-white dark:bg-slate-900 rounded-[32px] p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800 font-sans">
                         <div>
                           <h4 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 font-sans">
@@ -4854,341 +4550,253 @@ export default function Equipos() {
                   </div>
                 </div>
 
-            <div id="seccion-adquisicion" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-              <div className="flex items-center gap-3 px-2">
-                <div className="h-8 w-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
-                  <CreditCard size={18} />
+            {/* Thematic Row 1: Adquisición & Póliza de Seguro */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-slate-200/60 dark:border-slate-800 items-start">
+              {/* Left Column: Adquisición y Facturación Fiscal (Unified Box) */}
+              <div id="seccion-adquisicion" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
+                <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
+                    <CreditCard size={18} />
+                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">Adquisición y Facturación Fiscal</h3>
                 </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Adquisición y Facturación Fiscal</h3>
-              </div>
-              <div className="w-full space-y-6">
-                    {/* Tarjeta Estatus de Facturación */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm">
-                      <div className={`p-4.5 rounded-2xl border flex items-center justify-between gap-4 font-sans ${
-                        viewingEquipo.urlFactura 
-                          ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-200'
-                          : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
-                            ? 'border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200'
-                            : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
-                      }`}>
-                        <div className="flex items-center gap-3.5">
-                          <div className={`p-2.5 rounded-xl ${
-                            viewingEquipo.urlFactura 
-                              ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
-                              : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
-                                ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
-                                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}>
-                            {viewingEquipo.urlFactura ? (
-                              <CheckCircle2 size={22} />
-                            ) : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo) ? (
-                              <AlertCircle size={22} />
-                            ) : (
-                              <FileText size={22} />
-                            )}
-                          </div>
-                          <div>
-                            <p className="text-xs font-black uppercase tracking-wider">
-                              Estatus de Facturación:{' '}
-                              <span className="font-extrabold underline decoration-2">
-                                {viewingEquipo.urlFactura 
-                                  ? 'Completada' 
-                                  : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
-                                    ? 'Incompleta (Pendiente de PDF)' 
-                                    : 'Sin Datos de Facturación'}
-                              </span>
-                            </p>
-                            <p className="text-xs mt-0.5 opacity-90 leading-relaxed font-sans">
-                              {viewingEquipo.urlFactura 
-                                ? 'Expediente fiscal completo con copia digital adjunta en formato PDF.'
-                                : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
-                                  ? 'Los datos de compra están registrados, pero la facturación no se considera completa hasta que subas la copia de la factura en PDF.'
-                                  : 'Aún no se han capturado datos de compra ni adjuntado comprobante fiscal.'}
-                            </p>
-                          </div>
-                        </div>
+
+                <div className="space-y-6 flex-1">
+                  {/* Sub-block 1: Detalle de Compra y Proveedor */}
+                  <div className="space-y-4">
+                    <h4 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                      <CreditCard size={15} className="text-blue-600" />
+                      Detalle de Adquisición y Factura
+                    </h4>
+
+                    <div className="space-y-3.5">
+                      <div className="flex justify-between items-center text-sm pb-2 border-b border-dashed border-slate-100 dark:border-slate-800">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Fecha de Compra</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">
+                          {viewingEquipo.fechaCompra ? formatDate(viewingEquipo.fechaCompra) : (viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No registrada')}
+                        </span>
                       </div>
-                    </div>
-
-                    {/* Tarjeta Detalle de Compra y Comprobante PDF */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
-                      <div className="flex items-center gap-3 text-slate-800 dark:text-slate-200 pb-4 border-b border-slate-100 dark:border-slate-800">
-                        <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
-                          <CreditCard size={17} />
-                        </div>
-                        <h4 className="font-bold text-base tracking-tight text-slate-900 dark:text-white">Detalle de Adquisición y Factura</h4>
+                      <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Número de Factura</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs font-mono">{viewingEquipo.numeroFactura || 'No registrada'}</span>
                       </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 font-sans">
-                        <div className="space-y-4">
-                          <div className="flex justify-between items-center text-sm py-2 border-b border-slate-50 dark:border-slate-800/60">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Fecha de Compra</span>
-                            <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">
-                              {viewingEquipo.fechaCompra ? formatDate(viewingEquipo.fechaCompra) : (viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No registrada')}
-                            </span>
-                          </div>
-                          <div className="flex justify-between items-center text-sm py-2 border-b border-slate-50 dark:border-slate-800/60">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Número de Factura</span>
-                            <span className="text-slate-900 dark:text-slate-100 font-bold text-xs font-mono">{viewingEquipo.numeroFactura || 'Factura no registrada'}</span>
-                          </div>
-                          <div className="flex justify-between items-center text-sm py-2">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Fecha de Facturación</span>
-                            <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No disponible'}</span>
-                          </div>
-                        </div>
-
-                        <div className="space-y-4">
-                          <div className="flex justify-between items-center text-sm py-2 border-b border-slate-50 dark:border-slate-800/60">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Proveedor</span>
-                            <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.proveedor || 'Sin especificar'}</span>
-                          </div>
-                          <div className="flex justify-between items-center text-sm py-2">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Monto (MXN)</span>
-                            <span className="text-blue-600 dark:text-blue-400 font-extrabold text-sm">
-                              ${viewingEquipo.costo ? viewingEquipo.costo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} MXN
-                            </span>
-                          </div>
-                        </div>
+                      <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Fecha de Facturación</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.fechaFactura ? formatDate(viewingEquipo.fechaFactura) : 'No disponible'}</span>
                       </div>
-
-                      {/* Copia de Factura en PDF */}
-                      <div className="border-t border-slate-100 dark:border-slate-800 pt-6 mt-6 space-y-4">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                          <div>
-                            <h5 className="flex items-center gap-2 font-bold text-slate-800 dark:text-white text-sm font-sans mb-1">
-                              <FileText size={16} className="text-blue-600 dark:text-blue-400" />
-                              Copia Digital de Factura (PDF)
-                            </h5>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 font-sans">
-                              Sube o consulta el documento PDF para auditorías fiscales y garantías.
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            {viewingEquipo.urlFactura ? (
-                              <>
-                                <a 
-                                  href={viewingEquipo.urlFactura} 
-                                  target="_blank" 
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 px-4 py-2.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors cursor-pointer font-sans"
-                                >
-                                  <FileText size={14} />
-                                  Ver Factura PDF
-                                </a>
-                                {isSupport && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveFactura('view')}
-                                    className="inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 px-3 py-2.5 transition-colors cursor-pointer"
-                                    title="Eliminar Factura"
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                <span className="text-xs text-slate-400 dark:text-slate-500 italic font-sans pr-2">
-                                  Sin factura digital cargada
-                                </span>
-                                {isSupport && (
-                                  <button
-                                    type="button"
-                                    onClick={() => fileInputFacturaRef.current?.click()}
-                                    disabled={uploadingFactura}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-4 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
-                                  >
-                                    {uploadingFactura ? (
-                                      <>
-                                        <Loader2 size={14} className="animate-spin text-slate-500" />
-                                        Subiendo PDF...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Upload size={14} className="text-slate-500 dark:text-slate-400" />
-                                        Subir Factura (PDF)
-                                      </>
-                                    )}
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            <input 
-                              type="file"
-                              ref={fileInputFacturaRef}
-                              onChange={(e) => handleFacturaUpload(e, 'view')}
-                              accept="application/pdf"
-                              className="hidden"
-                            />
-                          </div>
-                        </div>
-
-                        {viewingEquipo.nombreFactura && (
-                          <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700/60 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 font-sans max-w-xl truncate">
-                            <span className="text-[9px] font-bold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900/60 px-1.5 py-0.5 rounded uppercase font-sans">Cargado</span>
-                            <span className="truncate">{viewingEquipo.nombreFactura}</span>
-                          </div>
-                        )}
+                      <div className="flex justify-between items-center text-sm py-1 border-b border-slate-50 dark:border-slate-800/60">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Proveedor</span>
+                        <span className="text-slate-900 dark:text-slate-100 font-bold text-xs">{viewingEquipo.proveedor || 'Sin especificar'}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-sm pt-1">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium text-xs">Monto (MXN)</span>
+                        <span className="text-blue-600 dark:text-blue-400 font-extrabold text-sm">
+                          ${viewingEquipo.costo ? viewingEquipo.costo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} MXN
+                        </span>
                       </div>
                     </div>
                   </div>
-                </div>
 
-            <div id="seccion-poliza" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-              <div className="flex items-center gap-3 px-2">
-                <div className="h-8 w-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
-                  <ShieldAlert size={18} />
-                </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Protección Patrimonial y Póliza de Seguro</h3>
-              </div>
-              <div className="w-full space-y-6">
-                    <div className="bg-slate-900 rounded-[32px] p-8 text-white relative overflow-hidden shadow-2xl shadow-slate-900/40">
-                      <div className="relative z-10">
-                        <div className="flex justify-between items-start mb-12">
-                          <div className="flex items-center gap-4">
-                            <div className="h-12 w-12 rounded-2xl bg-blue-500/20 flex items-center justify-center border border-blue-500/30">
-                              <ShieldAlert size={24} className="text-blue-400" />
-                            </div>
-                            <div>
-                               <h1 className="text-blue-400 font-bold text-xs uppercase tracking-widest mb-1">Protección Patrimonial</h1>
-                               <h2 className="text-2xl font-bold">Póliza de Seguro del Equipo</h2>
-                            </div>
-                          </div>
-                          <div className="text-right">
-                             <span className={cn(
-                               "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
-                               getDaysRemaining(viewingEquipo.vigenciaPolizaFin) > 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-red-500/20 text-red-400"
-                             )}>
-                               {getDaysRemaining(viewingEquipo.vigenciaPolizaFin) > 0 ? "Protegido" : "Sin Cobertura"}
-                             </span>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 md:grid-cols-3 gap-y-6 gap-x-8">
-                          <div>
-                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Aseguradora</span>
-                            <span className="text-base font-bold text-white">{viewingEquipo.aseguradora || 'Axa Seguros'}</span>
-                          </div>
-                          <div>
-                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Número de Póliza</span>
-                            <span className="text-base font-mono font-bold tracking-widest text-blue-300">{viewingEquipo.numeroPoliza || 'ENA910900700'}</span>
-                          </div>
-                          <div>
-                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Tipo de Cobertura</span>
-                            <span className="text-sm font-bold text-emerald-400">Robo / Siniestro</span>
-                          </div>
-                          <div>
-                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Desde</span>
-                            <span className="text-sm font-bold">{viewingEquipo.vigenciaPolizaInicio ? formatDate(viewingEquipo.vigenciaPolizaInicio) : '01/05/2026'}</span>
-                          </div>
-                          <div>
-                            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Vigencia Hasta</span>
-                            <span className="text-sm font-bold text-blue-400">{viewingEquipo.vigenciaPolizaFin ? formatDate(viewingEquipo.vigenciaPolizaFin) : '01/05/2027'}</span>
-                          </div>
-                        </div>
+                  {/* Sub-block 2: Comprobante Fiscal */}
+                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+                    <h4 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                      <FileText size={15} className="text-blue-600" />
+                      Comprobante Fiscal (PDF)
+                    </h4>
+
+                    <div className={`p-4 rounded-2xl border flex items-center gap-3 font-sans ${
+                      viewingEquipo.urlFactura 
+                        ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-200'
+                        : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
+                          ? 'border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300'
+                    }`}>
+                      <div className={`p-2 rounded-xl shrink-0 ${
+                        viewingEquipo.urlFactura 
+                          ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                          : (viewingEquipo.numeroFactura || viewingEquipo.fechaFactura || viewingEquipo.proveedor || viewingEquipo.costo)
+                            ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}>
+                        {viewingEquipo.urlFactura ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
                       </div>
-                      <div className="absolute -right-20 -bottom-20 h-64 w-64 rounded-full bg-blue-600/10 blur-3xl opacity-50" />
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-wider">
+                          Estatus: {viewingEquipo.urlFactura ? 'Completado' : 'Pendiente de PDF'}
+                        </p>
+                        <p className="text-[11px] mt-0.5 opacity-90 leading-snug">
+                          {viewingEquipo.urlFactura ? 'Factura digital adjunta.' : 'Sube la copia en PDF para auditorías.'}
+                        </p>
+                      </div>
                     </div>
 
-                    {/* Historial de Pólizas */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[24px] border border-slate-100 dark:border-slate-800 p-6 space-y-6 shadow-sm">
-                      <div className="flex justify-between items-center pb-4 border-b border-slate-100 dark:border-slate-800">
-                        <div>
-                          <h3 className="font-bold text-slate-800 dark:text-white text-base">Historial de Pólizas de Seguro</h3>
-                          <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Control de pólizas históricas del equipo (anteriores o futuras).</p>
-                        </div>
-                        {isSupport && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPolizaFormData({
-                                numeroPoliza: '',
-                                aseguradora: '',
-                                vigenciaPolizaInicio: '',
-                                vigenciaPolizaFin: '',
-                                observaciones: '',
-                                establecerComoActiva: true
-                              });
-                              setIsPolizaModalOpen(true);
-                            }}
-                            className="inline-flex items-center gap-2 rounded-xl bg-slate-950 dark:bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors shadow-sm cursor-pointer"
-                          >
-                            <Plus size={14} />
-                            Registrar Póliza
-                          </button>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Documento PDF</span>
+                      <div className="flex items-center gap-2">
+                        {viewingEquipo.urlFactura ? (
+                          <>
+                            <a 
+                              href={viewingEquipo.urlFactura} 
+                              target="_blank" 
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 px-3 py-2 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-100 transition-colors"
+                            >
+                              <FileText size={13} />
+                              Ver PDF
+                            </a>
+                            {isSupport && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveFactura('view')}
+                                className="rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 px-2.5 py-2 transition-colors"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[11px] text-slate-400 italic">Sin archivo</span>
+                            {isSupport && (
+                              <button
+                                type="button"
+                                onClick={() => fileInputFacturaRef.current?.click()}
+                                disabled={uploadingFactura}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 transition-colors disabled:opacity-50"
+                              >
+                                {uploadingFactura ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                                Subir PDF
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
+                    </div>
+                    {viewingEquipo.nombreFactura && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-lg block">
+                        📄 {viewingEquipo.nombreFactura}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
 
+              {/* Right Column: Protección Patrimonial y Póliza de Seguro (Unified Box) */}
+              <div id="seccion-poliza" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
+                <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100/60 dark:border-blue-900/60">
+                    <ShieldAlert size={18} />
+                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">Protección Patrimonial y Póliza de Seguro</h3>
+                </div>
+
+                <div className="space-y-6 flex-1">
+                  {/* Sub-block 1: Póliza Activa */}
+                  <div className="bg-slate-900 rounded-[22px] p-5 text-white relative overflow-hidden shadow-md space-y-4">
+                    <div className="relative z-10 space-y-4">
+                      <div className="flex justify-between items-start pb-3 border-b border-white/10">
+                        <div className="flex items-center gap-2.5">
+                          <div className="h-8 w-8 rounded-lg bg-blue-500/20 flex items-center justify-center border border-blue-500/30">
+                            <ShieldAlert size={16} className="text-blue-400" />
+                          </div>
+                          <div>
+                             <span className="text-blue-400 font-bold text-[9px] uppercase tracking-widest block">Protección</span>
+                             <h4 className="font-bold text-sm">Póliza Actual</h4>
+                          </div>
+                        </div>
+                        <span className={cn(
+                          "px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-widest",
+                          getDaysRemaining(viewingEquipo.vigenciaPolizaFin) > 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-red-500/20 text-red-400"
+                        )}>
+                          {getDaysRemaining(viewingEquipo.vigenciaPolizaFin) > 0 ? "Protegido" : "Sin Cobertura"}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <span className="block text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Aseguradora</span>
+                          <span className="font-bold text-white text-xs">{viewingEquipo.aseguradora || 'Axa Seguros'}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">No. Póliza</span>
+                          <span className="font-mono font-bold text-blue-300 text-xs">{viewingEquipo.numeroPoliza || 'ENA910900700'}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Vigencia Desde</span>
+                          <span className="font-bold text-slate-200 text-xs">{viewingEquipo.vigenciaPolizaInicio ? formatDate(viewingEquipo.vigenciaPolizaInicio) : '30/04/2026'}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[8px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Vigencia Hasta</span>
+                          <span className="font-bold text-blue-400 text-xs">{viewingEquipo.vigenciaPolizaFin ? formatDate(viewingEquipo.vigenciaPolizaFin) : '30/04/2027'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sub-block 2: Historial de Pólizas */}
+                  <div className="space-y-4 pt-2">
+                    <div className="flex justify-between items-center">
+                      <div>
+                        <h4 className="font-bold text-sm text-slate-900 dark:text-white">Historial de Pólizas</h4>
+                        <p className="text-[11px] text-slate-400">Control de pólizas históricas.</p>
+                      </div>
+                      {isSupport && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPolizaFormData({
+                              numeroPoliza: '',
+                              aseguradora: '',
+                              vigenciaPolizaInicio: '',
+                              vigenciaPolizaFin: '',
+                              observaciones: '',
+                              establecerComoActiva: true
+                            });
+                            setIsPolizaModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 transition-colors shadow-xs"
+                        >
+                          <Plus size={13} />
+                          Registrar
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex-1">
                       {!viewingEquipo.historialPolizas || viewingEquipo.historialPolizas.length === 0 ? (
-                        <div className="text-center py-8">
-                          <p className="text-sm text-slate-400 dark:text-slate-500">No hay otras pólizas registradas en el historial de este equipo.</p>
+                        <div className="text-center py-4 bg-slate-50/50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+                          <p className="text-xs text-slate-400">No hay otras pólizas registradas en el historial.</p>
                         </div>
                       ) : (
-                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-48 overflow-y-auto scrollbar-none space-y-2">
                           {viewingEquipo.historialPolizas.map((poliza: HistorialPoliza, idx: number) => {
-                            const daysRemaining = getDaysRemaining(poliza.vigenciaPolizaFin);
-                            const isVigente = daysRemaining > 0;
                             const isActiva = poliza.numeroPoliza === viewingEquipo.numeroPoliza;
-
                             return (
-                              <div key={poliza.id || idx} className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row justify-between sm:items-start gap-4 group">
-                                <div className="space-y-1">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-mono font-bold text-sm text-slate-800 dark:text-white tracking-wide">{poliza.numeroPoliza}</span>
-                                    {isActiva && (
-                                      <span className="bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border border-indigo-100 dark:border-indigo-800">
-                                        Activa Actual
-                                      </span>
-                                    )}
-                                    <span className={cn(
-                                      "text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full select-none",
-                                      isVigente 
-                                        ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-800" 
-                                        : "bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-800"
-                                    )}>
-                                      {isVigente ? "Vigente" : "Vencida"}
-                                    </span>
+                              <div key={poliza.id || idx} className="py-2.5 first:pt-0 last:pb-0 flex justify-between items-center gap-2">
+                                <div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono font-bold text-xs text-slate-800 dark:text-white">{poliza.numeroPoliza}</span>
+                                    {isActiva && <span className="text-[8px] font-bold bg-indigo-50 text-indigo-600 px-1.5 py-0.2 rounded">Activa</span>}
                                   </div>
-                                  <div className="flex items-center gap-x-4 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
-                                    <span><strong>Aseguradora:</strong> {poliza.aseguradora}</span>
-                                    <span className="hidden sm:inline text-slate-200 dark:text-slate-700">|</span>
-                                    <span><strong>Vigencia:</strong> {formatDate(poliza.vigenciaPolizaInicio)} - {formatDate(poliza.vigenciaPolizaFin)}</span>
-                                  </div>
-                                  {poliza.observaciones && (
-                                    <p className="text-xs text-slate-400 dark:text-slate-500 italic font-sans pl-2 border-l border-slate-200 dark:border-slate-700 mt-1">
-                                      “{poliza.observaciones}”
-                                    </p>
-                                  )}
+                                  <p className="text-[11px] text-slate-500">{poliza.aseguradora} • {formatDate(poliza.vigenciaPolizaFin)}</p>
                                 </div>
                                 {isSupport && (
-                                  <div className="flex items-center justify-end">
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        const confirmed = await confirm({
-                                          title: 'Eliminar Póliza de Seguro',
-                                          message: `¿Estás seguro de que deseas eliminar la póliza ${poliza.numeroPoliza} (${poliza.aseguradora || 'Aseguradora'}) de la bitácora de este equipo?`,
-                                          confirmText: 'Sí, eliminar póliza',
-                                          cancelText: 'Cancelar',
-                                          variant: 'danger',
-                                          requireCheckbox: true,
-                                          checkboxLabel: 'Confirmo la eliminación de esta póliza de seguro del historial.',
-                                          itemDetails: {
-                                            title: `Póliza ${poliza.numeroPoliza}`,
-                                            subtitle: poliza.aseguradora || 'Póliza de seguro',
-                                            badge: 'Póliza',
-                                          }
-                                        });
-                                        if (confirmed) {
-                                          executeDeletePolizaHistory(poliza.id);
-                                        }
-                                      }}
-                                      className="rounded-lg p-2 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-500 dark:hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 sm:transition-opacity cursor-pointer"
-                                      title="Eliminar de historial"
-                                    >
-                                      <Trash2 size={16} />
-                                    </button>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const confirmed = await confirm({
+                                        title: 'Eliminar Póliza',
+                                        message: `¿Eliminar la póliza ${poliza.numeroPoliza}?`,
+                                        confirmText: 'Sí, eliminar',
+                                        variant: 'danger',
+                                        requireCheckbox: true,
+                                        checkboxLabel: 'Confirmo la eliminación.'
+                                      });
+                                      if (confirmed) executeDeletePolizaHistory(poliza.id);
+                                    }}
+                                    className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
                                 )}
                               </div>
                             );
@@ -5198,218 +4806,251 @@ export default function Equipos() {
                     </div>
                   </div>
                 </div>
-
-            <div id="seccion-antivirus" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-              <div className="flex items-center gap-3 px-2">
-                <div className="h-8 w-8 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center border border-teal-100/60 dark:border-teal-900/60">
-                  <ShieldCheck size={18} />
-                </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Seguridad y Monitoreo (Antivirus)</h3>
               </div>
-              <div className="w-full space-y-6">
-                    <div className="bg-gradient-to-r from-teal-950 via-teal-900 to-slate-900 rounded-[32px] p-8 text-white relative overflow-hidden shadow-2xl shadow-teal-950/40">
-                      <div className="relative z-10">
-                        <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4 mb-12">
-                          <div className="flex items-center gap-4">
-                            <div className="h-12 w-12 rounded-2xl bg-teal-500/20 flex items-center justify-center border border-teal-500/30">
-                              <ShieldCheck size={24} className="text-teal-400" />
-                            </div>
-                            <div>
-                               <h1 className="text-teal-400 font-bold text-xs uppercase tracking-widest mb-1">Protección de Seguridad</h1>
-                               <h2 className="text-2xl font-bold">Estado del Antivirus</h2>
-                            </div>
+            </div>
+
+            {/* Thematic Row 2: Seguridad y Monitoreo & Historial de Reportes e Incidentes */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-6 border-t border-slate-200/60 dark:border-slate-800 items-start">
+              {/* Left Column: Seguridad y Monitoreo (Antivirus) (Unified Box) */}
+              <div id="seccion-antivirus" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
+                <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center border border-teal-100/60 dark:border-teal-900/60">
+                    <ShieldCheck size={18} />
+                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">Seguridad y Monitoreo (Antivirus)</h3>
+                </div>
+
+                <div className="space-y-6 flex-1">
+                  {/* Sub-block 1: Estado del Antivirus */}
+                  <div className="bg-gradient-to-br from-teal-950 to-slate-900 rounded-[22px] p-5 text-white relative overflow-hidden shadow-md space-y-3">
+                    <div className="relative z-10 space-y-3">
+                      <div className="flex justify-between items-start pb-3 border-b border-white/10">
+                        <div className="flex items-center gap-2.5">
+                          <div className="h-8 w-8 rounded-lg bg-teal-500/20 flex items-center justify-center border border-teal-500/30">
+                            <ShieldCheck size={16} className="text-teal-400" />
                           </div>
                           <div>
-                             <span className={cn(
-                               "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest inline-block",
-                               viewingEquipo.tieneAntivirus
-                                 ? (viewingEquipo.antivirusVigencia && getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 
-                                     ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" 
-                                     : "bg-amber-500/20 text-amber-400 border border-amber-500/30")
-                                 : "bg-red-500/20 text-red-500 border border-red-500/30"
-                             )}>
-                               {viewingEquipo.tieneAntivirus
-                                 ? (viewingEquipo.antivirusVigencia && getDaysRemaining(viewingEquipo.antivirusVigencia) > 0
-                                     ? "Protegido"
-                                     : "Suscripción Expirada / Pendiente")
-                                 : "Sin Protección Registrada"}
-                             </span>
+                             <span className="text-teal-400 font-bold text-[9px] uppercase tracking-widest block">Endpoint Security</span>
+                             <h4 className="font-bold text-sm">Estado Antivirus</h4>
                           </div>
                         </div>
-
-                        {viewingEquipo.tieneAntivirus ? (
-                          <div className="space-y-6">
-                            <div className="grid gap-6 sm:grid-cols-2">
-                              <div className="bg-white/5 border border-white/10 rounded-2xl p-5">
-                                <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Marca / Distribuidor</span>
-                                <span className="text-lg font-bold tracking-wide text-white">{viewingEquipo.antivirusMarca || 'No especificada'}</span>
-                              </div>
-                              <div className="bg-white/5 border border-white/10 rounded-2xl p-5">
-                                <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Aplicativo / Software</span>
-                                <span className="text-lg font-bold tracking-wide text-white">{viewingEquipo.antivirusAplicativo || 'No especificado'}</span>
-                              </div>
-                            </div>
-                            
-                            <div className="bg-white/5 border border-white/10 rounded-2xl p-5">
-                              <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Suscripción Válida Hasta</span>
-                              <div className="flex items-center gap-2 mt-1">
-                                <span className="text-base font-bold text-teal-300">
-                                  {viewingEquipo.antivirusVigencia ? formatDate(viewingEquipo.antivirusVigencia) : 'Sin fecha registrada'}
-                                </span>
-                                {viewingEquipo.antivirusVigencia && (
-                                  <span className={cn(
-                                    "text-xs font-semibold px-2 py-0.5 rounded-full",
-                                    getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 
-                                      ? "bg-emerald-500/10 text-emerald-300" 
-                                      : "bg-red-500/10 text-red-300"
-                                  )}>
-                                    {getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 
-                                      ? `(${getDaysRemaining(viewingEquipo.antivirusVigencia)} días restantes)` 
-                                      : '(Suscripción expirada)'}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="text-center py-8">
-                            <p className="text-slate-300 text-sm">Este equipo no cuenta con protección de Antivirus registrada en el sistema.</p>
-                            {isSupport && (
-                              <p className="text-xs text-slate-400 mt-2">Haz clic en el botón de Editar (esquina superior derecha) para registrar los detalles del antivirus.</p>
-                            )}
-                          </div>
-                        )}
+                        <span className={cn(
+                          "px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-widest",
+                          viewingEquipo.tieneAntivirus && viewingEquipo.antivirusVigencia && getDaysRemaining(viewingEquipo.antivirusVigencia) > 0
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-amber-500/20 text-amber-300"
+                        )}>
+                          {viewingEquipo.tieneAntivirus ? (getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 ? "Protegido" : "Expirado") : "Sin Antivirus"}
+                        </span>
                       </div>
-                      <div className="absolute -right-20 -bottom-20 h-64 w-64 rounded-full bg-teal-600/10 blur-3xl opacity-50" />
+                      <div className="space-y-2 text-xs">
+                        <div className="flex justify-between items-center py-1 border-b border-white/5">
+                          <span className="text-slate-400 text-xs">Marca / Solución</span>
+                          <span className="font-bold text-white text-xs">{viewingEquipo.antivirusMarca || 'No especificada'}</span>
+                        </div>
+                        <div className="flex justify-between items-center py-1">
+                          <span className="text-slate-400 text-xs">Aplicativo</span>
+                          <span className="font-bold text-white text-xs">{viewingEquipo.antivirusAplicativo || 'No especificado'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sub-block 2: Vigencia y Licenciamiento */}
+                  <div className="space-y-4 pt-2">
+                    <div className="flex items-center gap-2 pb-2">
+                      <div className="w-6 h-6 rounded-lg bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center border border-teal-100/60 dark:border-teal-900/60">
+                        <Clock size={14} />
+                      </div>
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-white">Vigencia y Licenciamiento</h4>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex justify-between items-center text-sm py-1.5 border-b border-slate-50 dark:border-slate-800">
+                        <span className="text-slate-500 dark:text-slate-400 text-xs">Suscripción Válida Hasta</span>
+                        <span className="font-bold text-teal-600 dark:text-teal-400 text-xs">
+                          {viewingEquipo.antivirusVigencia ? formatDate(viewingEquipo.antivirusVigencia) : 'Sin fecha registrada'}
+                        </span>
+                      </div>
+                      {viewingEquipo.antivirusVigencia && (
+                        <div className="flex justify-between items-center text-sm py-1.5">
+                          <span className="text-slate-500 dark:text-slate-400 text-xs">Días Restantes</span>
+                          <span className={cn(
+                            "font-bold text-xs px-2 py-0.5 rounded-md",
+                            getDaysRemaining(viewingEquipo.antivirusVigencia) > 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
+                          )}>
+                            {getDaysRemaining(viewingEquipo.antivirusVigencia)} días
+                          </span>
+                        </div>
+                      )}
+                      {!viewingEquipo.tieneAntivirus && (
+                        <p className="text-xs text-slate-400 italic pt-2">Este equipo no cuenta con registro activo de seguridad en el sistema.</p>
+                      )}
                     </div>
                   </div>
                 </div>
-
-            <div id="seccion-tickets" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-              <div className="flex items-center gap-3 px-2">
-                <div className="h-8 w-8 rounded-xl bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400 flex items-center justify-center border border-violet-100/60 dark:border-violet-900/60">
-                  <Ticket size={18} />
-                </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Historial de Reportes e Incidentes (Tickets)</h3>
               </div>
-              <div className="w-full space-y-6">
-                    <div className="flex justify-between items-center px-2">
-                       <div>
-                         <h4 className="text-lg font-bold text-slate-900 dark:text-white font-sans">Historial de Reportes</h4>
-                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans">Control de reparaciones del equipo por personal interno, externo o garantía.</p>
-                       </div>
-                       <button 
-                         onClick={() => {
-                           setTicketFormData({
-                             numeroTicket: `TK-${Math.floor(1000 + Math.random() * 9000)}`,
-                             detalle: '',
-                             tipoReparacion: 'Reparación Interna',
-                             personalSoporte: user?.displayName || user?.email || '',
-                             fechaTicket: new Date().toISOString().split('T')[0],
-                             evidenciaUrl: '',
-                             evidenciaNombre: '',
-                             informeUrl: '',
-                             informeNombre: '',
-                             estado: 'Resuelto',
-                           });
-                           setIsTicketModalOpen(true);
-                         }}
-                         className="flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 dark:hover:bg-blue-500 transition-all font-sans cursor-pointer"
-                       >
-                          <Plus size={14} />
-                          Reportar Incidente
-                       </button>
-                    </div>
 
-                    {detailsTickets.length > 0 ? (
-                      <div className="grid gap-4">
-                        {detailsTickets.map((t) => (
+              {/* Right Column: Historial de Reportes e Incidentes (Tickets) (Unified Box) */}
+              <div id="seccion-tickets" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
+                <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div className="w-8 h-8 rounded-xl bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400 flex items-center justify-center border border-violet-100/60 dark:border-violet-900/60">
+                    <Ticket size={18} />
+                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">Historial de Reportes e Incidentes (Tickets)</h3>
+                </div>
+
+                <div className="space-y-6 flex-1">
+                  {/* Sub-block 1: Gestión de Incidentes */}
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2">
+                      <Ticket size={15} className="text-violet-600" />
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-white">Gestión de Incidentes</h4>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Control de reparaciones y fallas del equipo registradas por soporte técnico interno, externo o garantía del fabricante.
+                    </p>
+                    <div className="flex items-center justify-between p-3.5 bg-violet-50/50 dark:bg-violet-950/30 rounded-2xl border border-violet-100/80 dark:border-violet-900/50">
+                      <div>
+                        <span className="text-[10px] font-bold text-violet-600 dark:text-violet-400 uppercase tracking-widest block">Total Reportes</span>
+                        <span className="text-xl font-black text-slate-900 dark:text-white">{detailsTickets.length}</span>
+                      </div>
+                      <button 
+                        onClick={() => {
+                          setTicketFormData({
+                            numeroTicket: `TK-${Math.floor(1000 + Math.random() * 9000)}`,
+                            detalle: '',
+                            tipoReparacion: 'Reparación Interna',
+                            personalSoporte: user?.displayName || user?.email || '',
+                            fechaTicket: new Date().toISOString().split('T')[0],
+                            evidenciaUrl: '',
+                            evidenciaNombre: '',
+                            informeUrl: '',
+                            informeNombre: '',
+                            estado: 'Resuelto',
+                          });
+                          setIsTicketModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-violet-600 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition-all shadow-xs cursor-pointer"
+                      >
+                        <Plus size={13} />
+                        Reportar Incidente
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Sub-block 2: Tickets Recientes */}
+                  <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-white">Tickets Recientes</h4>
+                      <span className="text-xs font-bold text-violet-600 dark:text-violet-400">{detailsTickets.length} registros</span>
+                    </div>
+                    <div className="space-y-3 max-h-56 overflow-y-auto scrollbar-none">
+                      {detailsTickets.length > 0 ? (
+                        detailsTickets.map((t) => (
                           <div 
                             key={t.id} 
                             onClick={() => setViewingTicket(t)}
-                            className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-100 dark:border-slate-800 shadow-sm hover:border-blue-400 dark:hover:border-blue-500 hover:shadow-md transition-all cursor-pointer group relative overflow-hidden"
+                            className="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700 bg-slate-50/50 dark:bg-slate-800/40 transition-all cursor-pointer space-y-2"
                           >
-                            <div className="flex justify-between items-start mb-4">
-                              <div className="flex items-center gap-3">
-                                <div className={cn(
-                                  "h-10 w-10 rounded-xl flex items-center justify-center font-bold",
-                                  t.tipo === 'Reparación Interna' ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400' :
-                                  t.tipo === 'Reparación Externa' ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400' :
-                                  'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
-                                )}>
-                                  <Ticket size={20} />
-                                </div>
-                                <div>
-                                  <h5 className="font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors flex items-center gap-2">
-                                    #{t.folio || String(t.id).slice(0, 6)}
-                                    <span className={cn(
-                                      "px-2.5 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase font-sans",
-                                      t.tipo === 'Reparación Interna' ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300' :
-                                      t.tipo === 'Reparación Externa' ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300' :
-                                      'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                    )}>
-                                      {t.tipo}
-                                    </span>
-                                  </h5>
-                                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium font-sans mt-0.5">
-                                    Fecha de Reparación: {t.fechaTicket || formatDate(t.creadoEn?.toDate?.() || t.creadoEn)}
-                                  </p>
-                                </div>
-                              </div>
-                              <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-sans border border-emerald-200 dark:border-emerald-800/60">
+                            <div className="flex justify-between items-center">
+                              <span className="font-bold text-xs text-slate-900 dark:text-white">#{t.folio || String(t.id).slice(0, 6)}</span>
+                              <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-emerald-50 text-emerald-700">
                                 {t.estado || 'Resuelto'}
                               </span>
                             </div>
-
-                            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4 line-clamp-2">{t.descripcion}</p>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-50 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider font-sans">
-                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 animate-none">
-                                <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                                  <User size={12} className="text-slate-400 dark:text-slate-500" />
-                                  Realizado por: <span className="text-slate-800 dark:text-white font-extrabold">{t.personalSoporte || t.creadoPorNombre || 'Soporte'}</span>
-                                </span>
-                                {t.usuarioAsignadoNombre && (
-                                  <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 bg-blue-50/60 dark:bg-blue-950/40 px-2.5 py-1 rounded-lg border border-blue-100/60 dark:border-blue-900/40">
-                                    <span className="text-[9px] text-slate-400 dark:text-slate-500 font-bold uppercase font-sans">Asignado a:</span>
-                                    <span className="font-extrabold font-sans">{t.usuarioAsignadoNombre}</span>
-                                  </span>
-                                )}
-                              </div>
-                              
-                              <div className="flex items-center gap-3">
-                                {t.evidenciaUrl && (
-                                  <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-1 rounded-lg border border-blue-100 dark:border-blue-900/40">
-                                    <Paperclip size={10} />
-                                    Evidencia
-                                  </span>
-                                )}
-                                {t.informeUrl && (
-                                  <span className="flex items-center gap-1 text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 px-2 py-1 rounded-lg border border-violet-100 dark:border-violet-900/40">
-                                    <FileText size={10} />
-                                    Informe Externo (PDF)
-                                  </span>
-                                )}
-                              </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">{t.descripcion}</p>
+                            <div className="flex justify-between items-center text-[10px] text-slate-400">
+                              <span>{t.tipo}</span>
+                              <span>{t.fechaTicket || 'Fecha rec.'}</span>
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 border border-slate-100 dark:border-slate-800 shadow-sm text-center">
-                        <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 dark:bg-slate-800 text-slate-300 dark:text-slate-600 mb-4">
-                          <Ticket size={32} />
+                        ))
+                      ) : (
+                        <div className="text-center py-6 bg-slate-50/50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+                          <p className="text-xs text-slate-400">No hay tickets registrados en este equipo.</p>
                         </div>
-                        <h4 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Sin Tickets Activos</h4>
-                        <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto leading-relaxed">No hay reportes de soporte vinculados a este equipo actualmente. Haz clic en 'Reportar Incidente' para agregar uno.</p>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
+
+            <div id="seccion-asignacion" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
+              <div className="flex items-center gap-3 px-2">
+                <div className="h-8 w-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
+                  <History size={18} />
+                </div>
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Historial de Asignaciones y Custodia</h3>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                    {/* Col 1: Resumen de Custodias */}
+                    <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
+                      <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                        <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
+                          <Users size={17} />
+                        </div>
+                        <h4 className="font-bold text-base text-slate-900 dark:text-white">Resumen de Asignaciones</h4>
+                      </div>
+                      <div className="space-y-4 flex-1">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                          Línea de tiempo con todos los colaboradores que han tenido asignado este activo a lo largo de su vida útil.
+                        </p>
+                        <div className="flex items-center justify-between p-3.5 bg-indigo-50/50 dark:bg-indigo-950/30 rounded-2xl border border-indigo-100/80 dark:border-indigo-900/50">
+                          <div>
+                            <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest block">Registros Totales</span>
+                            <span className="text-xl font-black text-slate-900 dark:text-white">{assignmentHistoryList.length}</span>
+                          </div>
+                          {(isAdmin || isSupport) && (
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={handleOpenReassignModal}
+                                className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-xs"
+                              >
+                                <ArrowRightLeft size={13} />
+                                Reasignar
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Col 2: Listado Histórico Breve / Timeline */}
+                    <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+                      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                        <h4 className="font-bold text-sm text-slate-900 dark:text-white">Colaboradores en Custodia</h4>
+                        <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">{assignmentHistoryList.length} registros</span>
+                      </div>
+                      <div className="space-y-3 max-h-72 overflow-y-auto scrollbar-none">
+                        {assignmentHistoryList.length > 0 ? (
+                          assignmentHistoryList.map((h, i) => (
+                            <div key={h.id || i} className="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
+                              <div className="flex justify-between items-center">
+                                <span className="font-bold text-xs text-slate-900 dark:text-white">{h.usuarioAsignado}</span>
+                                <span className={cn("text-[9px] font-bold px-2 py-0.5 rounded", h.isCurrentActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-700")}>
+                                  {h.isCurrentActive ? 'Actual' : 'Histórico'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500">
+                                📅 {formatDate(h.fechaInicioAsignacion || h.fecha)} {h.fechaFinAsignacion ? ` al ${formatDate(h.fechaFinAsignacion)}` : '- Presente'}
+                              </p>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="text-center py-6">
+                            <p className="text-xs text-slate-400">Sin historial de asignaciones.</p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+              </div>
+            </div>
           </div>
-        )}
+        </div>
+      )}
 
       {/* Confirmation Modal for Equipment Delete */}
       <AnimatePresence>
