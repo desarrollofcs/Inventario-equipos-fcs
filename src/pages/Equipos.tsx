@@ -4977,75 +4977,66 @@ export default function Equipos() {
               </div>
             </div>
 
-            <div id="seccion-asignacion" className="space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
-              <div className="flex items-center gap-3 px-2">
-                <div className="h-8 w-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
-                  <History size={18} />
+            <div id="seccion-asignacion" className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 pt-4 border-t border-slate-200/60 dark:border-slate-800">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="h-8 w-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
+                    <History size={18} />
+                  </div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">Historial de Asignaciones y Custodia</h3>
                 </div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Historial de Asignaciones y Custodia</h3>
+                {(isAdmin || isSupport) && (
+                  <button
+                    type="button"
+                    onClick={handleOpenReassignModal}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-xs"
+                  >
+                    <ArrowRightLeft size={13} />
+                    Reasignar
+                  </button>
+                )}
               </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                    {/* Col 1: Resumen de Custodias */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6 flex flex-col justify-between">
-                      <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                        <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-100/60 dark:border-indigo-900/60">
-                          <Users size={17} />
-                        </div>
-                        <h4 className="font-bold text-base text-slate-900 dark:text-white">Resumen de Asignaciones</h4>
-                      </div>
-                      <div className="space-y-4 flex-1">
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                          Línea de tiempo con todos los colaboradores que han tenido asignado este activo a lo largo de su vida útil.
-                        </p>
-                        <div className="flex items-center justify-between p-3.5 bg-indigo-50/50 dark:bg-indigo-950/30 rounded-2xl border border-indigo-100/80 dark:border-indigo-900/50">
-                          <div>
-                            <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest block">Registros Totales</span>
-                            <span className="text-xl font-black text-slate-900 dark:text-white">{assignmentHistoryList.length}</span>
-                          </div>
-                          {(isAdmin || isSupport) && (
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={handleOpenReassignModal}
-                                className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-xs"
-                              >
-                                <ArrowRightLeft size={13} />
-                                Reasignar
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
 
-                    {/* Col 2: Listado Histórico Breve / Timeline */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-7 border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                        <h4 className="font-bold text-sm text-slate-900 dark:text-white">Colaboradores en Custodia</h4>
-                        <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">{assignmentHistoryList.length} registros</span>
-                      </div>
-                      <div className="space-y-3 max-h-72 overflow-y-auto scrollbar-none">
-                        {assignmentHistoryList.length > 0 ? (
-                          assignmentHistoryList.map((h, i) => (
-                            <div key={h.id || i} className="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1">
-                              <div className="flex justify-between items-center">
-                                <span className="font-bold text-xs text-slate-900 dark:text-white">{h.usuarioAsignado}</span>
-                                <span className={cn("text-[9px] font-bold px-2 py-0.5 rounded", h.isCurrentActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-700")}>
-                                  {h.isCurrentActive ? 'Actual' : 'Histórico'}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-500">
-                                📅 {formatDate(h.fechaInicioAsignacion || h.fecha)} {h.fechaFinAsignacion ? ` al ${formatDate(h.fechaFinAsignacion)}` : '- Presente'}
-                              </p>
-                            </div>
-                          ))
-                        ) : (
-                          <div className="text-center py-6">
-                            <p className="text-xs text-slate-400">Sin historial de asignaciones.</p>
+              <div className="space-y-6">
+                {/* Resumen sub-block */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center p-4 bg-indigo-50/40 dark:bg-indigo-950/20 rounded-2xl border border-indigo-100/60 dark:border-indigo-900/40">
+                  <div>
+                    <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-widest block">Registros Totales</span>
+                    <span className="text-xl font-black text-slate-900 dark:text-white">{assignmentHistoryList.length}</span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Línea de tiempo con todos los colaboradores que han tenido asignado este activo a lo largo de su vida útil.
+                  </p>
+                </div>
+
+                {/* Colaboradores en Custodia list */}
+                <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-slate-900 dark:text-white">Colaboradores en Custodia</h4>
+                    <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">{assignmentHistoryList.length} registros</span>
+                  </div>
+                  <div className="space-y-3 max-h-72 overflow-y-auto scrollbar-none">
+                    {assignmentHistoryList.length > 0 ? (
+                      assignmentHistoryList.map((h, i) => (
+                        <div key={h.id || i} className="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1.5">
+                          <div className="flex justify-between items-center">
+                            <span className="font-bold text-xs text-slate-900 dark:text-white">{h.usuarioAsignado}</span>
+                            <span className={cn("text-[9px] font-bold px-2 py-0.5 rounded", h.isCurrentActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-700")}>
+                              {h.isCurrentActive ? 'Actual' : 'Histórico'}
+                            </span>
                           </div>
-                        )}
+                          <p className="text-[11px] text-slate-500">
+                            📅 {formatDate(h.fechaInicioAsignacion || h.fecha)} {h.fechaFinAsignacion ? ` al ${formatDate(h.fechaFinAsignacion)}` : '- Presente'}
+                          </p>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-center py-6 bg-slate-50/50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+                        <p className="text-xs text-slate-400">Sin historial de asignaciones.</p>
                       </div>
-                    </div>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
