@@ -3,7 +3,7 @@ import path from "path";
 import fs from "fs";
 import { initializeApp as initAdminApp, getApps as getAdminApps, applicationDefault, App as AdminApp } from "firebase-admin/app";
 import { getAuth as getAdminAuth, Auth as AdminAuth } from "firebase-admin/auth";
-import { getFirestore as getAdminFirestore, Firestore as AdminFirestore } from "firebase-admin/firestore";
+import { getFirestore as getAdminFirestore, Firestore as AdminFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAppCheck as getAdminAppCheck, AppCheck as AdminAppCheck } from "firebase-admin/app-check";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -11,6 +11,8 @@ import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import { createAuthenticateMiddleware } from "./server/middleware/authenticate";
 import { createAuthorizeMiddleware } from "./server/middleware/authorize";
+import { verifySaludInteligenteCredentials } from "./server/services/saludInteligenteAuth";
+import { createSaludInteligenteLoginHandler } from "./server/routes/saludInteligenteLogin";
 import { createVerifyAppCheckMiddleware } from "./server/middleware/verifyAppCheck";
 import {
   authIpRateLimiter,
@@ -92,8 +94,9 @@ function getFirebaseAdminAppCheck(): AdminAppCheck {
 function getSmtpConfig(customPrefix: string = "Seguridad TI") {
   const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
   const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587;
-  const smtpUser = process.env.SMTP_USER || "desarrollo@desarrollofcs.mx";
-  const rawPass = process.env.SMTP_PASS || "gtaj skos zapq owsa";
+  // Credenciales SÓLO desde variables de entorno (Cloud Run / .env). Nunca en el código.
+  const smtpUser = process.env.SMTP_USER || "";
+  const rawPass = process.env.SMTP_PASS || "";
   const smtpPass = rawPass.replace(/\s+/g, '');
   const smtpFrom = process.env.SMTP_FROM || `"${customPrefix}" <${smtpUser}>`;
   return { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom };
@@ -380,26 +383,23 @@ async function startServer() {
   // MEJORA DE SEGURIDAD #11: LIMITACIÓN DE INTENTOS Y PROTECCIÓN CONTRA FUERZA BRUTA
   // =========================================================================
 
-  /**
-   * Endpoint de Autenticación de Salud Inteligente
-   */
-  app.post('/api/auth/login', async (req, res) => {
-    try {
-      const { email, password } = req.body;
-      if (!email || !password) {
-        return res.status(400).json({ success: false, message: 'Faltan credenciales requeridas.' });
-      }
-      res.json({
-        success: true,
-        token: 'token_salud_inteligente_' + Date.now(),
-        user_id: 101,
-        userName: email.split('@')[0],
-        email: email
-      });
-    } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message || 'Error interno en el servidor' });
-    }
-  });
+  // NOTA: El antiguo endpoint POST /api/auth/login (aceptaba cualquier correo y
+  // contraseña y devolvía un token falso) fue eliminado.
+
+  // Inicio de sesión con la cuenta de Salud Inteligente (ver server/routes/saludInteligenteLogin.ts)
+  app.post(
+    "/api/auth/salud-inteligente",
+    authIpRateLimiter,
+    verifyAppCheck,
+    createSaludInteligenteLoginHandler({
+      verify: verifySaludInteligenteCredentials,
+      lockout: accountLockout,
+      getAuth: getFirebaseAdminAuth,
+      getDb: getFirebaseAdminDb,
+      serverTimestamp: () => FieldValue.serverTimestamp(),
+      maskEmail,
+    })
+  );
 
   /**
    * Consulta de Bloqueo Distribuido por Cuenta
@@ -423,21 +423,10 @@ async function startServer() {
     return res.json({ locked: false, remainingSeconds: 0 });
   });
 
-  /**
-   * Registro de Fallo de Autenticación para Cuenta (Incremento de contador distribuido)
-   */
-  app.post("/api/auth/report-failure", authIpRateLimiter, verifyAppCheck, async (req, res) => {
-    const { email } = req.body;
-    if (!email || typeof email !== "string") {
-      return res.json({ locked: false });
-    }
-    const cleanEmail = email.trim().toLowerCase();
-    const result = await accountLockout.recordFailedAttempt(cleanEmail);
-    return res.json({
-      locked: result.locked,
-      attemptCount: result.attemptCount
-    });
-  });
+  // NOTA: Se eliminó POST /api/auth/report-failure. No exigía sesión, así que
+  // cualquiera podía bloquear la cuenta de otra persona enviando fallos falsos.
+  // Ahora el propio servidor registra los intentos fallidos en
+  // /api/auth/salud-inteligente.
 
   /**
    * Limpieza Segura de Fallos tras Inicio de Sesión Válido (Vulnerabilidad #1 corregida)
@@ -1702,56 +1691,65 @@ async function startServer() {
 
   // API Route to dispatch invitation email
   app.post("/api/invite", userInviteRateLimiter, verifyAppCheck, authenticateUser, attachUserProfile, requireAdmin, async (req, res) => {
-    const { email, role, appUrl: customAppUrl } = req.body;
-    if (!email) {
+    const { email, role, appUrl: customAppUrl, profile } = req.body;
+    if (!email || typeof email !== "string") {
       return res.status(400).json({ error: "Email is required" });
     }
+
+    const VALID_ROLES = ["Administrador", "Soporte TI", "Consulta"];
+    const safeRole = VALID_ROLES.includes(role) ? role : "Consulta";
 
     try {
       const cleanEmail = email.toLowerCase().trim();
       const appUrl = customAppUrl || req.get('origin') || req.get('referer') || "http://localhost:3000";
-      const displayRole = role === 'Administrador' ? 'Administrador' : 'Consulta (Lectura)';
-      
-      // 1. Generate direct activation/password setup link via Firebase Admin SDK
-      let inviteLink: string | null = null;
+      const displayRole = safeRole === 'Consulta' ? 'Consulta (Lectura)' : safeRole;
+      const adminAuth = getFirebaseAdminAuth();
+
+      // 1. La cuenta de Firebase Auth debe existir: su UID es el ID del perfil en /usuarios
+      let authUser;
       try {
-        const adminAuth = getFirebaseAdminAuth();
-
-        // Ensure user exists in Firebase Auth so a valid activation/password reset link can be generated
-        try {
-          await adminAuth.getUserByEmail(cleanEmail);
-        } catch (notFound) {
-          try {
-            await adminAuth.createUser({
-              email: cleanEmail,
-              emailVerified: true,
-              displayName: cleanEmail.split('@')[0]
-            });
-            console.log(`[FIREBASE AUTH] Usuario ${cleanEmail} creado exitosamente para invitación.`);
-          } catch (createErr: any) {
-            console.warn("No se pudo crear usuario en Firebase Auth:", createErr.message);
-          }
-        }
-
-        const authorizedDomain = 'https://inventario-de-equipo-fcs.firebaseapp.com';
-        try {
-          inviteLink = await adminAuth.generatePasswordResetLink(cleanEmail, {
-            url: `${authorizedDomain}/?mode=resetPassword`,
-            handleCodeInApp: true
-          });
-        } catch (e1: any) {
-          console.warn("Error con actionCodeSettings en generatePasswordResetLink:", e1.message);
-          try {
-            inviteLink = await adminAuth.generatePasswordResetLink(cleanEmail);
-          } catch (e2: any) {
-            console.warn("Error en generatePasswordResetLink sin settings:", e2.message);
-          }
-        }
-      } catch (adminErr: any) {
-        console.warn("Could not generate invitation link via Admin SDK:", adminErr.message);
+        authUser = await adminAuth.getUserByEmail(cleanEmail);
+      } catch (notFound) {
+        authUser = await adminAuth.createUser({
+          email: cleanEmail,
+          emailVerified: true,
+          displayName: (profile && typeof profile.nombreCompleto === "string" && profile.nombreCompleto.trim()) || cleanEmail.split('@')[0]
+        });
+        console.log(`[FIREBASE AUTH] Usuario ${maskEmail(cleanEmail)} creado para invitación.`);
       }
 
-      const finalAccessUrl = inviteLink || appUrl;
+      // 2. Perfil autoritativo en /usuarios/{uid} (rol y estado los fija el Administrador)
+      const profileFields: Record<string, any> = {};
+      if (profile && typeof profile === "object") {
+        for (const key of ["nombreCompleto", "telefono", "area", "puesto", "direccion", "fotoPerfil", "equipoAsignadoId"]) {
+          if (typeof profile[key] === "string") profileFields[key] = profile[key];
+        }
+        if (profile.estado === "activo" || profile.estado === "inactivo") {
+          profileFields.estado = profile.estado;
+        }
+      }
+      const userRef = getFirebaseAdminDb().collection("usuarios").doc(authUser.uid);
+      const existingProfile = await userRef.get();
+      await userRef.set(
+        {
+          ...(existingProfile.exists
+            ? {}
+            : {
+                nombreCompleto: authUser.displayName || cleanEmail.split('@')[0],
+                estado: "activo",
+                fechaCreacion: FieldValue.serverTimestamp()
+              }),
+          ...profileFields,
+          correo: cleanEmail,
+          rol: safeRole,
+          actualizadoEn: new Date().toISOString()
+        },
+        { merge: true }
+      );
+
+      // 3. El acceso es con la cuenta de Salud Inteligente: no se genera enlace de
+      //    contraseña, la invitación sólo lleva a la plataforma.
+      const finalAccessUrl = appUrl;
 
       const htmlBody = `
         <!DOCTYPE html>
@@ -1805,7 +1803,7 @@ async function startServer() {
                 </div>
 
                 <p style="font-size: 14px; color: #475569; line-height: 1.6; font-family: sans-serif;">
-                  Para registrarte o configurar tu contraseña de acceso, haz clic en el siguiente botón:
+                  Ingresa con tu cuenta institucional de <strong>Salud Inteligente</strong> (el mismo correo y contraseña que ya usas ahí) desde el siguiente botón:
                 </p>
 
                 <div style="text-align: center; margin: 28px 0;">
@@ -1863,7 +1861,7 @@ async function startServer() {
             replyTo: smtpUser,
             to: cleanEmail,
             subject: `Invitación de Acceso a la Plataforma TI - Fundación Carlos Slim`,
-            text: `Has sido invitado a la plataforma de Control de Inventario y Soporte TI de la Fundación Carlos Slim como ${displayRole}.\n\nPor favor, ingresa al portal para configurar tu acceso: ${finalAccessUrl}`,
+            text: `Has sido invitado a la plataforma de Control de Inventario y Soporte TI de la Fundación Carlos Slim como ${displayRole}.\n\nIngresa con tu cuenta de Salud Inteligente (mismo correo y contraseña) en: ${finalAccessUrl}`,
             html: htmlBody,
           });
 
@@ -1876,11 +1874,13 @@ async function startServer() {
         }
       }
 
-      console.log(`[INVITACION DE EMAIL] Correo para: ${cleanEmail}. Rol: ${role}. Modo: ${emailSentMode}. Link: ${finalAccessUrl}`);
+      // No se registra el enlace: es una credencial de acceso.
+      console.log(`[INVITACION DE EMAIL] Correo para: ${maskEmail(cleanEmail)}. Rol: ${safeRole}. Modo: ${emailSentMode}.`);
 
       res.json({ 
         success: true, 
         recipient: cleanEmail, 
+        uid: authUser.uid,
         mode: emailSentMode, 
         inviteLink: finalAccessUrl,
         message: logMessage 

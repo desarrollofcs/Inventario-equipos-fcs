@@ -42,11 +42,18 @@ service cloud.firestore {
     // Colección de Usuarios / Perfiles
     match /usuarios/{userId} {
       allow read: if isAuthenticated() && (request.auth.uid == userId || isSupport());
-      allow create: if isAuthenticated() && request.auth.uid == userId;
+      // Autorregistro: sólo el propio perfil y como solicitud pendiente (Consulta /
+      // inactivo); un Administrador lo activa. Soporte TI y Administradores pueden
+      // dar de alta personal del directorio (sin cuenta de acceso).
+      allow create: if isSupport() || (
+        isAuthenticated() && request.auth.uid == userId &&
+        request.resource.data.get('rol', '') == 'Consulta' &&
+        request.resource.data.get('estado', '') == 'inactivo'
+      );
       allow update: if isAuthenticated() && (
         isAdmin() || 
         (request.auth.uid == userId && 
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'estado', 'area']))
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'estado', 'area', 'correo']))
       );
       allow delete: if isAdmin();
     }
@@ -82,8 +89,11 @@ service cloud.firestore {
     }
 
     // Historial de Conexiones
+    // Bitácora de accesos: cada usuario registra sólo los suyos; nadie la modifica.
     match /historialConexiones/{id} {
-      allow read, write: if isAuthenticated();
+      allow read: if isAdmin();
+      allow create: if isActiveUser() && request.resource.data.get('usuarioId', '') == request.auth.uid;
+      allow update, delete: if false;
     }
 
     // Colecciones internas y de seguridad (Acceso exclusivo servidor Admin SDK)

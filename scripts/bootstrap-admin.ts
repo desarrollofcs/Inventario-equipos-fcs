@@ -8,11 +8,7 @@
  * Utiliza exclusivamente el Firebase Admin SDK con credenciales de infraestructura seguras (GCP ADC).
  */
 
-import { initializeApp, getApps, cert } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
-import * as fs from "fs";
-import * as path from "path";
+import { getFirebaseAdminAuth, getFirebaseAdminDb } from "../server/lib/firebaseAdmin";
 
 async function main() {
   const targetEmail = process.argv[2]?.trim().toLowerCase();
@@ -24,21 +20,9 @@ async function main() {
 
   console.log(`[BOOTSTRAP-ADMIN] Iniciando aprovisionamiento administrativo para: ${targetEmail}`);
 
-  let app;
-  if (getApps().length === 0) {
-    const configPath = path.resolve(process.cwd(), "firebase-applet-config.json");
-    if (fs.existsSync(configPath)) {
-      const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-      app = initializeApp({ projectId: config.projectId });
-    } else {
-      app = initializeApp();
-    }
-  } else {
-    app = getApps()[0];
-  }
-
-  const auth = getAuth(app);
-  const db = getFirestore(app);
+  // Misma app y base de datos con nombre (firestoreDatabaseId) que usa el servidor
+  const auth = getFirebaseAdminAuth();
+  const db = getFirebaseAdminDb();
 
   try {
     let userRecord;

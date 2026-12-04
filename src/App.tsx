@@ -113,14 +113,13 @@ function PendingApprovalScreen() {
   };
 
   const handleLogout = async () => {
-    // La sesión de la app vive en AuthContext/localStorage: se limpia primero
-    // para que el usuario siempre pueda salir, aunque Firebase Auth falle.
-    logout();
+    // logout() cierra la sesión de Firebase Auth (AuthContext); si algo falla,
+    // se fuerza el cierre local para que el usuario siempre pueda salir.
     try {
-      sessionStorage.removeItem('localUserSession');
-      await signOut(auth);
+      await logout();
     } catch (err) {
       console.error("Error signing out:", err);
+      await signOut(auth).catch(() => undefined);
     }
   };
 
@@ -603,7 +602,7 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
   
   if (!user) return <Navigate to="/" replace />;
 
-  if (userData && userData.estado !== 'activo') {
+  if (!userData || userData.estado !== 'activo') {
     return <PendingApprovalScreen />;
   }
   
@@ -620,7 +619,7 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   );
   
   if (!user) return <Navigate to="/" replace />;
-  if (userData && userData.estado !== 'activo') return <PendingApprovalScreen />;
+  if (!userData || userData.estado !== 'activo') return <PendingApprovalScreen />;
   if (userData?.rol !== 'Administrador') return <Navigate to="/dashboard" replace />;
   
   return <Layout>{children}</Layout>;

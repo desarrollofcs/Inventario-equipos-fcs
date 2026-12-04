@@ -33,6 +33,8 @@ RUN npm install --omit=dev
 
 # Copiar los archivos compilados en la etapa de builder
 COPY --from=builder /app/dist ./dist
+# El servidor lee aquí el proyecto y la base de datos con nombre (firestoreDatabaseId)
+COPY firebase-applet-config.json ./
 
 # Exponer el puerto 8080 estándar de Cloud Run
 EXPOSE 8080

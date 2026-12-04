@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, AlertCircle, CheckCircle2, Key, Search } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 interface LoginCardProps {
   isAuthenticated: boolean;
@@ -13,6 +13,44 @@ interface LoginCardProps {
   loginPassword: string;
   setLoginPassword: (val: string) => void;
   isLoggingIn?: boolean;
+  /** Contraseña válida; falta capturar el código 2FA enviado por correo */
+  awaitingCode?: boolean;
+  verificationCode?: string;
+  setVerificationCode?: (val: string) => void;
+  onVerifyCode?: (e: React.FormEvent) => Promise<void> | void;
+  onResendCode?: () => Promise<void> | void;
+  onCancelLogin?: () => Promise<void> | void;
+  authInfo?: string | null;
+}
+
+const inputClass =
+  'w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-[15px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition-colors focus:border-blue-600 focus:ring-4 focus:ring-blue-600/15';
+
+const labelClass = 'block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5';
+
+const primaryButton =
+  'w-full rounded-lg bg-[#0B2B5C] hover:bg-[#123c7a] dark:bg-blue-600 dark:hover:bg-blue-500 px-4 py-3 text-[15px] font-semibold text-white transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2';
+
+function Spinner() {
+  return <span className="h-4 w-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />;
+}
+
+function Aviso({ tipo, children }: { tipo: 'info' | 'error'; children: React.ReactNode }) {
+  const esError = tipo === 'error';
+  const Icono = esError ? AlertCircle : CheckCircle2;
+  return (
+    <div
+      role={esError ? 'alert' : 'status'}
+      className={
+        esError
+          ? 'flex items-start gap-2.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 p-3 text-[13px] text-red-800 dark:text-red-300'
+          : 'flex items-start gap-2.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/40 p-3 text-[13px] text-blue-900 dark:text-blue-200'
+      }
+    >
+      <Icono className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="leading-snug">{children}</span>
+    </div>
+  );
 }
 
 export const LoginCard: React.FC<LoginCardProps> = ({
@@ -26,203 +64,169 @@ export const LoginCard: React.FC<LoginCardProps> = ({
   setLoginEmail,
   loginPassword,
   setLoginPassword,
-  isLoggingIn = false
+  isLoggingIn = false,
+  awaitingCode = false,
+  verificationCode = '',
+  setVerificationCode,
+  onVerifyCode,
+  onResendCode,
+  onCancelLogin,
+  authInfo = null
 }) => {
   const [showPassword, setShowPassword] = useState(false);
-  const [activeTab, setActiveTab] = useState<'login' | 'preview'>(isAuthenticated ? 'preview' : 'login');
 
   return (
-    <div className="relative mx-auto max-w-lg lg:max-w-none">
-      {/* Halo decorativo de fondo */}
-      <div className="absolute -inset-1.5 bg-gradient-to-tr from-blue-600/15 via-purple-500/10 to-transparent rounded-3xl blur-xl -z-10" />
-
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden text-left">
-        {/* Encabezado de la tarjeta */}
-        <div className="px-6 py-4 bg-slate-50 flex items-center justify-between border-b border-slate-200">
-          <div className="flex items-center gap-2.5">
-            <span className="text-base font-bold tracking-tight text-slate-900">
-            </span>
-            <span className="text-[11px] font-mono font-bold px-2 py-0.5 bg-white text-slate-700 border border-slate-200 rounded-full shadow-2xs">
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
-            <span className="text-[11px] text-slate-500 font-semibold">En línea</span>
-          </div>
-        </div>
-
-        {/* Pestañas de Navegación */}
-        <div className="flex border-b border-slate-200 bg-slate-100 p-1.5 gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab("login")}
-            className={`flex-1 py-2 px-3 text-xs sm:text-sm rounded-xl transition-all flex items-center justify-center gap-2 ${
-              activeTab === "login"
-                ? "bg-white text-slate-900 font-extrabold shadow-xs border border-slate-200"
-                : "text-slate-500 hover:text-slate-900 hover:bg-white/60 font-semibold"
-            }`}
-          >
-            <Key className="w-3.5 h-3.5 text-blue-600" />
-            <span>{isAuthenticated ? "Mi Sesión Activa" : "Iniciar Sesión"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("preview")}
-            className={`flex-1 py-2 px-3 text-xs sm:text-sm rounded-xl transition-all flex items-center justify-center gap-2 ${
-              activeTab === "preview"
-                ? "bg-white text-slate-900 font-extrabold shadow-xs border border-slate-200"
-                : "text-slate-500 hover:text-slate-900 hover:bg-white/60 font-semibold"
-            }`}
-          >
-            <Search className="w-3.5 h-3.5 text-slate-400" />
-            <span>Vista Previa</span>
-          </button>
-        </div>
-
-        {/* Contenido de la Pestaña Login */}
-        {activeTab === "login" && (
-          <div className="p-6 sm:p-7 space-y-5 bg-white">
-            {isAuthenticated ? (
-              <div className="space-y-5 text-center py-2">
-                <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto border border-emerald-100 shadow-xs">
-                  <CheckCircle2 className="w-8 h-8" />
-                </div>
-                <div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Sesión Institucional Activa
-                  </span>
-                  <h3 className="text-xl font-bold text-slate-900 mt-2.5">
-                    ¡Bienvenido, {userName}!
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">{userEmail}</p>
-                </div>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-sm mx-auto">
-                  Tu cuenta está validada y lista para operar en el sistema.
-                </p>
-                {onEnterViewer && (
-                  <button
-                    onClick={onEnterViewer}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 bg-fcs-navy hover:bg-blue-800 text-white font-bold rounded-xl text-sm shadow-md transition-all active:scale-[0.98]"
-                  >
-                    <span>Ingresar al visor</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div>
-                <div className="mb-4">
-                  <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                    Salud Inteligente
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Ingresa con tus credenciales institucionales para acceder a los servicios.
-                  </p>
-                </div>
-
-                <form onSubmit={onLogin} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 tracking-wider mb-1.5">
-                      Correo Electrónico
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="email"
-                        required
-                        value={loginEmail}
-                        onChange={e => setLoginEmail(e.target.value)}
-                        placeholder="tu_correo@saludinteligente.mx"
-                        className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-4 py-2.5 text-sm text-black placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 tracking-wider mb-1.5">
-                      Contraseña
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        required
-                        value={loginPassword}
-                        onChange={e => setLoginPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-10 py-2.5 text-sm text-black placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all font-medium"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-md"
-                        aria-label={showPassword ? "Ocultar contraseña" : "Ver contraseña"}
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {authError && (
-                    <div className="bg-red-50 text-red-700 text-xs p-3 rounded-xl border border-red-200 flex items-start gap-2.5">
-                      <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                      <span className="font-semibold leading-tight">{authError}</span>
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={isLoggingIn}
-                    className="w-full bg-fcs-navy hover:bg-blue-800 text-white font-bold py-3 px-4 rounded-xl text-sm transition-all shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.98]"
-                  >
-                    {isLoggingIn ? (
-                      <>
-                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Autenticando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Iniciar Sesión</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="text-center pt-3 border-t border-slate-100">
-                    <p className="text-xs text-slate-500 mb-2">
-                      ¿Olvidaste tu contraseña?{" "}
-                      <a
-                        href="https://saludinteligente.mx/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2"
-                      >
-                        Recupérala en Salud Inteligente
-                      </a>
-                    </p>
-                  </div>
-                </form>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === "preview" && (
-          <div className="p-6 bg-slate-50 text-center space-y-3">
-            <p className="text-xs text-slate-600 font-medium">
-              Modo de demostración de interfaz institucional activo.
+    <section
+      aria-labelledby="login-titulo"
+      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 text-left shadow-[0_24px_48px_-28px_rgba(11,43,92,0.35)]"
+    >
+      {isAuthenticated ? (
+        <div className="space-y-5">
+          <div>
+            <h2 id="login-titulo" className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
+              Hola, {userName}
+            </h2>
+            <p className="mt-1 text-[14px] text-slate-500 dark:text-slate-400">
+              Ya iniciaste sesión como {userEmail}.
             </p>
-            <button
-              onClick={() => setActiveTab("login")}
-              className="px-4 py-2 bg-fcs-navy text-white rounded-xl text-xs font-bold"
-            >
-              Volver al inicio de sesión
-            </button>
           </div>
-        )}
-      </div>
-    </div>
+          {onEnterViewer && (
+            <button type="button" onClick={onEnterViewer} className={primaryButton}>
+              Ir al inventario
+            </button>
+          )}
+        </div>
+      ) : awaitingCode ? (
+        <div>
+          <h2 id="login-titulo" className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            Revisa tu correo
+          </h2>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-slate-500 dark:text-slate-400">
+            Enviamos un código de 6 dígitos a{' '}
+            <span className="font-medium text-slate-700 dark:text-slate-200">{loginEmail || userEmail}</span>.
+            Vence en 10 minutos.
+          </p>
+
+          <form onSubmit={(e) => onVerifyCode?.(e)} className="mt-6 space-y-4">
+            <div>
+              <label htmlFor="login-2fa-code" className={labelClass}>
+                Código de verificación
+              </label>
+              <input
+                id="login-2fa-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="\d{6}"
+                maxLength={6}
+                required
+                autoFocus
+                value={verificationCode}
+                onChange={(e) => setVerificationCode?.(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                className={`${inputClass} font-mono text-xl tracking-[0.5em] text-center`}
+              />
+            </div>
+
+            {authInfo && !authError && <Aviso tipo="info">{authInfo}</Aviso>}
+            {authError && <Aviso tipo="error">{authError}</Aviso>}
+
+            <button type="submit" disabled={isLoggingIn || verificationCode.length !== 6} className={primaryButton}>
+              {isLoggingIn ? (<><Spinner /> Verificando…</>) : 'Verificar y entrar'}
+            </button>
+
+            <div className="flex items-center justify-between pt-1 text-[13px]">
+              <button
+                type="button"
+                onClick={() => onResendCode?.()}
+                disabled={isLoggingIn}
+                className="font-medium text-blue-700 dark:text-blue-400 hover:underline underline-offset-4 disabled:opacity-60"
+              >
+                Reenviar código
+              </button>
+              <button
+                type="button"
+                onClick={() => onCancelLogin?.()}
+                disabled={isLoggingIn}
+                className="font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white disabled:opacity-60"
+              >
+                Usar otra cuenta
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : (
+        <div>
+          <h2 id="login-titulo" className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            Ingresa con Salud Inteligente
+          </h2>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-slate-500 dark:text-slate-400">
+            Usa el mismo correo y contraseña de tu cuenta de Salud Inteligente.
+          </p>
+
+          <form onSubmit={onLogin} className="mt-6 space-y-4">
+            <div>
+              <label htmlFor="login-email" className={labelClass}>
+                Correo electrónico
+              </label>
+              <input
+                id="login-email"
+                type="email"
+                required
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                autoComplete="username"
+                placeholder="nombre@fundacioncarlosslim.org"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="login-password" className={labelClass}>
+                Contraseña
+              </label>
+              <div className="relative">
+                <input
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  autoComplete="current-password"
+                  className={`${inputClass} pr-11`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            {authInfo && !authError && <Aviso tipo="info">{authInfo}</Aviso>}
+            {authError && <Aviso tipo="error">{authError}</Aviso>}
+
+            <button type="submit" disabled={isLoggingIn} className={primaryButton}>
+              {isLoggingIn ? (<><Spinner /> Verificando cuenta…</>) : 'Iniciar sesión'}
+            </button>
+          </form>
+
+          <p className="mt-5 text-[13px] text-slate-500 dark:text-slate-400">
+            ¿Olvidaste tu contraseña?{' '}
+            <a
+              href="https://saludinteligente.mx/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-blue-700 dark:text-blue-400 underline underline-offset-4"
+            >
+              Recupérala en Salud Inteligente
+            </a>
+          </p>
+        </div>
+      )}
+    </section>
   );
 };

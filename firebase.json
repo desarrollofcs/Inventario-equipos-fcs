@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-inventariofundac-7d8c0d05-de92-4066-a21a-4adb56c1f57e",
+      "rules": "firestore.rules"
+    }
+  ]
+}

@@ -1,13 +1,25 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Usuario, UserRole } from '../types';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithCustomToken, signOut, type User } from 'firebase/auth';
+import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { Usuario } from '../types';
 import { isLightColor } from '../lib/utils';
-import { doc, onSnapshot, collection, query, where, limit, getDocs, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
+import { apiFetch } from '../services/apiClient';
+
+/**
+ * Sesión basada en Firebase Authentication con la cuenta de Salud Inteligente.
+ *
+ *   1. signIn(email, password) -> el servidor valida la cuenta con Salud Inteligente
+ *      (/api/auth/salud-inteligente) y devuelve un Firebase Custom Token.
+ *   2. Con ese token se abre la sesión de Firebase (request.auth en las reglas).
+ *   3. El perfil se lee de /usuarios/{uid}; rol y estado salen de ahí, nunca del
+ *      navegador, así que nada guardado en el cliente puede elevar privilegios.
+ */
 
 export interface AuthContextType {
-  user: any;
+  user: User | null;
   userData: Usuario | null;
-  appConfig: { 
+  appConfig: {
     logoApp?: string;
     accentColor?: string;
     sidebarColor?: string;
@@ -19,183 +31,202 @@ export interface AuthContextType {
   canModify: boolean;
   canDelete: boolean;
   canExport: boolean;
-  is2FAVerified: boolean;
-  loginAsUser: (usuario: Partial<Usuario>) => Promise<void>;
-  logout: () => void;
+  signIn: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+async function readJson(res: Response): Promise<any> {
+  try {
+    return await res.json();
+  } catch {
+    return {};
+  }
+}
+
+function friendlyAuthError(code: string | undefined): string {
+  switch (code) {
+    case 'auth/invalid-custom-token':
+    case 'auth/custom-token-mismatch':
+      return 'La sesión no pudo abrirse. Vuelve a iniciar sesión.';
+    case 'auth/user-disabled':
+      return 'Esta cuenta está deshabilitada. Contacta al Administrador.';
+    case 'auth/too-many-requests':
+      return 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.';
+    case 'auth/network-request-failed':
+      return 'Sin conexión con el servidor de autenticación. Verifica tu red.';
+    default:
+      return 'No fue posible iniciar sesión. Inténtalo de nuevo.';
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<any | null>(() => {
-    try {
-      const saved = localStorage.getItem('inventory_user_session');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.warn("Error reading user session from localStorage:", e);
-    }
-    return null;
-  });
+  const [user, setUser] = useState<User | null>(null);
+  const [userData, setUserData] = useState<Usuario | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
+  const [profileResolved, setProfileResolved] = useState(false);
+  const [appConfig, setAppConfig] = useState<AuthContextType['appConfig']>(null);
 
-  const [userData, setUserData] = useState<Usuario | null>(() => {
-    try {
-      const saved = localStorage.getItem('inventory_user_data');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.warn("Error reading user data from localStorage:", e);
-    }
-    return null;
-  });
-
-  const [appConfig, setAppConfig] = useState<{ 
-    logoApp?: string;
-    accentColor?: string;
-    sidebarColor?: string;
-  } | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  // Set CSS variables in document root when appConfig changes
+  // Limpieza de la sesión antigua, que guardaba el perfil (y el rol) en localStorage
   useEffect(() => {
-    if (appConfig?.accentColor) {
-      document.documentElement.style.setProperty('--accent-color', appConfig.accentColor);
-      const isAccentLight = isLightColor(appConfig.accentColor);
-      document.documentElement.style.setProperty(
-        '--accent-text-color', 
-        isAccentLight ? '#0f172a' : '#ffffff'
-      );
-    } else {
-      document.documentElement.style.removeProperty('--accent-color');
-      document.documentElement.style.removeProperty('--accent-text-color');
-    }
-
-    if (appConfig?.sidebarColor) {
-      document.documentElement.style.setProperty('--sidebar-color', appConfig.sidebarColor);
-      const isSidebarLight = isLightColor(appConfig.sidebarColor);
-      document.documentElement.style.setProperty(
-        '--sidebar-text-color', 
-        isSidebarLight ? '#334155' : '#b4c5df'
-      );
-      document.documentElement.style.setProperty(
-        '--sidebar-text-active-color', 
-        isSidebarLight ? '#0f172a' : '#ffffff'
-      );
-    } else {
-      document.documentElement.style.removeProperty('--sidebar-color');
-      document.documentElement.style.removeProperty('--sidebar-text-color');
-      document.documentElement.style.removeProperty('--sidebar-text-active-color');
-    }
-  }, [appConfig]);
-
-  // Load app general configuration
-  useEffect(() => {
-    const configDocRef = doc(db, 'configuracion', 'general');
-    const unsubscribeConfig = onSnapshot(configDocRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data() as { 
-          logoApp?: string;
-          accentColor?: string;
-          sidebarColor?: string;
-        };
-        setAppConfig(data);
-      }
-    }, (err) => {
-      console.warn("Notice: Config stream restricted or unavailable:", err.message);
-    });
-
-    return () => unsubscribeConfig();
-  }, []);
-
-  const loginAsUser = async (usuario: Partial<Usuario>) => {
-    const cleanEmail = (usuario.correo || '').toLowerCase().trim();
-    const isAdminEmail = cleanEmail === 'ejmora@fundacioncarlosslim.org' || cleanEmail === 'desarrollo@desarrollofcs.mx';
-
-    try {
-      const q = query(collection(db, 'usuarios'), where('correo', '==', cleanEmail), limit(1));
-      const snap = await getDocs(q);
-      
-      let fullUser: Usuario;
-      if (!snap.empty) {
-        const docSnap = snap.docs[0];
-        const data = docSnap.data() as Usuario;
-        fullUser = {
-          id: docSnap.id,
-          ...data,
-          estado: isAdminEmail ? 'activo' : (data.estado || 'inactivo')
-        };
-      } else {
-        const newUserData: Omit<Usuario, 'id'> = {
-          nombreCompleto: usuario.nombreCompleto || cleanEmail.split('@')[0],
-          correo: cleanEmail,
-          rol: isAdminEmail ? 'Administrador' : 'Consulta',
-          estado: isAdminEmail ? 'activo' : 'inactivo',
-          area: usuario.area || 'Tecnología de la Información',
-          puesto: usuario.puesto || 'Colaborador',
-          fechaCreacion: serverTimestamp(),
-          ultimoAcceso: serverTimestamp()
-        };
-        const docRef = await addDoc(collection(db, 'usuarios'), newUserData);
-        fullUser = {
-          id: docRef.id,
-          ...newUserData
-        };
-      }
-
-      setUser({ uid: fullUser.id, email: fullUser.correo, displayName: fullUser.nombreCompleto });
-      setUserData(fullUser);
-      localStorage.setItem('inventory_user_session', JSON.stringify({ uid: fullUser.id, email: fullUser.correo, displayName: fullUser.nombreCompleto }));
-      localStorage.setItem('inventory_user_data', JSON.stringify(fullUser));
-    } catch (err) {
-      console.error("Error fetching/creating user profile in Firestore:", err);
-      const fallbackUser: Usuario = {
-        id: 'usr-' + Math.random().toString(36).substring(2, 9),
-        nombreCompleto: usuario.nombreCompleto || cleanEmail.split('@')[0],
-        correo: cleanEmail,
-        rol: isAdminEmail ? 'Administrador' : 'Consulta',
-        estado: isAdminEmail ? 'activo' : 'inactivo',
-        area: usuario.area || 'Tecnología de la Información',
-        puesto: usuario.puesto || 'Colaborador'
-      };
-      setUser({ uid: fallbackUser.id, email: fallbackUser.correo, displayName: fallbackUser.nombreCompleto });
-      setUserData(fallbackUser);
-      localStorage.setItem('inventory_user_session', JSON.stringify({ uid: fallbackUser.id, email: fallbackUser.correo, displayName: fallbackUser.nombreCompleto }));
-      localStorage.setItem('inventory_user_data', JSON.stringify(fallbackUser));
-    }
-  };
-
-  const logout = () => {
-    setUser(null);
-    setUserData(null);
     try {
       localStorage.removeItem('inventory_user_session');
       localStorage.removeItem('inventory_user_data');
-    } catch (e) {
-      console.warn("Failed to clear session from localStorage:", e);
+    } catch {
+      /* almacenamiento no disponible */
     }
-  };
+  }, []);
 
-  const isAdmin = userData?.rol === 'Administrador' && userData?.estado === 'activo';
-  const isSupport = (isAdmin || userData?.rol === 'Soporte TI') && userData?.estado === 'activo';
-  const isConsulta = userData?.rol === 'Consulta' && userData?.estado === 'activo';
-  const canModify = (isAdmin || isSupport) && userData?.estado === 'activo';
-  const canDelete = isAdmin && userData?.estado === 'activo';
-  const canExport = userData?.estado === 'activo';
+  // Variables CSS de marca configurables desde la app
+  useEffect(() => {
+    const root = document.documentElement;
+    if (appConfig?.accentColor) {
+      root.style.setProperty('--accent-color', appConfig.accentColor);
+      root.style.setProperty('--accent-text-color', isLightColor(appConfig.accentColor) ? '#0f172a' : '#ffffff');
+    } else {
+      root.style.removeProperty('--accent-color');
+      root.style.removeProperty('--accent-text-color');
+    }
+
+    if (appConfig?.sidebarColor) {
+      const light = isLightColor(appConfig.sidebarColor);
+      root.style.setProperty('--sidebar-color', appConfig.sidebarColor);
+      root.style.setProperty('--sidebar-text-color', light ? '#334155' : '#b4c5df');
+      root.style.setProperty('--sidebar-text-active-color', light ? '#0f172a' : '#ffffff');
+    } else {
+      root.style.removeProperty('--sidebar-color');
+      root.style.removeProperty('--sidebar-text-color');
+      root.style.removeProperty('--sidebar-text-active-color');
+    }
+  }, [appConfig]);
+
+  // Configuración general (pública: logo y colores)
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      doc(db, 'configuracion', 'general'),
+      (snap) => {
+        if (snap.exists()) setAppConfig(snap.data() as AuthContextType['appConfig']);
+      },
+      (err) => console.warn('Configuración general no disponible:', err.message)
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // Estado de Firebase Auth
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      if (!firebaseUser) {
+        setUserData(null);
+        setProfileResolved(true);
+      }
+      setAuthResolved(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Perfil autoritativo en /usuarios/{uid}
+  useEffect(() => {
+    if (!user) return;
+    setProfileResolved(false);
+
+    const profileRef = doc(db, 'usuarios', user.uid);
+    const unsubscribe = onSnapshot(
+      profileRef,
+      async (snap) => {
+        if (snap.exists()) {
+          setUserData({ id: snap.id, ...(snap.data() as Omit<Usuario, 'id'>) });
+          setProfileResolved(true);
+          return;
+        }
+
+        // Respaldo: el servidor crea el perfil al iniciar sesión. Si aun así no existe,
+        // se registra como solicitud pendiente (Consulta / inactivo), lo único que
+        // permiten las reglas; un Administrador debe activarla.
+        const email = (user.email || '').toLowerCase().trim();
+        try {
+          await setDoc(profileRef, {
+            nombreCompleto: user.displayName || email.split('@')[0],
+            correo: email,
+            rol: 'Consulta',
+            estado: 'inactivo',
+            area: '',
+            puesto: 'Colaborador',
+            fechaCreacion: serverTimestamp(),
+            ultimoAcceso: serverTimestamp()
+          });
+        } catch (err) {
+          console.error('No se pudo registrar la solicitud de acceso:', err);
+          setUserData(null);
+          setProfileResolved(true);
+        }
+      },
+      (err) => {
+        console.error('No se pudo leer el perfil del usuario:', err);
+        setUserData(null);
+        setProfileResolved(true);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user]);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    let loginRes: Response;
+    try {
+      loginRes = await apiFetch('/api/auth/salud-inteligente', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim(), password })
+      });
+    } catch {
+      throw new Error('Sin conexión con el servidor. Verifica tu red e inténtalo de nuevo.');
+    }
+    const data = await readJson(loginRes);
+    if (!loginRes.ok || typeof data.customToken !== 'string') {
+      throw new Error(data.message || 'No fue posible iniciar sesión. Inténtalo de nuevo.');
+    }
+
+    try {
+      await signInWithCustomToken(auth, data.customToken);
+    } catch (err: any) {
+      throw new Error(friendlyAuthError(err?.code));
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      if (auth.currentUser) {
+        await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+      }
+    } finally {
+      await signOut(auth);
+    }
+  }, []);
+
+  const loading = !authResolved || (Boolean(user) && !profileResolved);
+  const active = userData?.estado === 'activo';
+  const isAdmin = active && userData?.rol === 'Administrador';
+  const isSupport = active && (isAdmin || userData?.rol === 'Soporte TI');
+  const isConsulta = active && userData?.rol === 'Consulta';
 
   return (
-    <AuthContext.Provider value={{
-      user,
-      userData,
-      appConfig,
-      loading,
-      isAdmin: Boolean(isAdmin),
-      isSupport: Boolean(isSupport),
-      isConsulta: Boolean(isConsulta),
-      canModify: Boolean(canModify),
-      canDelete: Boolean(canDelete),
-      canExport: Boolean(canExport),
-      is2FAVerified: true,
-      loginAsUser,
-      logout
-    }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        userData,
+        appConfig,
+        loading,
+        isAdmin,
+        isSupport,
+        isConsulta,
+        canModify: isSupport,
+        canDelete: isAdmin,
+        canExport: active,
+        signIn,
+        logout
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

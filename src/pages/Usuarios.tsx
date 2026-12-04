@@ -394,16 +394,18 @@ export default function Usuarios() {
           ...sanitized,
           actualizadoEn: serverTimestamp()
         });
-      } else {
+      } else if (!formData.correo) {
+        // Personal sin correo: registro de directorio sin acceso al sistema.
         await addDoc(collection(db, 'usuarios'), {
           ...sanitized,
-          correo: formData.correo?.toLowerCase().trim() || '',
+          correo: '',
           fechaCreacion: serverTimestamp(),
           ultimoAcceso: serverTimestamp()
         });
-
-        // Enviar correo de invitación al nuevo usuario creado
-        if (formData.correo) {
+      } else {
+        // Con correo: el servidor crea la cuenta de Firebase y el perfil en
+        // /usuarios/{uid}, que es el que usan el inicio de sesión y las reglas.
+        {
           try {
             const origin = window.location.origin;
             const res = await apiFetch('/api/invite', {
@@ -411,12 +413,18 @@ export default function Usuarios() {
               body: JSON.stringify({
                 email: formData.correo.toLowerCase().trim(),
                 role: formData.rol || 'Consulta',
-                area: formData.area || 'Tecnología de la Información',
-                appUrl: origin
+                appUrl: origin,
+                profile: {
+                  ...sanitized,
+                  area: formData.area || 'Tecnología de la Información'
+                }
               })
             });
 
             const data = await res.json();
+            if (!res.ok) {
+              throw new Error(data.message || data.error || 'No se pudo registrar al colaborador.');
+            }
             const isRealSMTP = data.mode === 'real';
             setInviteFeedback({
               type: isRealSMTP ? 'success' : 'warning',
