@@ -136,6 +136,8 @@ export interface Usuario {
   ultimaUbicacion?: string;
   ultimoDispositivo?: string;
   fotoPerfil?: string;
+  /** ID del usuario en Salud Inteligente; lo fija el servidor al iniciar sesión. */
+  idSaludInteligente?: string;
 }
 
 export interface HistorialConexion {

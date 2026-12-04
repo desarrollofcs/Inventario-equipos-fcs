@@ -98,6 +98,18 @@ export function createSaludInteligenteLoginHandler(deps: SaludInteligenteLoginDe
       }
       await deps.lockout.clearAccountAttempts(cleanEmail);
 
+      // El perfil se vincula al ID de Salud Inteligente, no sólo al correo: si dos
+      // cuentas de Salud Inteligente difieren sólo en mayúsculas, la segunda no
+      // puede abrir la sesión de la primera.
+      const externalUserId = String(result.identity.externalUserId || "").trim();
+      if (!externalUserId) {
+        logger.warn("[SALUD INTELIGENTE] La respuesta no incluyó el ID de usuario");
+        return res.status(503).json({
+          success: false,
+          message: "No fue posible comunicarse con Salud Inteligente. Intenta de nuevo en unos minutos."
+        });
+      }
+
       // Cuenta de Firebase: se reutiliza la existente por correo (invitaciones,
       // administrador inicial) para conservar su UID y su perfil.
       const adminAuth = deps.getAuth();
@@ -128,12 +140,21 @@ export function createSaludInteligenteLoginHandler(deps: SaludInteligenteLoginDe
           puesto: "Colaborador",
           fotoPerfil: result.identity.photoUrl || "",
           origenCuenta: "Salud Inteligente",
+          idSaludInteligente: externalUserId,
           fechaCreacion: deps.serverTimestamp(),
           ultimoAcceso: deps.serverTimestamp()
         });
       } else {
         const current = profileSnap.data() || {};
+        if (current.idSaludInteligente && String(current.idSaludInteligente) !== externalUserId) {
+          logger.warn(`[SALUD INTELIGENTE] ID no coincide con el perfil vinculado de ${deps.maskEmail(cleanEmail)}`);
+          return res.status(403).json({
+            success: false,
+            message: "Esta cuenta está vinculada a otro usuario de Salud Inteligente. Contacta al Administrador."
+          });
+        }
         const updates: Record<string, any> = { ultimoAcceso: deps.serverTimestamp() };
+        if (!current.idSaludInteligente) updates.idSaludInteligente = externalUserId;
         if (!current.nombreCompleto || current.nombreCompleto === "Usuario Invitado") {
           updates.nombreCompleto = result.identity.fullName;
         }

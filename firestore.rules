@@ -53,7 +53,7 @@ service cloud.firestore {
       allow update: if isAuthenticated() && (
         isAdmin() || 
         (request.auth.uid == userId && 
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'estado', 'area', 'correo']))
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'estado', 'area', 'correo', 'idSaludInteligente']))
       );
       allow delete: if isAdmin();
     }

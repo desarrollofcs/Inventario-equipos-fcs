@@ -213,6 +213,39 @@ describe("Endpoint de inicio de sesión con Salud Inteligente", () => {
     assert.ok(!("rol" in data) && !("estado" in data) && !("correo" in data));
   });
 
+  it("vincula el perfil nuevo al ID de Salud Inteligente", async () => {
+    const { handler, calls } = setup();
+    await run(handler, { email: "ana@fcs.org", password: "buena" });
+    assert.strictEqual(calls.sets[0].data.idSaludInteligente, "9");
+  });
+
+  it("perfil existente sin vínculo: guarda el ID en el primer inicio de sesión", async () => {
+    const { handler, calls } = setup({ existingUser: { uid: "u1" }, existingProfile: { nombreCompleto: "Ana" } });
+    const res = await run(handler, { email: "ana@fcs.org", password: "buena" });
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(calls.sets[0].data.idSaludInteligente, "9");
+  });
+
+  it("ID de Salud Inteligente distinto al vinculado: 403 sin token", async () => {
+    const { handler, calls } = setup({
+      existingUser: { uid: "u1" },
+      existingProfile: { nombreCompleto: "Ana", idSaludInteligente: "77" },
+    });
+    const res = await run(handler, { email: "ANA@fcs.org", password: "buena" });
+    assert.strictEqual(res.statusCode, 403);
+    assert.strictEqual(calls.tokens.length, 0);
+    assert.strictEqual(calls.sets.length, 0);
+  });
+
+  it("respuesta sin ID de usuario: 503 sin token", async () => {
+    const { handler, calls } = setup({
+      verifyResult: { ok: true, identity: { externalUserId: "", email: "ana@fcs.org", fullName: "Ana", photoUrl: null } },
+    });
+    const res = await run(handler, { email: "ana@fcs.org", password: "buena" });
+    assert.strictEqual(res.statusCode, 503);
+    assert.strictEqual(calls.tokens.length, 0);
+  });
+
   it("envía el correo a Salud Inteligente tal como se escribió, pero usa minúsculas para la cuenta", async () => {
     const { handler, calls } = setup();
     await run(handler, { email: "  EJMora@FundacionCarlosSlim.org ", password: "buena" });
