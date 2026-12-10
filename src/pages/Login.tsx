@@ -58,9 +58,6 @@ export default function Login() {
             Iniciar sesión
           </button>
         </form>
-        <p className="text-xs text-gray-400 text-center mt-6">
-          Usuarios de prueba: admin / admin123 · viewer / viewer123
-        </p>
       </div>
     </div>
   );
