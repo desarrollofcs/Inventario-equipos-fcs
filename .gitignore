@@ -1,47 +1,24 @@
-# Dependencies and build outputs
-node_modules/
-dist/
-build/
-coverage/
-.DS_Store
-Thumbs.db
+# Logs
+logs
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# Environment variables & secrets (CRITICAL: Never commit real secrets)
-.env
-.env.local
-.env.production
-.env.development
-.env.test
-.env.staging
-.env.*.local
-.env*
-!.env.example
+node_modules
+dist
+dist-ssr
+*.local
 
-# Service Accounts & Private Cloud Credentials
-serviceAccount.json
-firebase-admin-key.json
-credentials.json
-secrets.json
-*serviceAccount*.json
-*service-account*.json
-*service_account*.json
-firebase_applet_config.xml
-
-# Cryptographic Keys & Certificates
-*.pem
-*.key
-*.p12
-*.pfx
-*.cert
-*.crt
-
-# IDE & Editor temporary directories
-.idea/
-.vscode/
-*.swp
-*.swo
-
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

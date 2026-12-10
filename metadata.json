@@ -1,8 +1,0 @@
-{
-  "name": "Inventario Fundación Carlos Slim v1.6",
-  "description": "Sistema moderno de administración y control de inventario de equipos de TI con seguimiento de facturación y equipos pagados, garantías, pólizas y alertas inteligentes.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
