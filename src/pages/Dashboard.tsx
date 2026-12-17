@@ -1,15 +1,17 @@
 import { useMemo } from 'react';
-import { storage } from '../utils/storage';
-import { CATEGORY_LABELS, STATUS_LABELS, STATUS_COLORS } from '../types';
+import { useEquipment, useAssignments } from '../hooks/useFirestore';
+import { CATEGORY_LABELS, STATUS_LABELS } from '../types';
 import type { EquipmentCategory, EquipmentStatus } from '../types';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { Monitor, CheckCircle, Wrench, XCircle } from 'lucide-react';
+import { Monitor, CheckCircle, Wrench, XCircle, Loader2 } from 'lucide-react';
 
 const PIE_COLORS = ['#22c55e', '#3b82f6', '#eab308', '#ef4444'];
 
 export default function Dashboard() {
-  const equipment = storage.getEquipment();
-  const assignments = storage.getAssignments();
+  const { items: equipment, loading: loadingEq } = useEquipment();
+  const { items: assignments, loading: loadingAs } = useAssignments();
+
+  const loading = loadingEq || loadingAs;
 
   const stats = useMemo(() => {
     const byStatus = equipment.reduce<Record<string, number>>((acc, e) => {
@@ -47,6 +49,14 @@ export default function Dashboard() {
     { label: 'En mantenimiento', value: stats.maintenance, icon: Wrench, color: 'bg-yellow-100 text-yellow-600' },
     { label: 'Dados de baja', value: stats.retired, icon: XCircle, color: 'bg-red-100 text-red-600' },
   ];
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 size={32} className="animate-spin text-blue-600" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

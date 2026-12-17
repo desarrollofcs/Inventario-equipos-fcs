@@ -1,15 +1,18 @@
 import { useState, useMemo } from 'react';
-import { storage } from '../utils/storage';
+import { useAssignments, useEquipment } from '../hooks/useFirestore';
+import { updateEquipment } from '../services/firestore';
 import { useAuth } from '../contexts/AuthContext';
-import type { Assignment, Equipment } from '../types';
-import { Plus, CornerDownLeft, Search } from 'lucide-react';
+import type { Assignment } from '../types';
+import { Plus, CornerDownLeft, Search, Loader2 } from 'lucide-react';
 
 export default function Assignments() {
   const { isAdmin } = useAuth();
-  const [assignments, setAssignments] = useState(() => storage.getAssignments());
-  const [equipment] = useState(() => storage.getEquipment());
+  const { items: assignments, loading: loadingA, add: addAssignment, update: updateAssignment } = useAssignments();
+  const { items: equipment, loading: loadingE, refresh: refreshEquipment } = useEquipment();
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
+
+  const loading = loadingA || loadingE;
 
   const equipmentMap = useMemo(() => new Map(equipment.map(e => [e.id, e])), [equipment]);
   const availableEquipment = useMemo(() => equipment.filter(e => e.status === 'available'), [equipment]);
@@ -19,50 +22,56 @@ export default function Assignments() {
     const q = search.toLowerCase();
     return assignments.filter(a => {
       const eq = equipmentMap.get(a.equipmentId);
-      return a.assigneeName.toLowerCase().includes(q)
-        || a.assigneeArea.toLowerCase().includes(q)
-        || eq?.name.toLowerCase().includes(q);
+      return a.assigneeName?.toLowerCase().includes(q)
+        || a.assigneeArea?.toLowerCase().includes(q)
+        || eq?.name?.toLowerCase().includes(q);
     });
   }, [assignments, search, equipmentMap]);
 
-  const assign = (e: React.FormEvent<HTMLFormElement>) => {
+  const assign = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const equipmentId = fd.get('equipmentId') as string;
-    const newAssignment: Assignment = {
-      id: crypto.randomUUID(),
+    const assigneeName = fd.get('assigneeName') as string;
+    const assignedDate = fd.get('assignedDate') as string || new Date().toISOString().split('T')[0];
+
+    await addAssignment({
       equipmentId,
-      assigneeName: fd.get('assigneeName') as string,
+      assigneeName,
       assigneeArea: fd.get('assigneeArea') as string,
-      assignedDate: fd.get('assignedDate') as string || new Date().toISOString().split('T')[0],
+      assignedDate,
       notes: fd.get('notes') as string,
-    };
+    });
 
-    const updatedAssignments = [...assignments, newAssignment];
-    storage.setAssignments(updatedAssignments);
-    setAssignments(updatedAssignments);
-
-    const updatedEquipment = equipment.map(eq =>
-      eq.id === equipmentId ? { ...eq, status: 'assigned' as const, assignedTo: newAssignment.assigneeName, assignedDate: newAssignment.assignedDate, updatedAt: new Date().toISOString() } : eq
-    );
-    storage.setEquipment(updatedEquipment);
+    await updateEquipment(equipmentId, {
+      status: 'assigned',
+      assignedTo: assigneeName,
+      assignedDate,
+    });
+    await refreshEquipment();
     setShowForm(false);
   };
 
-  const returnEquipment = (assignment: Assignment) => {
+  const returnEquip = async (assignment: Assignment) => {
     if (!confirm(`¿Devolver el equipo asignado a ${assignment.assigneeName}?`)) return;
-    const now = new Date().toISOString();
-    const updatedAssignments = assignments.map(a =>
-      a.id === assignment.id ? { ...a, returnDate: now.split('T')[0] } : a
-    );
-    storage.setAssignments(updatedAssignments);
-    setAssignments(updatedAssignments);
+    const today = new Date().toISOString().split('T')[0];
 
-    const updatedEquipment = equipment.map(eq =>
-      eq.id === assignment.equipmentId ? { ...eq, status: 'available' as const, assignedTo: undefined, assignedDate: undefined, updatedAt: now } : eq
-    );
-    storage.setEquipment(updatedEquipment);
+    await updateAssignment(assignment.id, { returnDate: today });
+    await updateEquipment(assignment.equipmentId, {
+      status: 'available',
+      assignedTo: undefined,
+      assignedDate: undefined,
+    });
+    await refreshEquipment();
   };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 size={32} className="animate-spin text-blue-600" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -113,7 +122,7 @@ export default function Assignments() {
                   {isAdmin && (
                     <td className="px-4 py-3">
                       {!a.returnDate && (
-                        <button onClick={() => returnEquipment(a)} className="flex items-center gap-1 text-xs text-orange-600 hover:text-orange-800">
+                        <button onClick={() => returnEquip(a)} className="flex items-center gap-1 text-xs text-orange-600 hover:text-orange-800">
                           <CornerDownLeft size={14} /> Devolver
                         </button>
                       )}

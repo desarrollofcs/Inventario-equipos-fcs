@@ -1,35 +1,36 @@
+import { useUsers } from '../hooks/useFirestore';
 import { useState } from 'react';
-import { storage } from '../utils/storage';
-import type { User } from '../types';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Plus, Trash2, X, Loader2 } from 'lucide-react';
 
 export default function UserManagement() {
-  const [users, setUsers] = useState(() => storage.getUsers());
+  const { items: users, loading, add, remove } = useUsers();
   const [showForm, setShowForm] = useState(false);
 
-  const addUser = (e: React.FormEvent<HTMLFormElement>) => {
+  const addUser = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    const newUser: User = {
-      id: crypto.randomUUID(),
+    await add({
       username: fd.get('username') as string,
       password: fd.get('password') as string,
       name: fd.get('name') as string,
       role: fd.get('role') as 'admin' | 'viewer',
-    };
-    const updated = [...users, newUser];
-    storage.setUsers(updated);
-    setUsers(updated);
+    });
     setShowForm(false);
   };
 
-  const remove = (id: string) => {
+  const handleRemove = async (id: string) => {
     if (users.length <= 1) return alert('Debe haber al menos un usuario');
     if (!confirm('¿Eliminar este usuario?')) return;
-    const updated = users.filter(u => u.id !== id);
-    storage.setUsers(updated);
-    setUsers(updated);
+    await remove(id);
   };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 size={32} className="animate-spin text-blue-600" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -61,7 +62,7 @@ export default function UserManagement() {
                   </span>
                 </td>
                 <td className="px-4 py-3">
-                  <button onClick={() => remove(u.id)} className="p-1.5 text-gray-400 hover:text-red-600 rounded">
+                  <button onClick={() => handleRemove(u.id)} className="p-1.5 text-gray-400 hover:text-red-600 rounded">
                     <Trash2 size={16} />
                   </button>
                 </td>

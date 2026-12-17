@@ -1,14 +1,14 @@
 import { useState, useMemo } from 'react';
-import { storage } from '../utils/storage';
+import { useEquipment } from '../hooks/useFirestore';
 import { useAuth } from '../contexts/AuthContext';
-import type { Equipment, EquipmentCategory, EquipmentStatus } from '../types';
+import type { Equipment } from '../types';
 import { CATEGORY_LABELS, STATUS_LABELS, STATUS_COLORS } from '../types';
-import { Plus, Pencil, Trash2, Search, Download } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, Download, Loader2 } from 'lucide-react';
 import EquipmentForm from '../components/EquipmentForm';
 
 export default function EquipmentList() {
   const { isAdmin } = useAuth();
-  const [items, setItems] = useState(() => storage.getEquipment());
+  const { items, loading, add, update, remove } = useEquipment();
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState<string>('');
   const [filterStatus, setFilterStatus] = useState<string>('');
@@ -18,31 +18,28 @@ export default function EquipmentList() {
   const filtered = useMemo(() => {
     return items.filter(e => {
       const matchSearch = !search || [e.name, e.brand, e.model, e.serialNumber]
-        .some(f => f.toLowerCase().includes(search.toLowerCase()));
+        .some(f => f?.toLowerCase().includes(search.toLowerCase()));
       const matchCategory = !filterCategory || e.category === filterCategory;
       const matchStatus = !filterStatus || e.status === filterStatus;
       return matchSearch && matchCategory && matchStatus;
     });
   }, [items, search, filterCategory, filterStatus]);
 
-  const save = (eq: Equipment) => {
-    let updated: Equipment[];
+  const save = async (eq: Equipment) => {
     if (editing) {
-      updated = items.map(e => (e.id === eq.id ? eq : e));
+      const { id, ...data } = eq;
+      await update(id, data);
     } else {
-      updated = [...items, eq];
+      const { id, ...data } = eq;
+      await add(data);
     }
-    storage.setEquipment(updated);
-    setItems(updated);
     setShowForm(false);
     setEditing(null);
   };
 
-  const remove = (id: string) => {
+  const handleRemove = async (id: string) => {
     if (!confirm('¿Eliminar este equipo?')) return;
-    const updated = items.filter(e => e.id !== id);
-    storage.setEquipment(updated);
-    setItems(updated);
+    await remove(id);
   };
 
   const exportCsv = () => {
@@ -60,6 +57,14 @@ export default function EquipmentList() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 size={32} className="animate-spin text-blue-600" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -128,7 +133,7 @@ export default function EquipmentList() {
                       <button onClick={() => { setEditing(e); setShowForm(true); }} className="p-1.5 text-gray-400 hover:text-blue-600 rounded">
                         <Pencil size={16} />
                       </button>
-                      <button onClick={() => remove(e.id)} className="p-1.5 text-gray-400 hover:text-red-600 rounded">
+                      <button onClick={() => handleRemove(e.id)} className="p-1.5 text-gray-400 hover:text-red-600 rounded">
                         <Trash2 size={16} />
                       </button>
                     </div>

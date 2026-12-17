@@ -1,21 +1,31 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Monitor } from 'lucide-react';
+import { Monitor, Loader2 } from 'lucide-react';
 
 export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (login(username, password)) {
-      navigate('/');
-    } else {
-      setError('Usuario o contraseña incorrectos');
+    setError('');
+    setSubmitting(true);
+    try {
+      const ok = await login(username, password);
+      if (ok) {
+        navigate('/');
+      } else {
+        setError('Usuario o contraseña incorrectos');
+      }
+    } catch {
+      setError('Error de conexión. Intenta de nuevo.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -39,6 +49,7 @@ export default function Login() {
               onChange={e => setUsername(e.target.value)}
               className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
               required
+              disabled={submitting}
             />
           </div>
           <div>
@@ -49,13 +60,16 @@ export default function Login() {
               onChange={e => setPassword(e.target.value)}
               className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
               required
+              disabled={submitting}
             />
           </div>
           <button
             type="submit"
-            className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium"
+            disabled={submitting}
+            className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium disabled:opacity-50 flex items-center justify-center gap-2"
           >
-            Iniciar sesión
+            {submitting && <Loader2 size={16} className="animate-spin" />}
+            {submitting ? 'Ingresando...' : 'Iniciar sesión'}
           </button>
         </form>
       </div>
