@@ -193,8 +193,8 @@ export default function Home() {
       </header>
 
       {/* Hero Section */}
-      <section className="hero-bg min-h-[calc(100vh-64px)] flex items-center relative">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20 w-full relative z-10">
+      <section className="hero-bg flex items-center relative">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16 w-full relative z-10">
           <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
             {/* Left Content */}
             <div>
