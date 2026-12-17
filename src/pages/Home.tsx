@@ -15,7 +15,6 @@ import {
   Mail,
   ChevronRight,
   Cpu,
-  ClipboardCheck,
   ShieldCheck,
   Zap,
 } from 'lucide-react';
