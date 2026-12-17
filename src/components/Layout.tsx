@@ -31,7 +31,7 @@ export default function Layout() {
       </header>
       <div className="flex">
         <nav className="w-56 min-h-[calc(100vh-57px)] bg-white border-r p-4 space-y-1">
-          <NavLink to="/" className={linkClass}><BarChart3 size={18} /> Dashboard</NavLink>
+          <NavLink to="/dashboard" className={linkClass}><BarChart3 size={18} /> Dashboard</NavLink>
           <NavLink to="/equipment" className={linkClass}><Monitor size={18} /> Equipos</NavLink>
           <NavLink to="/assignments" className={linkClass}><ClipboardList size={18} /> Asignaciones</NavLink>
           {isAdmin && <NavLink to="/users" className={linkClass}><Users size={18} /> Usuarios</NavLink>}
